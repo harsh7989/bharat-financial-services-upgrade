@@ -119,3 +119,8 @@ export async function apiRequest(functionName, { method = 'GET', body, query: qu
 
 export const writeLead = (lead) => apiRequest('create-lead', { method:'POST', body:lead });
 export const patchLead = (leadId, patch) => apiRequest('update-lead', { method:'PATCH', body:{ leadId, ...patch } });
+
+export async function resendVerificationEmail() {
+  if (!auth?.currentUser) throw new Error('Please sign in again.');
+  await sendEmailVerification(auth.currentUser);
+}

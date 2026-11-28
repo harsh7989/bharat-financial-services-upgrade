@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, CheckCircle2, ShieldCheck, Building2, Mail, FileText, Download, Upload, RefreshCw, Eye } from 'lucide-react';
-import { apiRequest, publicApiRequest, registerEmailAccount, refreshCurrentUser } from './firebase';
+import { apiRequest, publicApiRequest, registerEmailAccount, refreshCurrentUser, resendVerificationEmail } from './firebase';
 
 const blank={fullName:'',fatherName:'',mobile:'',address:'',state:'Uttar Pradesh',district:'',city:'',pinCode:'',shopName:'',businessAddress:'',cscId:''};
 async function openCashfree(session){
@@ -66,7 +66,7 @@ export default function AgentApplication({user,onBack,onLogout}){
         <label>Confirm password<input required type="password" minLength="8" value={account.confirmPassword} onChange={e=>setAccount({...account,confirmPassword:e.target.value})} autoComplete="new-password"/></label>
         <button className="primary-btn full" disabled={busy}>{busy?'Creating account…':'Create applicant account'} <ArrowUpRight size={16}/></button>
       </form>}
-      {stage==='verify'&&<div className="bfs-verify-box"><Mail size={32}/><h3>Verify your email address</h3><p>We require a verified email before collecting an application or payment. Check your inbox and spam folder.</p><button className="primary-btn full" disabled={busy} onClick={checkEmail}>{busy?'Checking…':'I have verified my email'}</button></div>}
+      {stage==='verify'&&<div className="bfs-verify-box"><Mail size={32}/><h3>Verify your email address</h3><p>We require a verified email before collecting an application or payment. Check your inbox and spam folder.</p><button className="primary-btn full" disabled={busy} onClick={checkEmail}>{busy?'Checking…':'I have verified my email'}</button><button className="primary-btn full" onClick={async()=>{try{await resendVerificationEmail();alert('Verification email sent. Check your inbox and spam folder.');}catch(e){alert(e.message);}}}>Resend verification email</button></div>}
       {stage==='details'&&<form className="bfs-apply-form" onSubmit={submitApplication}>
         <div className="bfs-account-summary"><ShieldCheck size={17}/> Verified account: <b>{user?.email || 'Email verified'}</b></div>
         <div className="bfs-form-grid">

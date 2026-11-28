@@ -26,6 +26,14 @@ export default async (request) => {
 
   try {
     const user = await adminAuth.getUserByEmail(allowedEmail);
+
+if (!user.emailVerified) {
+  return new Response(
+    JSON.stringify({ error: 'Email is not verified. Verify it before admin setup.' }),
+    { status: 403, headers: { 'Content-Type': 'application/json' } }
+  );
+}
+
     const claims = { ...(user.customClaims || {}), role: 'admin' };
 
     await adminAuth.setCustomUserClaims(user.uid, claims);
