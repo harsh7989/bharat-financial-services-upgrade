@@ -28,7 +28,20 @@ export default async (request) => {
     if (payment.status === 'SUCCESS') return json(200, { received: true, duplicate: true });
     const eventType = String(event?.type || '');
     if (eventType.toLowerCase().includes('failed')) {
-      await paymentRef.set({ status:'PENDING', lastPaymentAttemptStatus:'FAILED', lastWebhookType:eventType, lastWebhookAt:FieldValue.serverTimestamp(), cashfreePaymentId:event?.data?.payment?.cf_payment_id || null }, { merge:true });
+      await db.runTransaction(async (tx) => {
+  const latestPayment = await tx.get(paymentRef);
+  if (!latestPayment.exists) return;
+
+  const latestStatus = latestPayment.data()?.status;
+
+  tx.set(paymentRef, {
+    ...(latestStatus === 'SUCCESS' ? {} : { status: 'PENDING' }),
+    lastPaymentAttemptStatus: 'FAILED',
+    lastWebhookType: eventType,
+    lastWebhookAt: FieldValue.serverTimestamp(),
+    cashfreePaymentId: event?.data?.payment?.cf_payment_id || null
+  }, { merge: true });
+});
       await db.collection('notifications').add({ recipientUid: payment.uid, title:'Registration payment failed', message:'Cashfree reported a failed payment. You can sign in to retry payment; no agent access has been enabled.', applicationId:payment.applicationId, createdAt:FieldValue.serverTimestamp(), read:false });
       return json(200, { received:true, verified:true, failed:true });
     }
