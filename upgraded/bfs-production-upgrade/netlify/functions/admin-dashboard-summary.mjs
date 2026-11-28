@@ -1,0 +1,20 @@
+import { db, AggregateField } from './shared/admin.mjs';
+import { requireUser, errorStatus } from './shared/auth.mjs';
+import { json, methodNotAllowed } from './shared/http.mjs';
+const count=async(q)=>{const result=await q.count().get();return result.data().count;};
+export default async(request)=>{
+ if(request.method!=='GET')return methodNotAllowed('GET');
+ try{
+  await requireUser(request,['admin']);
+  const leads=db.collection('leads'),apps=db.collection('agentApplications'),agents=db.collection('agentProfiles'),payments=db.collection('payments');
+  const [totalLeads,newLeads,contacted,processing,approved,rejected,totalAgents,totalApplications,approvedApplications,rejectedApplications,paidPayments,settings]=await Promise.all([
+   count(leads),count(leads.where('status','==','New')),count(leads.where('status','==','Contacted')),
+   count(leads.where('status','==','Processing')),count(leads.where('status','==','Approved')),count(leads.where('status','==','Rejected')),
+   count(agents),count(apps),count(apps.where('status','==','approved')),count(apps.where('status','==','rejected')),
+   count(payments.where('status','==','SUCCESS')),db.collection('settings').doc('registration').get(),
+  ]);
+  const revenueSnap=await payments.where('status','==','SUCCESS').aggregate({revenue:AggregateField.sum('amount')}).get();
+  const pendingApplications=Math.max(0,totalApplications-approvedApplications-rejectedApplications);
+  return json(200,{totalLeads,newLeads,contacted,processing,approved,rejected,totalAgents,totalApplications,pendingApplications,approvedApplications,rejectedApplications,paidPayments,totalRegistrationRevenue:revenueSnap.data().revenue||0,registrationFee:settings.data()?.fee??499});
+ }catch(error){console.error('admin-dashboard-summary',error);return json(errorStatus(error),{error:error.message||'Could not load dashboard statistics.'});}
+};

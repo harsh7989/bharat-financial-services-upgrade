@@ -1,0 +1,33 @@
+import { db } from './shared/admin.mjs';
+import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { signedGet } from './shared/r2.mjs';
+import { json, methodNotAllowed } from './shared/http.mjs';
+import { audit } from './shared/audit.mjs';
+import { rateLimit } from './shared/rate-limit.mjs';
+
+export default async (request) => {
+  if (request.method !== 'GET') return methodNotAllowed('GET');
+  try {
+    const user = await requireUser(request, ['admin','agent','applicant']);
+    await rateLimit(user, 'download-url', 80, 15 * 60 * 1000);
+    const url = new URL(request.url);
+    const leadId = url.searchParams.get('leadId');
+    const fileId = url.searchParams.get('fileId');
+    const kind = url.searchParams.get('kind') === 'visit-image' ? 'visitImages' : 'documents';
+    const applicationId=url.searchParams.get('applicationId');
+    let parentRef;
+    if(applicationId){const appRef=db.collection('agentApplications').doc(applicationId);const appSnap=await appRef.get();if(!appSnap.exists||(user.role!=='admin'&&appSnap.data().uid!==user.uid))return json(403,{error:'Application access denied.'});parentRef=appRef;}
+    else {const result=await getLeadForUser(user,leadId);parentRef=result.ref;}
+    let fileSnap = await parentRef.collection(kind).doc(String(fileId || '')).get();
+    if (!fileSnap.exists && user.role === 'admin' && !applicationId) fileSnap = await parentRef.collection('generatedFiles').doc(String(fileId || '')).get();
+    if (!fileSnap.exists) return json(404, { error: 'File not found.' });
+    const file = fileSnap.data();
+    const preview = url.searchParams.get('preview') === '1';
+    await audit(user, preview ? 'file.preview-url-created' : 'file.download-url-created', applicationId ? 'agentApplication' : 'lead', applicationId || leadId, { fileId: String(fileId || ''), kind, preview });
+    const downloadUrl = await signedGet(file.objectKey, file.fileName || `customer-file-${leadId || 'application'}.pdf`, 60, preview ? 'inline' : 'attachment');
+    return json(200, { downloadUrl, expiresIn: 60 });
+  } catch (error) {
+    console.error('create-download-url', error);
+    return json(errorStatus(error), { error: error.message || 'Could not create a download link.' });
+  }
+};

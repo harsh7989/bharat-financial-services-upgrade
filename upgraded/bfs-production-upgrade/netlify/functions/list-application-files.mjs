@@ -1,0 +1,13 @@
+import { db } from './shared/admin.mjs';
+import { requireUser,errorStatus } from './shared/auth.mjs';
+import { json,methodNotAllowed } from './shared/http.mjs';
+export default async(request)=>{
+ if(request.method!=='GET')return methodNotAllowed('GET');
+ try{
+  const user=await requireUser(request,['admin','applicant']);const url=new URL(request.url);const applicationId=url.searchParams.get('applicationId');
+  const ref=db.collection('agentApplications').doc(String(applicationId||''));const snap=await ref.get();
+  if(!snap.exists||(user.role!=='admin'&&snap.data().uid!==user.uid))return json(403,{error:'Application access denied.'});
+  const files=await ref.collection('documents').orderBy('uploadedAt','desc').get();
+  return json(200,{items:files.docs.map(d=>{const {objectKey,...safe}=d.data();return {...safe,fileId:d.id,uploadedAt:d.data().uploadedAt?.toMillis?.()||null};})});
+ }catch(error){console.error('list-application-files',error);return json(errorStatus(error),{error:error.message||'Could not list application files.'});}
+};
