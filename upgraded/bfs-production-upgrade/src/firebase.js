@@ -106,12 +106,14 @@ export async function publicApiRequest(functionName, { method = 'GET', query: qu
 
 export async function apiRequest(functionName, { method = 'GET', body, query: queryParams } = {}) {
   const token = await currentIdToken();
+  console.log(`[API] ${functionName}: Firebase token present =`, Boolean(token));
   const qs = queryParams ? `?${new URLSearchParams(queryParams).toString()}` : '';
   const response = await fetch(`/.netlify/functions/${functionName}${qs}`, {
     method,
     headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+  console.log(`[API] ${functionName}: HTTP`, response.status);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || `Request failed (${response.status}).`);
   return payload;
