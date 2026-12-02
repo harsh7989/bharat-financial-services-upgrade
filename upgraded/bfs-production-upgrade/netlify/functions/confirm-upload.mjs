@@ -10,7 +10,9 @@ import { audit } from './shared/audit.mjs';
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
+    console.log('[UPLOAD DEBUG] Request received. Authorization header present:', Boolean(request.headers.get('authorization')));
     const user = await requireUser(request, ['admin','agent','applicant']);
+    console.log('[UPLOAD DEBUG] Authenticated user:', user.uid, 'role:', user.role);
     await cleanupExpiredUploadReservations().catch(error=>console.error('upload reservation cleanup',error));
     const body = await parseJson(request);
     if (!body?.fileId) return badRequest('File ID is required.');
