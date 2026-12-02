@@ -108,11 +108,17 @@ export async function apiRequest(functionName, { method = 'GET', body, query: qu
   const token = await currentIdToken();
   console.log(`[API] ${functionName}: Firebase token present =`, Boolean(token));
   const qs = queryParams ? `?${new URLSearchParams(queryParams).toString()}` : '';
-  const response = await fetch(`/.netlify/functions/${functionName}${qs}`, {
-    method,
-    headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
+  const endpoint = new URL(`/.netlify/functions/${functionName}${qs}`, window.location.href).href;
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (error) {
+    throw new Error(`Network failure calling ${functionName}. URL: ${endpoint}. Origin: ${window.location.origin}. ${error?.name || 'Error'}: ${error?.message || 'Unknown network error'}`);
+  }
   console.log(`[API] ${functionName}: HTTP`, response.status);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || `Request failed (${response.status}).`);
