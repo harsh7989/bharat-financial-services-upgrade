@@ -23,16 +23,22 @@ export default function AdminAgents({ onToast }) {
   useEffect(() => { load(); }, []);
 
   async function changeStatus(item) {
-    const action = item.status === 'active' ? 'suspend' : 'reactivate';
-    const label = action === 'suspend' ? 'suspend' : 'reactivate';
+    const action = item.pendingAction || (item.status === 'active' ? 'suspend' : 'reactivate');
+    const isRetry = Boolean(item.pendingAction);
     const reason = window.prompt(
-      action === 'suspend' ? 'Enter the reason for suspending this agent:' : 'Enter the reason for reactivating this agent:'
+      action === 'suspend'
+        ? (isRetry ? 'Enter the reason for retrying agent suspension:' : 'Enter the reason for suspending this agent:')
+        : (isRetry ? 'Enter the reason for retrying agent reactivation:' : 'Enter the reason for reactivating this agent:')
     );
     if (!reason?.trim()) return;
     if (!window.confirm(
       action === 'suspend'
-        ? `Suspend ${item.name}? Their account will be disabled and access revoked.`
-        : `Reactivate ${item.name}? They will be able to sign in again.`
+        ? (isRetry
+          ? `Retry suspension for ${item.name}? Their Firestore and protected API access are already blocked.`
+          : `Suspend ${item.name}? Their account will be disabled and access revoked.`)
+        : (isRetry
+          ? `Retry reactivation for ${item.name}? Access stays blocked until the operation completes.`
+          : `Reactivate ${item.name}? They will be able to sign in again.`)
     )) return;
 
     setBusyUid(item.uid);
@@ -44,7 +50,9 @@ export default function AdminAgents({ onToast }) {
       onToast(`${item.name} has been ${result.status}.`);
       await load();
     } catch (error) {
-      onToast(error.message || `Could not ${label} this agent.`);
+      onToast(error.message || `Could not ${action} this agent.`);
+      // Partial operations remain fail-closed; refresh to show the safe retry action.
+      await load();
     } finally {
       setBusyUid('');
     }
@@ -80,38 +88,38 @@ export default function AdminAgents({ onToast }) {
             <UserRound size={26}/><b>No agents found</b>
             <span>CSC and sales agents assigned an agent role will appear here.</span>
           </div>
-        : filtered.map(item => <article className="bfs-applicant-row" key={item.uid}>
-            <div className="bfs-applicant-head">
-              <div>
-                <h3>{item.name}</h3>
-                <small className="bfs-agent-uid">{item.email || 'No email'} · UID: {item.uid}</small>
+        : filtered.map(item => {
+            const action = item.pendingAction || (item.status === 'active' ? 'suspend' : 'reactivate');
+            const isRetry = Boolean(item.pendingAction);
+            const actionLabel = action === 'suspend'
+              ? (isRetry ? 'Retry suspension' : 'Suspend agent')
+              : (isRetry ? 'Retry reactivation' : 'Reactivate agent');
+            return <article className="bfs-applicant-row" key={item.uid}>
+              <div className="bfs-applicant-head">
+                <div>
+                  <h3>{item.name}</h3>
+                  <small className="bfs-agent-uid">{item.email || 'No email'} · UID: {item.uid}</small>
+                </div>
+                <span className={`bfs-app-status ${item.status}`}>{item.status}</span>
               </div>
-              <span className={`bfs-app-status ${item.status}`}>{item.status}</span>
-            </div>
-            <div className="bfs-applicant-details">
-              <span><UserRound size={14}/>{(item.agentType || 'unknown').toUpperCase()} agent</span>
-              <span><ShieldCheck size={14}/>{item.agentId || 'No Agent ID assigned'}</span>
-              {item.authAccountMissing && <span>Firebase Auth account not found</span>}
-            </div>
-            <div className="bfs-agent-actions">
-              {item.status === 'active'
-                ? <button
-                    type="button"
-                    className="bfs-agent-suspend"
-                    disabled={busyUid === item.uid || item.authAccountMissing}
-                    onClick={() => changeStatus(item)}
-                  >
-                    <Ban size={15}/>{busyUid === item.uid ? 'Updating…' : 'Suspend agent'}
-                  </button>
-                : <button
-                    type="button"
-                    className="bfs-agent-reactivate"
-                    disabled={busyUid === item.uid || item.authAccountMissing}
-                    onClick={() => changeStatus(item)}
-                  >
-                    <RotateCcw size={15}/>{busyUid === item.uid ? 'Updating…' : 'Reactivate agent'}
-                  </button>}
-            </div>
-          </article>)}
+              <div className="bfs-applicant-details">
+                <span><UserRound size={14}/>{(item.agentType || 'unknown').toUpperCase()} agent</span>
+                <span><ShieldCheck size={14}/>{item.agentId || 'No Agent ID assigned'}</span>
+                {item.authAccountMissing && <span>Firebase Auth account not found</span>}
+                {item.pendingAction && <span>Action needs retry: {item.pendingAction}</span>}
+              </div>
+              <div className="bfs-agent-actions">
+                <button
+                  type="button"
+                  className={action === 'suspend' ? 'bfs-agent-suspend' : 'bfs-agent-reactivate'}
+                  disabled={busyUid === item.uid || item.authAccountMissing}
+                  onClick={() => changeStatus(item)}
+                >
+                  {action === 'suspend' ? <Ban size={15}/> : <RotateCcw size={15}/>}
+                  {busyUid === item.uid ? 'Updating…' : actionLabel}
+                </button>
+              </div>
+            </article>;
+          })}
   </div>;
 }
