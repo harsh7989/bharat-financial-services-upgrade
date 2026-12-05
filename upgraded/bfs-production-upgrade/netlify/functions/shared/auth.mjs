@@ -4,7 +4,7 @@ import { originAllowed } from './http.mjs';
 export async function requireUser(request, allowedRoles = []) {
   if (!originAllowed(request)) throw Object.assign(new Error('Request origin is not allowed.'), { status: 403 });
   const header = request.headers.get('authorization') || '';
-  const match = header.match(/^Bearer\s+(.+)$/i);
+  const match = header.match(/^Bearer\\s+(.+)$/i);
   if (!match) throw Object.assign(new Error('Sign in is required.'), { status: 401 });
   let decoded;
   // checkRevoked=true rejects revoked sessions and disabled accounts for every protected API function.
@@ -13,6 +13,14 @@ export async function requireUser(request, allowedRoles = []) {
   const role = decoded.role || 'unassigned';
   if (allowedRoles.length && !allowedRoles.includes(role)) {
     throw Object.assign(new Error('You do not have permission to perform this action.'), { status: 403 });
+  }
+  // Also enforce the profile status so every API is blocked as soon as suspension is recorded,
+  // including during Auth disable/revocation retries and after a client retains an older ID token.
+  if (role === 'agent') {
+    const profileSnap = await db.collection('agentProfiles').doc(decoded.uid).get();
+    if (profileSnap.exists && profileSnap.data()?.status === 'suspended') {
+      throw Object.assign(new Error('This account has been suspended. Contact Bharat Financial Services.'), { status: 403 });
+    }
   }
   return { uid: decoded.uid, email: decoded.email || '', role, claims: decoded };
 }
