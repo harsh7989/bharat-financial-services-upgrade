@@ -35,21 +35,28 @@ export default async request => {
       authResults.flatMap(result => result.users.map(user => [user.uid, user]))
     );
 
-    const items = userDocs.map((userDoc, index) => {
+    const items = userDocs.map(userDoc => {
       const userData = userDoc.data();
       const profile = profilesByUid.get(userDoc.id) || {};
       const authUser = authByUid.get(userDoc.id);
-      const status = !authUser || authUser.disabled === true
+      const pendingAction = profile.reactivationPending === true
+        ? 'reactivate'
+        : profile.authEnforcementPending === true
+          ? 'suspend'
+          : null;
+      const status = pendingAction || !authUser || authUser.disabled === true
         || userData.status === 'suspended' || profile.status === 'suspended'
         ? 'suspended' : 'active';
 
       return {
         uid: userDoc.id,
-        name: profile.displayName || profile.name || userData.displayName || authUser?.displayName || userData.email || authUser?.email || 'Agent',
+        name: profile.displayName || profile.name || userData.displayName || userData.name || authUser?.displayName || userData.email || authUser?.email || 'Agent',
         email: profile.email || userData.email || authUser?.email || '',
         agentType: profile.agentType || userData.agentType || authUser?.customClaims?.agentType || 'csc',
         agentId: profile.agentId || userData.agentId || authUser?.customClaims?.agentId || null,
         status,
+        pendingAction,
+        authDisabled: authUser ? authUser.disabled === true : null,
         authAccountMissing: !authUser,
       };
     });
