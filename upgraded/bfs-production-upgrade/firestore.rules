@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function role() { return signedIn() ? request.auth.token.role : null; }
+    function role() { return signedIn() ? request.auth.token.get('role', null) : null; }
     function isAdmin() { return role() == 'admin'; }
     function isAgent() { return role() == 'agent'; }
     function agentIsNotSuspended() {
