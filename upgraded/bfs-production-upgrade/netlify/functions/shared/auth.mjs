@@ -4,7 +4,7 @@ import { originAllowed } from './http.mjs';
 export async function requireUser(request, allowedRoles = []) {
   if (!originAllowed(request)) throw Object.assign(new Error('Request origin is not allowed.'), { status: 403 });
   const header = request.headers.get('authorization') || '';
-  const match = header.match(/^Bearer\\s+(.+)$/i);
+  const match = header.match(/^Bearer\s+(.+)$/i);
   if (!match) throw Object.assign(new Error('Sign in is required.'), { status: 401 });
   let decoded;
   // checkRevoked=true rejects revoked sessions and disabled accounts for every protected API function.
