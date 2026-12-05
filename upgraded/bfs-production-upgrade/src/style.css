@@ -81,3 +81,14 @@
 .bfs-visit-replace input,.bfs-replace-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .bfs-replace-file{position:relative;display:inline-flex;overflow:hidden;cursor:pointer}
 @media(max-width:600px){.bfs-visit-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.bfs-visit-thumb{height:112px}}
+
+
+/* Agent account management */
+.bfs-app-status.active{background:#e9f6ee;color:#276b45}
+.bfs-app-status.suspended{background:#fff0ee;color:#9a4538}
+.bfs-agent-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.bfs-agent-actions button{border:1px solid #dce4ec;border-radius:8px;padding:9px 12px;background:#fff;color:#536479;font-size:11px;font-weight:700;display:flex;gap:6px;align-items:center;cursor:pointer}
+.bfs-agent-actions button:disabled{opacity:.55;cursor:not-allowed}
+.bfs-agent-actions .bfs-agent-suspend{background:#fff2f0;border-color:#f0d4d0;color:#a34a3f}
+.bfs-agent-actions .bfs-agent-reactivate{background:#edf7f0;border-color:#cce4d4;color:#286746}
+.bfs-agent-uid{overflow-wrap:anywhere}

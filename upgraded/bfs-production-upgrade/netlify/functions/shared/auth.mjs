@@ -7,6 +7,7 @@ export async function requireUser(request, allowedRoles = []) {
   const match = header.match(/^Bearer\s+(.+)$/i);
   if (!match) throw Object.assign(new Error('Sign in is required.'), { status: 401 });
   let decoded;
+  // checkRevoked=true rejects revoked sessions and disabled accounts for every protected API function.
   try { decoded = await adminAuth.verifyIdToken(match[1], true); }
   catch { throw Object.assign(new Error('Your session is invalid or expired. Please sign in again.'), { status: 401 }); }
   const role = decoded.role || 'unassigned';

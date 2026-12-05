@@ -32,7 +32,7 @@ export default async (request) => {
       count(leads.where('status', '==', 'Processing')),
       count(leads.where('status', '==', 'Approved')),
       count(leads.where('status', '==', 'Rejected')),
-      count(agents),
+      count(agents.where('status', '==', 'active')),
       count(apps),
       count(apps.where('status', '==', 'approved')),
       count(apps.where('status', '==', 'rejected')),

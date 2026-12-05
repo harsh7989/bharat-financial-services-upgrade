@@ -5,12 +5,16 @@ service cloud.firestore {
     function role() { return signedIn() ? request.auth.token.role : null; }
     function isAdmin() { return role() == 'admin'; }
     function isAgent() { return role() == 'agent'; }
+    function agentIsNotSuspended() {
+      return !exists(/databases/$(database)/documents/agentProfiles/$(request.auth.uid))
+        || get(/databases/$(database)/documents/agentProfiles/$(request.auth.uid)).data.status != 'suspended';
+    }
     function leadOwner() { return signedIn() && resource.data.ownerUid == request.auth.uid; }
 
     // Customer data is read through Firestore listeners, but all privileged writes
     // are performed by verified Netlify Functions using the Firebase Admin SDK.
     match /leads/{leadId} {
-      allow read: if isAdmin() || (isAgent() && leadOwner());
+      allow read: if isAdmin() || (isAgent() && agentIsNotSuspended() && leadOwner());
       allow create, update, delete: if false;
       match /{subcollection}/{documentId} {
         allow read, write: if false;
@@ -26,9 +30,15 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
     match /notifications/{notificationId} {
-      allow read: if signedIn() && (resource.data.recipientUid == request.auth.uid || (resource.data.recipientRole == 'admin' && isAdmin()));
+      allow read: if signedIn() && (
+        (resource.data.recipientUid == request.auth.uid && (!isAgent() || agentIsNotSuspended()))
+        || (resource.data.recipientRole == 'admin' && isAdmin())
+      );
       allow update: if signedIn()
-        && (resource.data.recipientUid == request.auth.uid || (resource.data.recipientRole == 'admin' && isAdmin()))
+        && (
+          (resource.data.recipientUid == request.auth.uid && (!isAgent() || agentIsNotSuspended()))
+          || (resource.data.recipientRole == 'admin' && isAdmin())
+        )
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt']);
       allow create, delete: if false;
     }

@@ -17,5 +17,14 @@ const claims={...(existing.customClaims||{}),role};
 if(role==='agent'){claims.agentType=agentType==='sales'?'sales':'csc';}
 else {delete claims.agentType;delete claims.agentId;}
 await auth.setCustomUserClaims(uid,claims);
-await db.collection('users').doc(uid).set({email:existing.email||'',displayName:name||existing.displayName||existing.email||'User',role,...(role==='agent'?{agentType:claims.agentType}:{}),updatedAt:FieldValue.serverTimestamp()},{merge:true});
+const displayName=name||existing.displayName||existing.email||'User';
+const email=existing.email||'';
+await db.collection('users').doc(uid).set({email,displayName,role,...(role==='agent'?{agentType:claims.agentType,status:'active',...(claims.agentId?{agentId:claims.agentId}:{})}:{}),updatedAt:FieldValue.serverTimestamp()},{merge:true});
+if(role==='agent'){
+  await db.collection('agentProfiles').doc(uid).set({
+    uid,displayName,email,agentType:claims.agentType,
+    ...(claims.agentId?{agentId:claims.agentId}:{}),
+    status:'active',updatedAt:FieldValue.serverTimestamp(),
+  },{merge:true});
+}
 console.log(`Set ${uid} role to ${role}. The user must sign out and sign back in (or force-refresh the ID token).`);
