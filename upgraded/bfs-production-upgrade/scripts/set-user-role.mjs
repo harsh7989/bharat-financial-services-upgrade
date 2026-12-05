@@ -16,15 +16,28 @@ const existing=await auth.getUser(uid);
 const claims={...(existing.customClaims||{}),role};
 if(role==='agent'){claims.agentType=agentType==='sales'?'sales':'csc';}
 else {delete claims.agentType;delete claims.agentId;}
+
+const userRef=db.collection('users').doc(uid);
+const profileRef=db.collection('agentProfiles').doc(uid);
+let agentStatus='active';
+if(role==='agent'){
+  const [userSnap,profileSnap]=await Promise.all([userRef.get(),profileRef.get()]);
+  // Never reset an existing suspension when the role-assignment script is rerun.
+  agentStatus=existing.disabled===true
+    || userSnap.data()?.status==='suspended'
+    || profileSnap.data()?.status==='suspended'
+    ? 'suspended' : 'active';
+}
+
 await auth.setCustomUserClaims(uid,claims);
 const displayName=name||existing.displayName||existing.email||'User';
 const email=existing.email||'';
-await db.collection('users').doc(uid).set({email,displayName,role,...(role==='agent'?{agentType:claims.agentType,status:'active',...(claims.agentId?{agentId:claims.agentId}:{})}:{}),updatedAt:FieldValue.serverTimestamp()},{merge:true});
+await userRef.set({email,displayName,role,...(role==='agent'?{agentType:claims.agentType,status:agentStatus,...(claims.agentId?{agentId:claims.agentId}:{})}:{}),updatedAt:FieldValue.serverTimestamp()},{merge:true});
 if(role==='agent'){
-  await db.collection('agentProfiles').doc(uid).set({
+  await profileRef.set({
     uid,displayName,email,agentType:claims.agentType,
     ...(claims.agentId?{agentId:claims.agentId}:{}),
-    status:'active',updatedAt:FieldValue.serverTimestamp(),
+    status:agentStatus,updatedAt:FieldValue.serverTimestamp(),
   },{merge:true});
 }
-console.log(`Set ${uid} role to ${role}. The user must sign out and sign back in (or force-refresh the ID token).`);
+console.log(`Set ${uid} role to ${role}.${role==='agent'&&agentStatus==='suspended'?' Existing suspension preserved.':''} The user must sign out and sign back in (or force-refresh the ID token).`);
