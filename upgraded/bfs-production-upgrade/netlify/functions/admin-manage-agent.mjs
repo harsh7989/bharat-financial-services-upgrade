@@ -14,7 +14,7 @@ export default async request => {
     const uid = safeString(body?.uid, 128);
     const action = body?.action;
     const reason = safeString(body?.reason, 1000);
-    if (!uid || /\\s/.test(uid) || !['suspend', 'reactivate'].includes(action) || !reason) {
+    if (!uid || /\s/.test(uid) || !['suspend', 'reactivate'].includes(action) || !reason) {
       return badRequest('A valid agent UID, action, and reason are required.');
     }
     if (uid === admin.uid) {
