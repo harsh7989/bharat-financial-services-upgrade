@@ -44,7 +44,7 @@ No paid application subscription is required by this source code. This does **no
 5. Deploy indexes with `firebase deploy --only firestore:rules,firestore:indexes` if using Firebase CLI. There are no required composite indexes in this revision; the index file is included for consistency.
 6. Create the first admin user in **Authentication → Users** (or register through the application after the first staging deployment). Copy that user's Firebase UID.
 7. Create a Firebase service-account private key from **Project settings → Service accounts**. Store the entire JSON securely as the Netlify variable `FIREBASE_SERVICE_ACCOUNT_JSON`; never put it in `VITE_` variables, the source repository, or this chat.
-8. Assign the first admin role from a trusted local shell/Cloud Shell. Set `FIREBASE_SERVICE_ACCOUNT_JSON` in that shell, then run:
+8. Assign the initial `admin` role only from a trusted local shell/Cloud Shell using `scripts/set-user-role.mjs`. This is a **break-glass procedure for initial setup or account recovery only**; do not expose role assignment through a public endpoint or browser UI. Set `FIREBASE_SERVICE_ACCOUNT_JSON` in that trusted shell, then run:
 
 ```bash
 node scripts/set-user-role.mjs FIREBASE_AUTH_UID admin "Admin Name"

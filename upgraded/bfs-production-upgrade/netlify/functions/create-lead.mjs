@@ -33,7 +33,7 @@ export default async (request) => {
       submittedBy: displayName, ownerUid: user.uid,
       agentType: user.claims.agentType || 'csc',
       agent: user.claims.agentType === 'sales' ? 'Sales' : 'CSC',
-      username: user.email, status: 'New', internal: '',
+      username: user.email, status: 'New',
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     };
     await db.collection('leads').doc(leadId).create(data);

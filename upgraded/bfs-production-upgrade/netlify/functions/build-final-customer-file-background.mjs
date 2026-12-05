@@ -5,7 +5,6 @@ import { requireUser, getLeadForUser } from './shared/auth.mjs';
 import { getObjectBytes, putObject, deleteObject } from './shared/r2.mjs';
 import { reserveGeneratedFile, finalizeGeneratedFile } from './shared/storage-usage.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
-import { json, parseJson } from './shared/http.mjs';
 
 export const config = { background: true };
 const PAGE_W = 595.28; const PAGE_H = 841.89; const MARGIN = 46;
@@ -33,6 +32,138 @@ function addSectionTitle(pdf, title, font) {
   drawLine(page,PAGE_H-72);
   return page;
 }
+
+const MAX_REQUEST_BODY_BYTES = 16 * 1024;
+const JOB_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+async function readJsonBodyLimited(request) {
+  const contentLength = request.headers.get('content-length');
+  if (contentLength && Number.isFinite(Number(contentLength)) &&
+      Number(contentLength) > MAX_REQUEST_BODY_BYTES) {
+    throw Object.assign(new Error('Request body is too large.'), { status: 413 });
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) {
+    throw Object.assign(new Error('Invalid request body.'), { status: 400 });
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw Object.assign(new Error('Request body is too large.'), { status: 413 });
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw Object.assign(new Error('Invalid request body.'), { status: 400 });
+  }
+
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw Object.assign(new Error('Invalid request body.'), { status: 400 });
+  }
+
+  return body;
+}
+
+async function createOrVerifyJob(jobRef, jobId, leadId, user) {
+  let shouldGenerate = false;
+
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(jobRef);
+
+    if (snap.exists) {
+      const existing = snap.data();
+
+      // Never allow another admin, or another lead, to claim this job ID.
+      if (existing.createdByUid !== user.uid || existing.leadId !== leadId) {
+        throw Object.assign(
+          new Error('This PDF job ID is already in use. Please start again.'),
+          { status: 409 }
+        );
+      }
+
+      // A duplicate request for an active or completed job must not run twice.
+      if (existing.status === 'processing' || existing.status === 'completed') {
+        return;
+      }
+
+      // Permit the same owner to retry a previously failed job.
+      tx.update(jobRef, {
+        jobId,
+        leadId,
+        status: 'processing',
+        createdByUid: user.uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    } else {
+      // Atomic create: another admin cannot overwrite this document.
+      tx.create(jobRef, {
+        jobId,
+        leadId,
+        status: 'processing',
+        createdByUid: user.uid,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    shouldGenerate = true;
+  });
+
+  return shouldGenerate;
+}
+
+function userFriendlyJobError(error) {
+  const status = Number(error?.status || 0);
+
+  // Preserve useful client errors, especially the rate-limit message.
+  if (status >= 400 && status < 500) {
+    return String(error.message || 'PDF generation failed.').slice(0, 500);
+  }
+
+  return 'PDF generation failed. Please try again.';
+}
+
+async function markOwnedJobFailed(jobRef, user, leadId, error) {
+  const errorMessage = userFriendlyJobError(error);
+
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(jobRef);
+    if (!snap.exists) return;
+
+    const existing = snap.data();
+
+    // Recheck ownership before writing the failure state.
+    if (existing.createdByUid !== user.uid || existing.leadId !== leadId) {
+      return;
+    }
+
+    tx.update(jobRef, {
+      status: 'failed',
+      createdByUid: user.uid,
+      leadId,
+      errorMessage,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+}
+
 async function generate(leadId, jobId, actor) {
   const leadRef = db.collection('leads').doc(leadId);
   const [leadSnap, docsSnap, imagesSnap, verSnap] = await Promise.all([
@@ -147,17 +278,59 @@ async function generate(leadId, jobId, actor) {
 }
 
 export default async (request) => {
-  const body=await request.json().catch(()=>null);
-  const jobId=String(body?.jobId||''); const leadId=String(body?.leadId||'');
+  let user;
+
+  // Authentication is deliberately the first operation.
+  // Unauthenticated and non-admin requests must never write to Firestore.
   try {
-    if (!/^[a-f0-9-]{30,40}$/i.test(jobId)) throw new Error('Invalid PDF job ID.');
-    const user=await requireUser(request,['admin']);
+    user = await requireUser(request, ['admin']);
+  } catch (error) {
+    console.error('build-final-customer-file-background authentication failed', error);
+    return;
+  }
+
+  let jobId = '';
+  let leadId = '';
+  let jobRef = null;
+  let ownsJob = false;
+
+  try {
+    const body = await readJsonBodyLimited(request);
+
+    jobId = typeof body.jobId === 'string' ? body.jobId.trim() : '';
+    leadId = typeof body.leadId === 'string' ? body.leadId.trim() : '';
+
+    if (jobId.length !== 36 || !JOB_ID_PATTERN.test(jobId)) {
+      throw Object.assign(new Error('Invalid PDF job ID.'), { status: 400 });
+    }
+
+    // Validate the lead and admin access before creating a job document.
+    await getLeadForUser(user, leadId);
+
+    jobRef = db.collection('fileJobs').doc(jobId);
+
+    // Creates processing atomically, or verifies that an existing job
+    // belongs to this same admin and lead.
+    const shouldGenerate = await createOrVerifyJob(jobRef, jobId, leadId, user);
+    ownsJob = true;
+
+    if (!shouldGenerate) return;
+
+    // The owned processing record now exists, so errors such as HTTP 429
+    // can be shown through file-job-status.
     await rateLimit(user, 'generate-final-file', 5, 60 * 60 * 1000);
-    const {lead}=await getLeadForUser(user,leadId);
-    await db.collection('fileJobs').doc(jobId).set({jobId,leadId,status:'processing',createdByUid:user.uid,createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()},{merge:true});
-    await generate(leadId,jobId,user);
-  } catch(error) {
-    console.error('build-final-customer-file-background',error);
-    if (jobId) await db.collection('fileJobs').doc(jobId).set({jobId,leadId,status:'failed',errorMessage:String(error.message||'PDF generation failed').slice(0,500),updatedAt:FieldValue.serverTimestamp()},{merge:true}).catch(()=>{});
+    await generate(leadId, jobId, user);
+  } catch (error) {
+    console.error('build-final-customer-file-background', error);
+
+    // Never create or overwrite a failure record unless this invocation
+    // successfully established ownership of the job.
+    if (ownsJob && jobRef) {
+      try {
+        await markOwnedJobFailed(jobRef, user, leadId, error);
+      } catch (writeError) {
+        console.error('build-final-customer-file-background failed to record job error', writeError);
+      }
+    }
   }
 };

@@ -98,7 +98,8 @@ export function ApplicantPortal({user,onLogout}){
   async function refresh(){
     setBusy(true);setError('');
     try{
-      await apiRequest('verify-cashfree-order',{method:'POST',body:{}}).catch(()=>null);
+      const returnedOrderId = new URLSearchParams(window.location.search).get('order_id');
+      await apiRequest('verify-cashfree-order',{method:'POST',body:returnedOrderId?{orderId:returnedOrderId}:{}}).catch(()=>null);
       const result=await apiRequest('applicant-status');setApplication(result);
       const uploaded=await apiRequest('list-application-files',{query:{applicationId:result.applicationId}}).catch(()=>({items:[]}));setFiles(uploaded.items||[]);
       const notices=await apiRequest('list-applicant-notifications').catch(()=>({items:[]}));setNotifications(notices.items||[]);

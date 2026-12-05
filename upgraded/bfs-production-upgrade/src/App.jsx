@@ -1,6 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Activity, ArrowDownLeft, ArrowUpRight, Bell, BriefcaseBusiness, CarFront, Check, ChevronDown, CircleHelp, Clock3, FileText, Filter, Home, IndianRupee, LayoutDashboard, LogOut, Menu, Plus, Search, ShieldCheck, SlidersHorizontal, UserRound, Users, X, Building2, Phone, MapPin, CalendarDays, MessageSquare, Wallet, TrendingUp} from 'lucide-react';
-import {firebaseEnabled, watchAuth, loginWithEmail, logoutUser, subscribeLeads, subscribeNotifications, markNotificationRead, writeLead, patchLead} from './firebase';
+import {firebaseEnabled, watchAuth, loginWithEmail, logoutUser, subscribeLeads, subscribeNotifications, markNotificationRead, writeLead, patchLead, apiRequest} from './firebase';
 import LeadTools from './LeadTools';
 import AgentApplication, {ApplicantPortal} from './AgentApplication';
 import AdminApplications from './AdminApplications';
@@ -23,11 +23,43 @@ function App(){
  const [events,setEvents]=useState([]);
  const [login,setLogin]=useState({username:'',password:''}); const [error,setError]=useState('');
  const [view,setView]=useState('overview'); const [selected,setSelected]=useState(null);
+ const [internalNotes,setInternalNotes]=useState('');
+ const [internalNotesLoading,setInternalNotesLoading]=useState(false);
+ const [internalNotesError,setInternalNotesError]=useState('');
  const [query,setQuery]=useState(''); const [statusFilter,setStatusFilter]=useState('All statuses'); const [agentFilter,setAgentFilter]=useState('All agents'); const [loanFilter,setLoanFilter]=useState('All loan types');
  const [showForm,setShowForm]=useState(false); const [noticeOpen,setNoticeOpen]=useState(false); const [unread,setUnread]=useState(0); const [mobileNav,setMobileNav]=useState(false); const [applyOpen,setApplyOpen]=useState(false);
  const [form,setForm]=useState({name:'',mobile:'',alt:'',loan:LOANS[0],amount:'',city:'',state:'Uttar Pradesh',employment:'Salaried',income:'',remarks:''});
  const [saving,setSaving]=useState(false); const [toast,setToast]=useState('');
  useEffect(()=>watchAuth(next=>{setUser(next);setAuthLoading(false);if(!next){setSelected(null);setLeads([]);setEvents([]);}else if(next.rawRole==='applicant'||next.rawRole==='unassigned'){setView('applicant');}},e=>{console.error('Authentication error',e);setError(e.message);setAuthLoading(false);}),[]);
+ useEffect(()=>{
+  if(!selected?.id||user?.role!=='admin'){
+   setInternalNotes('');
+   setInternalNotesLoading(false);
+   setInternalNotesError('');
+   return;
+  }
+
+  let active=true;
+  setInternalNotes('');
+  setInternalNotesError('');
+  setInternalNotesLoading(true);
+
+  apiRequest('get-lead-internal-notes',{query:{leadId:selected.id}})
+   .then(result=>{
+    if(active)setInternalNotes(typeof result.internal==='string'?result.internal:'');
+   })
+   .catch(error=>{
+    if(active){
+     setInternalNotesError('Could not load admin-only notes. Close and reopen this lead to retry.');
+     setToast(error.message||'Could not load internal notes.');
+    }
+   })
+   .finally(()=>{
+    if(active)setInternalNotesLoading(false);
+   });
+
+  return ()=>{active=false;};
+ },[selected?.id,user?.role]);
  useEffect(()=>{if(!user||!['admin','agent'].includes(user.rawRole))return;return subscribeLeads(user,setLeads,e=>{console.error('Lead subscription error',e);setToast('Could not load leads. Check the Firestore rules and role.');});},[user?.uid,user?.rawRole]);
  useEffect(()=>{if(!user||!['admin','agent'].includes(user.rawRole))return;return subscribeNotifications(user,data=>{setEvents(data);setUnread(data.filter(x=>!x.read).length);},e=>console.error('Notification subscription error',e));},[user?.uid,user?.rawRole]);
  useEffect(()=>{if(!selected&&leads.length){const match=window.location.hash.match(/^#lead=(.+)$/);if(match){const lead=leads.find(x=>x.id===decodeURIComponent(match[1]));if(lead)setSelected(lead);}}},[leads,selected]);
@@ -35,7 +67,13 @@ function App(){
  const logIn=async e=>{e.preventDefault();setError('');try{await loginWithEmail(login.username,login.password);setView('overview');}catch(e){setError(e.code==='auth/invalid-credential'?'Email or password is incorrect.':e.message||'Unable to sign in.');}};
  const logout=async()=>{try{await logoutUser();setUser(null);setSelected(null);setView('overview');}catch(e){setToast(e.message);}};
  const addLead=async e=>{e.preventDefault();if(!/^[6-9]\d{9}$/.test(form.mobile)){setToast('Enter a valid 10-digit Indian mobile number.');return}if(form.alt&&!/^[6-9]\d{9}$/.test(form.alt)){setToast('Alternate mobile number must be 10 digits.');return}setSaving(true);try{await writeLead({...form,name:form.name.trim(),amount:Number(form.amount),income:Number(form.income)||0});setSaving(false);setShowForm(false);setForm({name:'',mobile:'',alt:'',loan:LOANS[0],amount:'',city:'',state:'Uttar Pradesh',employment:'Salaried',income:'',remarks:''});setToast('Lead submitted successfully.');setView('leads')}catch(err){setSaving(false);setToast(err.message||'Lead could not be submitted.');}};
- const updateLead=async(id,patch)=>{try{await patchLead(id,patch);setSelected(prev=>prev?.id===id?{...prev,...patch}:prev);setToast('Lead updated successfully.');}catch(e){setToast(e.message||'Lead update failed.');}};
+ const updateLead=async(id,patch)=>{try{
+  await patchLead(id,patch);
+  const {internal,...visiblePatch}=patch;
+  if(internal!==undefined)setInternalNotes(internal);
+  setSelected(prev=>prev?.id===id?{...prev,...visiblePatch}:prev);
+  setToast('Lead updated successfully.');
+ }catch(e){setToast(e.message||'Lead update failed.');}};
  const myLeads=leads;
  const visible=user?.role==='admin'?leads:myLeads;
  const filtered=visible.filter(l=>(!query||`${l.name} ${l.mobile} ${l.id}`.toLowerCase().includes(query.toLowerCase()))&&(statusFilter==='All statuses'||l.status===statusFilter)&&(agentFilter==='All agents'||l.agent===agentFilter)&&(loanFilter==='All loan types'||l.loan===loanFilter));
@@ -66,7 +104,7 @@ function App(){
  {view==='payments'&&user.role==='admin'&&<AdminPayments onToast={setToast}/>}
  {view==='verification'&&user.role==='admin'&&<><div className="page-heading"><div><div className="eyebrow dark">ADMIN SETTINGS</div><h1>Telephone verification</h1><p>Manage the questions and selectable answers used in customer calls.</p></div></div><VerificationQuestionManager onToast={setToast}/></>}
  </div></main>
- {selected&&<div className="drawer-backdrop" onClick={()=>setSelected(null)}><aside className="detail-drawer" onClick={e=>e.stopPropagation()}><div className="drawer-head"><div><span className="eyebrow dark">LEAD DETAILS</span><h2>{selected.name}</h2><small>{selected.id} · Submitted {date(selected.date)}</small></div><button className="icon-btn" onClick={()=>setSelected(null)}><X/></button></div><div className="drawer-body"><div className="detail-status"><span>Current status</span><Status value={selected.status}/></div><div className="detail-section"><h4>Customer information</h4><Detail label="Mobile number" value={selected.mobile} icon={Phone}/><Detail label="Alternate number" value={selected.alt||'Not provided'} icon={Phone}/><Detail label="Location" value={`${selected.city}, ${selected.state}`} icon={MapPin}/><Detail label="Employment" value={selected.employment}/><Detail label="Monthly income" value={selected.income?money(selected.income):'Not provided'} icon={Wallet}/></div><div className="detail-section"><h4>Loan requirement</h4><Detail label="Loan type" value={selected.loan} icon={BriefcaseBusiness}/><Detail label="Required amount" value={money(selected.amount)} icon={IndianRupee}/><Detail label="Customer remarks" value={selected.remarks||'No remarks'} icon={MessageSquare}/></div><div className="detail-section"><h4>Submission information</h4><Detail label="Submitted by" value={selected.submittedBy} icon={UserRound}/><Detail label="Agent category" value={selected.agent+' Agent'}/><Detail label="Submitted on" value={time(selected.date)} icon={CalendarDays}/></div>{user.role==='admin'&&<><div className="detail-section"><h4>Update lead status</h4><select className="full-select" value={selected.status} onChange={e=>updateLead(selected.id,{status:e.target.value})}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></div><div className="detail-section"><h4>Internal remarks</h4><textarea className="remarks-box" defaultValue={selected.internal} placeholder="Add notes visible only to the admin..." onBlur={e=>updateLead(selected.id,{internal:e.target.value})}/><small className="muted">Remarks are saved when you leave this field.</small></div></>}<LeadTools lead={selected} user={user} onToast={setToast}/></div></aside></div>}
+ {selected&&<div className="drawer-backdrop" onClick={()=>setSelected(null)}><aside className="detail-drawer" onClick={e=>e.stopPropagation()}><div className="drawer-head"><div><span className="eyebrow dark">LEAD DETAILS</span><h2>{selected.name}</h2><small>{selected.id} · Submitted {date(selected.date)}</small></div><button className="icon-btn" onClick={()=>setSelected(null)}><X/></button></div><div className="drawer-body"><div className="detail-status"><span>Current status</span><Status value={selected.status}/></div><div className="detail-section"><h4>Customer information</h4><Detail label="Mobile number" value={selected.mobile} icon={Phone}/><Detail label="Alternate number" value={selected.alt||'Not provided'} icon={Phone}/><Detail label="Location" value={`${selected.city}, ${selected.state}`} icon={MapPin}/><Detail label="Employment" value={selected.employment}/><Detail label="Monthly income" value={selected.income?money(selected.income):'Not provided'} icon={Wallet}/></div><div className="detail-section"><h4>Loan requirement</h4><Detail label="Loan type" value={selected.loan} icon={BriefcaseBusiness}/><Detail label="Required amount" value={money(selected.amount)} icon={IndianRupee}/><Detail label="Customer remarks" value={selected.remarks||'No remarks'} icon={MessageSquare}/></div><div className="detail-section"><h4>Submission information</h4><Detail label="Submitted by" value={selected.submittedBy} icon={UserRound}/><Detail label="Agent category" value={selected.agent+' Agent'}/><Detail label="Submitted on" value={time(selected.date)} icon={CalendarDays}/></div>{user.role==='admin'&&<><div className="detail-section"><h4>Update lead status</h4><select className="full-select" value={selected.status} onChange={e=>updateLead(selected.id,{status:e.target.value})}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></div><div className="detail-section"><h4>Internal remarks</h4><textarea className="remarks-box" value={internalNotes} disabled={internalNotesLoading||!!internalNotesError} placeholder={internalNotesLoading?'Loading admin-only notes...':'Add notes visible only to the admin...'} onChange={e=>setInternalNotes(e.target.value)} onBlur={e=>updateLead(selected.id,{internal:e.target.value})}/><small className="muted">{internalNotesError||(internalNotesLoading?'Loading admin-only notes...':'Remarks are saved when you leave this field.')}</small></div></>}<LeadTools lead={selected} user={user} onToast={setToast}/></div></aside></div>}
  {showForm&&<div className="modal-backdrop" onClick={()=>setShowForm(false)}><div className="modal-card" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow dark">NEW ENQUIRY</span><h2>Submit customer lead</h2></div><button className="icon-btn" onClick={()=>setShowForm(false)}><X/></button></div><LeadForm form={form} setForm={setForm} onSubmit={addLead} saving={saving} onCancel={()=>setShowForm(false)}/></div></div>}
  {toast&&<div className="toast"><Check size={17}/>{toast}</div>}
  </div>

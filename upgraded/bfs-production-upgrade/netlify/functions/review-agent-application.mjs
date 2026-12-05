@@ -157,12 +157,20 @@ export default async request => {
         message: `Congratulations! Your Agent ID is ${approvedAgentId}. Sign out and sign in again to refresh your agent access.`,
         applicationId, createdAt: FieldValue.serverTimestamp(), read: false,
       };
-      await db.collection('notifications').add(notification);
+      try {
+        await db.collection('notifications').add(notification);
+      } catch (notificationError) {
+        console.error('Application approved but applicant notification could not be saved', notificationError);
+      }
       subject = 'Bharat Financial Services — application approved';
       emailText = `Congratulations ${initialApp.fullName}! Your Bharat Financial Services CSC Agent application has been approved. Your Agent ID is ${approvedAgentId}. Please sign out and sign in again to access the agent dashboard.`;
     }
 
-    await audit(admin, `agent-application.${action}`, 'agentApplication', applicationId);
+    try {
+      await audit(admin, `agent-application.${action}`, 'agentApplication', applicationId);
+    } catch (auditError) {
+      console.error('Application review committed but audit log write failed', auditError);
+    }
     await sendEmail({ to: initialApp.email, name: initialApp.fullName, subject, text: emailText });
     return json(200, { ok: true, action, ...(approvedAgentId ? { agentId: approvedAgentId } : {}) });
   } catch (error) {

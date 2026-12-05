@@ -26,7 +26,43 @@ export default async (request) => {
       return badRequest('Complete all required fields. Check the mobile number and 6-digit PIN code.');
     }
     const existing = await db.collection('agentApplications').where('uid','==',user.uid).limit(1).get();
-    if (!existing.empty) return json(409, { error: 'An application already exists for this account.', applicationId: existing.docs[0].id });
+    if (!existing.empty) {
+      const existingDoc = existing.docs[0];
+      const existingApplication = existingDoc.data();
+
+      if (existingApplication.status !== 'payment_pending') {
+        return json(409, {
+          error: 'An application already exists for this account. Sign in to view its status.',
+          applicationId: existingDoc.id,
+          status: existingApplication.status || 'unknown',
+        });
+      }
+
+      const authUser = await adminAuth.getUser(user.uid);
+      if (['admin', 'agent'].includes(authUser.customClaims?.role)) {
+        return badRequest('This account already has an assigned role. Contact support.', 409);
+      }
+
+      await adminAuth.setCustomUserClaims(user.uid, {
+        ...(authUser.customClaims || {}),
+        role: 'applicant',
+      });
+
+      await db.collection('users').doc(user.uid).set({
+        displayName: existingApplication.fullName || data.fullName,
+        email: existingApplication.email || data.email,
+        mobile: existingApplication.mobile || data.mobile,
+        role: 'applicant',
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+
+      return json(200, {
+        ok: true,
+        applicationId: existingDoc.id,
+        status: 'payment_pending',
+        existing: true,
+      });
+    }
     const mobileKey = `mobile_${hash(data.mobile)}`;
     const emailKey = `email_${hash(data.email)}`;
     const applicationRef = db.collection('agentApplications').doc();
@@ -46,7 +82,11 @@ export default async (request) => {
     const authUser = await adminAuth.getUser(user.uid);
     await adminAuth.setCustomUserClaims(user.uid, { ...(authUser.customClaims || {}), role: 'applicant' });
     await db.collection('users').doc(user.uid).set({ displayName: data.fullName, email: data.email, mobile: data.mobile, role: 'applicant', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    await audit(user, 'agent-application.created', 'agentApplication', applicationRef.id);
+    try {
+      await audit(user, 'agent-application.created', 'agentApplication', applicationRef.id);
+    } catch (auditError) {
+      console.error('Application created but audit logging failed', auditError);
+    }
     return json(201, { ok: true, applicationId: applicationRef.id, status: 'payment_pending' });
   } catch (error) {
     console.error('create-agent-application', error);
