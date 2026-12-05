@@ -61,8 +61,8 @@ function App(){
 
   return ()=>{active=false;};
  },[selected?.id,user?.role]);
- useEffect(()=>{if(!user||!['admin','agent'].includes(user.rawRole))return;return subscribeLeads(user,setLeads,e=>{console.error('Lead subscription error',e);setToast('Could not load leads. Check the Firestore rules and role.');});},[user?.uid,user?.rawRole]);
- useEffect(()=>{if(!user||!['admin','agent'].includes(user.rawRole))return;return subscribeNotifications(user,data=>{setEvents(data);setUnread(data.filter(x=>!x.read).length);},e=>console.error('Notification subscription error',e));},[user?.uid,user?.rawRole]);
+ useEffect(()=>{if(!user||!['admin','agent'].includes(user.rawRole))return;return subscribeLeads(user,setLeads,e=>{console.error('Lead subscription error',e);if(e?.code==='permission-denied'||e?.code==='unauthenticated'){setLeads([]);setSelected(null);setToast('Your account no longer has permission to view these leads. Please sign in again.');}else setToast('Could not load leads. Check the Firestore rules and role.');});},[user?.uid,user?.rawRole]);
+ useEffect(()=>{if(!user||!['admin','agent'].includes(user.rawRole))return;return subscribeNotifications(user,data=>{setEvents(data);setUnread(data.filter(x=>!x.read).length);},e=>{console.error('Notification subscription error',e);if(e?.code==='permission-denied'||e?.code==='unauthenticated'){setEvents([]);setUnread(0);}});},[user?.uid,user?.rawRole]);
  useEffect(()=>{if(!selected&&leads.length){const match=window.location.hash.match(/^#lead=(.+)$/);if(match){const lead=leads.find(x=>x.id===decodeURIComponent(match[1]));if(lead)setSelected(lead);}}},[leads,selected]);
  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),3200);return()=>clearTimeout(t)}},[toast]);
  const logIn=async e=>{e.preventDefault();setError('');try{await loginWithEmail(login.username,login.password);setView('overview');}catch(e){setError(e.code==='auth/user-disabled'?'This account has been suspended. Contact Bharat Financial Services.':e.code==='auth/invalid-credential'?'Email or password is incorrect.':e.message||'Unable to sign in.');}};
