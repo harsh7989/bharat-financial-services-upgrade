@@ -77,8 +77,8 @@ jobs:
             echo '::error::BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON must be minified one-line JSON.'
             exit 1
           fi
-          if [[ "$BFS_BACKUP_EXPORT_TOKEN" != *????????????????????????????????* ]]; then
-            echo '::error::BFS_BACKUP_EXPORT_TOKEN must be at least 32 characters.'
+          if [[ ! "$BFS_BACKUP_EXPORT_TOKEN" =~ ^[a-f0-9]{64}$ ]]; then
+            echo '::error::BFS_BACKUP_EXPORT_TOKEN must be exactly 64 lowercase hexadecimal characters.'
             exit 1
           fi
           if [[ "$BFS_BACKUP_AGE_RECIPIENT" != age1* ]]; then
