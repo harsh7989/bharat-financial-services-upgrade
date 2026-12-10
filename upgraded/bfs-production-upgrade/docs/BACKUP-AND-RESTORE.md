@@ -70,7 +70,7 @@ In the Codespaces terminal (repository root), install the free age command-line 
 
 The last command prints the public recipient beginning with age1. Save that public recipient in GitHub as BFS_BACKUP_AGE_RECIPIENT. In the Codespaces file explorer, download bfs-backup-age-identity.txt to your device and store it in a secure offline location. After confirming the downloaded copy opens, delete the workspace copy with rm -f ./bfs-backup-age-identity.txt. The .git/info/exclude rule is local-only and is not committed.
 
-**Keep the private file identity.txt outside the repository and outside GitHub/Netlify/Tigris.** Store a secure offline copy somewhere you can recover it from. Without the private identity, the encrypted document and Firestore backups cannot be decrypted. Do not paste the private identity into chat or terminal screenshots.
+**Never commit or upload the private identity to GitHub, Netlify, or Tigris.** The workspace copy is only a temporary way to download it from Codespaces; remove that copy after the download. Keep at least one secure offline copy somewhere you can recover it from. Without the private identity, the encrypted document and Firestore backups cannot be decrypted. Do not paste the private identity into chat or terminal screenshots.
 
 ### 3. Create a backup export token
 
