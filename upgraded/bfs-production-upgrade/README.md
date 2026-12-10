@@ -111,7 +111,7 @@ Cashfree's processing charges are outside this project's control. Its promotiona
 
 Set all variables under **Project configuration → Environment variables**. Values without `VITE_` are server-only and must never be exposed to the browser.
 
-### Public Firebase Web App settings (these are the only `VITE_` values)
+### Public browser-side settings (`VITE_` values)
 
 - `VITE_FIREBASE_API_KEY`
 - `VITE_FIREBASE_AUTH_DOMAIN`
@@ -119,6 +119,17 @@ Set all variables under **Project configuration → Environment variables**. Val
 - `VITE_FIREBASE_STORAGE_BUCKET`
 - `VITE_FIREBASE_MESSAGING_SENDER_ID`
 - `VITE_FIREBASE_APP_ID`
+
+### Public business contact and identity settings
+
+These values are displayed on the public Contact Us page. Use details that are monitored and match the business information supplied to Cashfree. The legal name should match the entity's KYC records.
+
+- `VITE_PUBLIC_SUPPORT_EMAIL` — official monitored customer-support email.
+- `VITE_PUBLIC_SUPPORT_PHONE` — official business support phone, preferably with +91.
+- `VITE_PUBLIC_BUSINESS_ADDRESS` — complete registered or business address.
+- `VITE_PUBLIC_LEGAL_NAME` — exact legal entity / proprietor name used for merchant onboarding.
+
+Do not use guessed or third-party contact details. These public variables are embedded in the website build. After adding or changing them, trigger a fresh Netlify deploy. The contact page visibly warns when email, phone or address is missing.
 
 ### Server-only variables
 
