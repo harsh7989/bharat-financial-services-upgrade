@@ -122,14 +122,14 @@ Set all variables under **Project configuration → Environment variables**. Val
 
 ### Public business contact and identity settings
 
-These values are displayed on the public Contact Us page. Use details that are monitored and match the business information supplied to Cashfree. The legal name should match the entity's KYC records.
+The public Contact Us page has the business details supplied by the operator as built-in defaults:
 
-- `VITE_PUBLIC_SUPPORT_EMAIL` — official monitored customer-support email.
-- `VITE_PUBLIC_SUPPORT_PHONE` — official business support phone, preferably with +91.
-- `VITE_PUBLIC_BUSINESS_ADDRESS` — complete registered or business address.
-- `VITE_PUBLIC_LEGAL_NAME` — exact legal entity / proprietor name used for merchant onboarding.
+- Business name: Bharat Financial Services
+- Support email: bharatfinservbly@gmail.com
+- Support phone: +91 7017902097
+- Business address: 00, DD Puram, Bareilly, Uttar Pradesh 243122, India
 
-Do not use guessed or third-party contact details. These public variables are embedded in the website build. After adding or changing them, trigger a fresh Netlify deploy. The contact page visibly warns when email, phone or address is missing.
+Optional `VITE_PUBLIC_SUPPORT_EMAIL`, `VITE_PUBLIC_SUPPORT_PHONE`, `VITE_PUBLIC_BUSINESS_ADDRESS` and `VITE_PUBLIC_LEGAL_NAME` variables can override these values. Confirm that the displayed business name/address match the merchant KYC and registered business details before Cashfree review.
 
 ### Server-only variables
 
