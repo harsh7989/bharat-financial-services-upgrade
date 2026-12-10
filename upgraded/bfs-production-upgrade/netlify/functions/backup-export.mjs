@@ -10,8 +10,8 @@ const URL_LIFETIME_SECONDS = 3600;
 function hasValidBackupToken(request) {
   const expected = process.env.BFS_BACKUP_EXPORT_TOKEN || '';
   const supplied = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  if (expected.length < 32 || supplied.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
+  if (!/^[a-f0-9]{64}$/.test(expected) || !/^[a-f0-9]{64}$/.test(supplied)) return false;
+  return timingSafeEqual(Buffer.from(supplied, 'hex'), Buffer.from(expected, 'hex'));
 }
 
 export default async function handler(request) {
