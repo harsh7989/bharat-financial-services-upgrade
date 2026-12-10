@@ -1,0 +1,56 @@
+name: BFS backup PR validation
+
+on:
+  push:
+    branches:
+      - feature/tigris-backup-production
+  pull_request:
+    branches:
+      - production-upgrade-review
+    paths:
+      - '.github/workflows/backup.yml'
+      - '.github/workflows/backup-pr-validation.yml'
+      - 'upgraded/bfs-production-upgrade/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bfs-backup-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Syntax and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: upgraded/bfs-production-upgrade
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: upgraded/bfs-production-upgrade/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check source
+        run: npm run check
+
+      - name: Check backup scripts syntax
+        run: |
+          node --check netlify/functions/backup-export.mjs
+          node --check scripts/backup-filebase-documents.mjs
+          node --check scripts/export-firestore-backup.mjs
+          node --check scripts/restore-firestore-backup.mjs
+
+      - name: Build production app
+        run: npm run build
