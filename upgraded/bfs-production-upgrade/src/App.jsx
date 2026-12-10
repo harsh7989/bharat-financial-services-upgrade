@@ -27,7 +27,7 @@ function App(){
  const [internalNotesLoading,setInternalNotesLoading]=useState(false);
  const [internalNotesError,setInternalNotesError]=useState('');
  const [query,setQuery]=useState(''); const [statusFilter,setStatusFilter]=useState('All statuses'); const [agentFilter,setAgentFilter]=useState('All agents'); const [loanFilter,setLoanFilter]=useState('All loan types');
- const [showForm,setShowForm]=useState(false); const [noticeOpen,setNoticeOpen]=useState(false); const [unread,setUnread]=useState(0); const [mobileNav,setMobileNav]=useState(false); const [applyOpen,setApplyOpen]=useState(false);
+ const [showForm,setShowForm]=useState(false); const [noticeOpen,setNoticeOpen]=useState(false); const [unread,setUnread]=useState(0); const [mobileNav,setMobileNav]=useState(false); const [applyOpen,setApplyOpen]=useState(new URLSearchParams(window.location.search).get('apply')==='1');
  const [form,setForm]=useState({name:'',mobile:'',alt:'',loan:LOANS[0],amount:'',city:'',state:'Uttar Pradesh',employment:'Salaried',income:'',remarks:''});
  const [saving,setSaving]=useState(false); const [toast,setToast]=useState('');
  useEffect(()=>watchAuth(next=>{setUser(next);setAuthLoading(false);if(!next){setSelected(null);setLeads([]);setEvents([]);}else if(next.rawRole==='applicant'||next.rawRole==='unassigned'){setView('applicant');}},e=>{console.error('Authentication error',e);setError(e.message);setAuthLoading(false);}),[]);

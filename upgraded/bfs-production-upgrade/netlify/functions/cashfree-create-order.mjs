@@ -32,7 +32,7 @@ function buildProviderRequest(orderId, applicationId, amount, user, application,
     },
     order_note: `Bharat Financial Services CSC Agent Registration ${applicationId}`,
     order_meta: {
-      return_url: `${baseUrl}/?payment_return=1&application_id=${encodeURIComponent(applicationId)}`,
+      return_url: `${baseUrl}/workspace/?payment_return=1&application_id=${encodeURIComponent(applicationId)}`,
     },
   };
 }
