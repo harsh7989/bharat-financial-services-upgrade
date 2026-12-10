@@ -103,6 +103,7 @@ jobs:
 
           cleanup() {
             rm -rf "$stage_dir"
+            rm -f firestore-backup-*.json
             rm -f "$aws_config_file" "$aws_credentials_file"
             [[ -z "$backup_file" ]] || rm -f "$backup_file"
             [[ -z "$encrypted_file" ]] || rm -f "$encrypted_file"
