@@ -1,6 +1,10 @@
 [
   {
-    "AllowedOrigins":["https://bharatfinservadmin.netlify.app"],
+    "AllowedOrigins": [
+      "https://bharatfinance.capital",
+      "https://www.bharatfinance.capital",
+      "https://bharatfinservadmin.netlify.app"
+    ],
     "AllowedMethods": ["PUT", "GET", "HEAD"],
     "AllowedHeaders": ["Content-Type", "*"],
     "ExposeHeaders": ["ETag", "Content-Length", "Content-Type"],

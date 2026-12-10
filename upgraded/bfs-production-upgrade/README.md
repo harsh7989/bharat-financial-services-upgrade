@@ -84,7 +84,7 @@ It writes a JSON export in the current folder with restrictive local file permis
 2. Prefer a new, empty bucket for this application. The app's storage counter starts at zero and cannot automatically account for pre-existing objects.
 3. Create an R2 API token limited to **Object Read & Write** for this bucket. Copy the Account ID, access key ID and secret access key into server-only Netlify variables.
 4. The S3 endpoint is `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`.
-5. In the bucket CORS settings, use `docs/r2-cors.json` after replacing the placeholder origin with the exact deployed HTTPS site origin (no trailing slash).
+5. In the bucket CORS settings, apply `docs/r2-cors.json`. Keep the exact HTTPS origins for the apex domain, its `www` alias and the Netlify fallback domain; do not add paths or trailing slashes. Update this file if your production hostname changes.
 6. Never set the bucket to public. Browser uploads/downloads use short-lived, backend-signed URLs. Metadata and verified Lead/Application IDs are stored in Firestore.
 
 The code stops new uploads when its accounting reaches 8 GiB. This cap assumes the bucket starts empty and that all application objects are created/deleted through these functions. Manually adding or removing objects will make the accounting inaccurate; reconcile the counter before using a pre-populated bucket. R2's free tier also has monthly request-operation limits, which this storage-size cap cannot guarantee.
@@ -134,7 +134,7 @@ Optional `VITE_PUBLIC_SUPPORT_EMAIL`, `VITE_PUBLIC_SUPPORT_PHONE`, `VITE_PUBLIC_
 ### Server-only variables
 
 - `FIREBASE_SERVICE_ACCOUNT_JSON` — complete service-account JSON, stored as a secret environment variable.
-- `APP_ORIGIN` — exact site origin, e.g. `https://your-site.netlify.app` (no trailing slash).
+- `APP_ORIGINS` — comma-separated exact HTTPS origins allowed to call authenticated functions (no paths or trailing slashes). Include the apex domain, any active `www` alias and the Netlify fallback hostname. The legacy single-origin `APP_ORIGIN` variable is still accepted for compatibility.
 - `R2_ACCOUNT_ID`
 - `R2_ACCESS_KEY_ID`
 - `R2_SECRET_ACCESS_KEY`
