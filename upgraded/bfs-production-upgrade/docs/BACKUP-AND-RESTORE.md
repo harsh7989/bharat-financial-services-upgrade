@@ -1,204 +1,239 @@
-# BFS backup and restore
+# BFS encrypted off-site backup and restore
 
-This procedure covers Firestore, Firebase Authentication metadata/custom claims, and the private S3-compatible document bucket used by BFS. Once `.github/workflows/backup.yml` is present on the repository's **default branch**, GitHub Actions runs it daily at 02:00 UTC and it can also be started with **Actions → BFS encrypted off-site backup → Run workflow**. A workflow file present only on `production-upgrade-review` will not activate the daily schedule until it is merged into the default branch.
+This runbook describes a zero-add-on-cost backup design for the production BFS project. It keeps **Firestore and Filebase as the live services** and uses a separate private Tigris bucket for encrypted backup copies. It does not migrate live data or change the customer-facing application.
 
-A scheduled workflow can be delayed by GitHub. Treat a backup date as complete only after the workflow run succeeds. The workflow uses the private repository's Actions runner; it does not make the backup bucket or any production object public.
+The workflow is .github/workflows/backup.yml. It is scheduled daily at **02:00 UTC** and also supports **Actions → BFS encrypted off-site backup → Run workflow**. GitHub only runs scheduled workflows from the repository's default branch. A green workflow run is the evidence that a dated Firestore backup completed; a missed or failed run is not a backup.
+
+## Architecture and trust boundaries
+
+- Firestore and Firebase Authentication remain the live structured-data services.
+- Filebase remains the live object store. The app's existing R2_* environment variable names are legacy names; their values must point to Filebase's S3 API (R2_ENDPOINT=https://s3.filebase.io).
+- A new token-protected Netlify function, /.netlify/functions/backup-export, lists only the private/ object prefix and returns short-lived (one-hour) signed GET URLs. It never returns Filebase account credentials.
+- GitHub Actions calls that endpoint using BFS_BACKUP_EXPORT_TOKEN, downloads only new or changed objects, encrypts each document with age, and sends the encrypted result to Tigris.
+- Tigris is a separate private backup destination. Its endpoint is https://t3.storage.dev and its S3 region/signing value is auto.
+
+**Never add the Filebase account access key or secret to GitHub Actions.** Filebase Free currently provides a single account key pair with broad account access. The backup function uses the existing server-only Filebase configuration inside Netlify and returns only limited, expiring download URLs. The GitHub runner does not receive the Filebase key pair.
 
 ## What is backed up
 
-| Data | Backup contents | Destination prefix |
+| Data | Contents | Tigris key |
 |---|---|---|
-| Firestore | Every top-level collection and recursively discovered subcollection; document data includes tagged Timestamp, Date, Bytes, and DocumentReference values | `firestore/YYYY-MM-DD/*.json.age` |
-| Firebase Auth | `uid`, `email`, `emailVerified`, `disabled`, `customClaims`, `displayName`, and account creation time; pagination is used | Included in the encrypted Firestore JSON |
-| Private object bucket | All objects in the production bucket, retaining their object keys and bytes | `documents/YYYY-MM-DD/` |
+| Firestore and Auth metadata | All top-level Firestore collections and recursively discovered subcollections; tagged Timestamp, Date, Bytes and DocumentReference values; Auth UID, email, email verification flag, disabled flag, custom claims, display name and creation time | firestore/YYYY-MM-DD.json.gz.age |
+| Private Filebase documents | Objects under the private/ prefix: lead documents, visit images and agent-application documents. Each object is client-side encrypted before upload. | documents/<sha256-of-original-object-key>.age |
+| Sync manifest | SHA-256 hashes of source object keys, ETags, sizes and retention timestamps. Original object keys and customer names are not stored in this manifest. | meta/filebase-object-manifest.json |
 
-The JSON file is encrypted with `age` before upload. The document objects are transferred byte-for-byte to the backup bucket and rely on the destination provider's **server-side encryption at rest**; they are not client-side age-encrypted by this workflow. The destination bucket must have that setting enabled and must block public access. The workflow does not add public ACLs and never uses `--delete`.
+The Filebase object bytes are downloaded to the ephemeral GitHub runner, written temporarily with restrictive file permissions, encrypted with the age public recipient, and then uploaded. Temporary plaintext files are removed in the script's cleanup path. The Firestore/Auth export is compressed and encrypted before upload. The age private identity is never placed in GitHub, Netlify, or Tigris.
 
-The source bucket currently uses the `R2_*` production configuration in Netlify. The workflow uses a separate read-only source credential. The destination must be a different provider or a separately controlled account, not the same production bucket/account.
+The Firestore export is a logical JSON export, not a native Firestore managed backup. It does not capture Firebase Auth password hashes/salts and does not create Auth accounts during restore. Read the Auth limitation below.
 
-## Retention, privacy, and cost
+## Free-tier safeguards
 
-Recommended retention is **30 daily snapshots**. Configure lifecycle rules manually at the backup provider for both `firestore/` and `documents/` prefixes:
+The job deliberately stops before known free-tier ceilings rather than upgrading a plan or deliberately crossing a limit:
 
-1. Expire objects under each dated prefix after 30 days (or retain longer when required).
-2. If bucket versioning is enabled, also configure expiration of noncurrent versions and expired delete markers. Versioning alone does not enforce a 30-day retention limit.
-3. Keep public access blocked, require encryption at rest, and restrict the backup credential to the backup bucket. Keep the source credential read-only (`ListBucket`/`GetObject` only).
-4. Verify lifecycle behaviour with a test prefix before relying on automatic expiry.
+- **Tigris storage:** stops at 4.5 GiB, leaving headroom below the published 5 GiB free Standard storage allowance.
+- **Filebase outbound transfer:** reserves no more than 4 GiB per UTC calendar month, below the Filebase Free plan's published 5 GB/month outbound bandwidth allowance. Reservations are written to the Tigris manifest before a download, so a failed retry cannot silently reuse the same allowance.
+- **Tigris Class A operations:** object changes are capped at 2,500 per month. Each changed/deleted object uses a manifest write plus an object PUT/DELETE, leaving room for the daily Firestore uploads and listing operations.
+- **Retention:** Firestore exports retain the latest seven daily files. Deleted Filebase objects are retained in Tigris for at least 30 days after the sync first notices their absence, then eligible encrypted objects are removed.
+- **No full-bucket daily copying:** unchanged Filebase objects are skipped using the ETag manifest. Only new or changed files are downloaded. This is essential because Filebase Free has a monthly egress allowance.
+- **No paid fallback:** if a safety limit, permission, or quota check fails, the job fails. Do not attach a payment method, upgrade a plan, or raise the code limits just to make a run pass.
 
-These backups contain customer PII, identity data, lead metadata, and private documents. The backup bucket must remain private and encrypted at rest. Keep the age private identity offline; only its public recipient is stored in GitHub.
+These safeguards make the configured workflow fail closed; they cannot guarantee that providers will never change their terms, account policies or free allowances. Check current vendor pricing before relying on the free tier. For extra protection, set the GitHub Actions product budget to **$0** and enable **Stop usage when budget limit is reached** in GitHub billing. This prevents Actions overage charges but can stop jobs when included compute is exhausted. Do not enable paid runners or a paid Tigris plan.
 
-The workflow uses GitHub Actions, `age`, and the AWS CLI; it does not call a paid backup API. However, no provider's free storage allowance can be assumed without knowing the document volume and account limits. Thirty daily copies can consume substantially more storage than one copy. Keep the destination within a genuinely free allowance or the workflow may fail / the provider may charge under its own plan. Private-repository Actions minutes may also be subject to the repository owner's GitHub plan and included quota. Do not enable a paid tier to make a failed backup pass.
+The first document backup may take multiple monthly runs if the total source data is larger than the guarded monthly Filebase egress allowance. If encrypted documents plus Firestore exports do not fit below the Tigris storage cap, the workflow will stop without deleting the existing backup to make room. Measure the actual Filebase bucket size before the first run; “under 5 GB” is not precise enough to establish that the entire snapshot will fit.
 
 ## One-time setup
 
-### 1. Generate and protect the age key pair
+### 1. Create the Tigris bucket and a restricted key
 
-On a trusted local computer with the `age` tools installed:
+1. Create a Tigris account using its free signup. The free account can be started without a payment card. Do not add a billing method or choose a paid plan.
+2. Create a **private** Standard storage bucket dedicated to BFS backups. Do not enable public access.
+3. Create an S3-compatible access key restricted to this one bucket, with read/write access needed for object listing, reads, writes and deletes. Do not reuse a key from another application.
+4. Record the exact bucket name, access key ID and secret in a secure password manager. The secret is shown only when created.
 
-```bash
-age-keygen -o bfs-backup-age-identity.txt
-chmod 600 bfs-backup-age-identity.txt
-age-keygen -y bfs-backup-age-identity.txt
-```
+Endpoint and region are fixed in the workflow:
+- Endpoint: https://t3.storage.dev
+- Region: auto
 
-The last command prints the public recipient (`age1...`). Save that public recipient as the GitHub Actions secret `BFS_BACKUP_AGE_RECIPIENT`. Keep `bfs-backup-age-identity.txt` offline, preferably in two separately stored encrypted/offline copies. **Never put the private identity in GitHub, Netlify, the repository, or the backup bucket.** Without it, the encrypted JSON backup cannot be decrypted.
+The workflow requires no custom Tigris domain, VPS, database, or paid add-on.
 
-### 2. Add the GitHub Actions repository secrets
+### 2. Generate and protect the age key pair in Codespaces
 
-The repository was verified as private before this workflow was prepared. Add these exact new secrets under **Repository → Settings → Secrets and variables → Actions**:
+In the Codespaces terminal (repository root), install the free age command-line tool and generate a key pair:
+
+    sudo apt-get update
+    sudo apt-get install -y age
+    mkdir -p "$HOME/bfs-backup-key"
+    chmod 700 "$HOME/bfs-backup-key"
+    age-keygen -o "$HOME/bfs-backup-key/identity.txt"
+    chmod 600 "$HOME/bfs-backup-key/identity.txt"
+    age-keygen -y "$HOME/bfs-backup-key/identity.txt"
+
+The last command prints the public recipient beginning with age1. Save that public recipient in GitHub as BFS_BACKUP_AGE_RECIPIENT.
+
+**Keep the private file identity.txt outside the repository and outside GitHub/Netlify/Tigris.** Store a secure offline copy somewhere you can recover it from. Without the private identity, the encrypted document and Firestore backups cannot be decrypted. Do not paste the private identity into chat or terminal screenshots.
+
+### 3. Create a backup export token
+
+Generate a random 64-character hexadecimal token in the Codespaces terminal:
+
+    openssl rand -hex 32
+
+Copy the value directly into your password manager. Add that exact same value in two places:
+- Netlify site environment variable: BFS_BACKUP_EXPORT_TOKEN
+- GitHub repository Actions secret: BFS_BACKUP_EXPORT_TOKEN
+
+Do not put the token in the repository, .env file, a VITE_ variable, or a chat message. If the token is ever exposed, replace it in both places.
+
+### 4. Confirm existing Filebase server configuration in Netlify
+
+In Netlify site environment variables, confirm the existing server-only settings:
+- R2_ENDPOINT = https://s3.filebase.io
+- R2_BUCKET_NAME = exact production Filebase bucket name
+- R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY = the current Filebase account key pair
+- FIREBASE_SERVICE_ACCOUNT_JSON = production Firebase service-account JSON used by the existing Netlify functions
+
+Do not change or rotate working production Filebase credentials as part of this backup setup. These variables must remain server-only (never VITE_ prefixed). Do not add Filebase credentials to GitHub Actions.
+
+### 5. Add these six GitHub Actions repository secrets
+
+Open **GitHub repository → Settings → Secrets and variables → Actions → New repository secret** and add these exact names:
 
 | Secret name | Value |
 |---|---|
-| `BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON` | Minified, one-line service-account JSON for the production Firebase project; never commit it |
-| `BFS_BACKUP_AGE_RECIPIENT` | The age public recipient (`age1...`), not the private identity |
-| `BFS_BACKUP_SOURCE_R2_ENDPOINT` | Production R2 S3-compatible endpoint |
-| `BFS_BACKUP_SOURCE_R2_BUCKET` | Exact production private document bucket name |
-| `BFS_BACKUP_SOURCE_R2_ACCESS_KEY_ID` | Dedicated read-only source access key ID |
-| `BFS_BACKUP_SOURCE_R2_SECRET_ACCESS_KEY` | Dedicated read-only source secret |
-| `BFS_BACKUP_DEST_S3_ENDPOINT` | Separate backup provider/account S3-compatible endpoint |
-| `BFS_BACKUP_DEST_S3_BUCKET` | Private backup bucket name |
-| `BFS_BACKUP_DEST_S3_REGION` | Signing/region value required by the backup provider |
-| `BFS_BACKUP_DEST_S3_ACCESS_KEY_ID` | Backup-bucket write/list access key ID |
-| `BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY` | Backup-bucket write/list secret |
+| BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON | Minified one-line Firebase Admin service-account JSON for the production project |
+| BFS_BACKUP_AGE_RECIPIENT | Public age recipient (age1...), not the private identity |
+| BFS_BACKUP_EXPORT_TOKEN | The same random token added to Netlify in step 3 |
+| BFS_BACKUP_DEST_S3_BUCKET | The new private Tigris bucket name |
+| BFS_BACKUP_DEST_S3_ACCESS_KEY_ID | The Tigris key ID restricted to this bucket |
+| BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY | The Tigris secret for that key |
 
-These are GitHub secrets, not new Netlify environment variables. The workflow masks secret values, writes temporary AWS credentials with mode `0600`, and removes them in its exit cleanup. Do not reuse the production write credential for the source: create a read-only key where supported. Restrict the destination key to the backup bucket and its required prefixes.
+The workflow does not need BFS_BACKUP_SOURCE_R2_* secrets, a Filebase access key, a Tigris endpoint secret, or a VPS. Do not create the old R2 source secrets from the previous runbook.
 
-The destination endpoint and bucket must point to a provider/account separate from the production document bucket. Enable private access and default server-side encryption at rest in the provider console before the first run. The workflow uses an ephemeral runner directory to stage the document objects because source and destination use different credentials; that directory is removed at job exit. GitHub-hosted runners are disposable, but the transfer temporarily places the unencrypted original document objects on the runner filesystem.
+### 6. Configure GitHub Actions billing guard
 
-### 3. Run and verify the first backup
+In GitHub **Settings → Billing and licensing → Budgets and alerts** (wording may vary), create a budget for Actions:
+- Budget: $0
+- Turn on **Stop usage when budget limit is reached**.
+- Enable usage alerts.
 
-After the workflow file is on the repository's default branch, start it manually from the Actions tab. Confirm that the run succeeds and check that the destination contains:
+This uses any included GitHub Actions compute first; the zero-dollar stop prevents paid overage where the GitHub billing controls apply. If the included quota is unavailable or exhausted, the backup will fail rather than incur an intentional paid upgrade.
 
-- `firestore/<UTC-date>/firestore-backup-<timestamp>.json.age`
-- `documents/<UTC-date>/...` (the original object-key hierarchy beneath this prefix)
+## First-run validation
 
-Do not download or upload an unencrypted JSON export to the repository. Configure GitHub notifications so failed Actions runs generate an email/notification for the repository owner.
+Do not run the workflow until all setup steps are complete and the backup function has been deployed to the production Netlify site.
+
+1. Verify that https://bharatfinance.capital/.netlify/functions/backup-export does **not** return a list of files without an Authorization token. An unauthenticated request must return 401 (or 503 before the token is configured).
+2. Merge/deploy this branch through the normal review process so Netlify deploys the new function. The workflow schedule only activates after the workflow reaches the repository's default branch.
+3. Start **Actions → BFS encrypted off-site backup → Run workflow** manually once, after all secrets and variables exist.
+4. Confirm the run succeeds. In the private Tigris bucket, verify it contains firestore/<UTC-date>.json.gz.age, documents/*.age, and meta/filebase-object-manifest.json. Do not make the bucket public to test it.
+5. Verify that the workflow did not exceed its own guards and that the Tigris bucket's usage remains below 4.5 GiB.
+6. Perform the restore drill below before treating the backups as proven.
+
+Do not paste secrets, signed download URLs, customer documents, or decrypted exports into workflow logs, GitHub issues, or chat.
 
 ## Restore runbook
 
-Use a trusted computer with Node.js 22, project dependencies installed (`npm ci` in `upgraded/bfs-production-upgrade`), `age`, and AWS CLI configured with credentials that can read the private backup bucket. Never use the production Firebase service account when restoring to a test project.
+Use a trusted environment with Node.js 22, age, gzip, AWS CLI, and project dependencies (npm ci in upgraded/bfs-production-upgrade). Use a Tigris credential with read access to the backup bucket. Do not use the production Firebase service account for a test restore.
 
-### 1. Download and decrypt the Firestore/Auth JSON
+### 1. Download and decrypt a Firestore/Auth backup
 
-Set the backup date and encrypted object name from the successful workflow run. With the backup provider's endpoint/region and a read-capable backup profile:
+Replace the date and bucket name with the values for a successful run:
 
-```bash
-aws --profile backup --endpoint-url "$BFS_BACKUP_DEST_S3_ENDPOINT" \
-  --region "$BFS_BACKUP_DEST_S3_REGION" s3 cp \
-  "s3://$BFS_BACKUP_DEST_S3_BUCKET/firestore/YYYY-MM-DD/backup-file.json.age" \
-  ./backup-file.json.age
+    export T3_ENDPOINT="https://t3.storage.dev"
+    export T3_REGION="auto"
+    export T3_BUCKET="YOUR_TIGRIS_BUCKET"
 
-age --decrypt --identity /offline/bfs-backup-age-identity.txt \
-  --output ./backup-file.json ./backup-file.json.age
-chmod 600 ./backup-file.json
-```
+    aws --endpoint-url "$T3_ENDPOINT" --region "$T3_REGION" s3 cp \
+      "s3://$T3_BUCKET/firestore/YYYY-MM-DD.json.gz.age" \
+      ./firestore-backup.json.gz.age
 
-Substitute the actual date and encrypted filename. Keep the decrypted file in a private local directory and securely remove it when finished.
+    age --decrypt --identity "$HOME/bfs-backup-key/identity.txt" \
+      --output ./firestore-backup.json.gz ./firestore-backup.json.gz.age
+
+    gunzip -c ./firestore-backup.json.gz > ./firestore-backup.json
+    chmod 600 ./firestore-backup.json
+
+Keep the decrypted file in a private local directory and remove it securely when the restore is finished.
 
 ### 2. Restore Firestore (dry run first)
 
-Set `FIREBASE_SERVICE_ACCOUNT_JSON` in the local shell to the service-account JSON for the **destination** Firebase project. Its `project_id` must exactly match `--project-id`. Do not paste the JSON into source code or print it in the terminal.
+Set FIREBASE_SERVICE_ACCOUNT_JSON in the local shell to a service-account JSON for the **destination** Firebase project. Its project_id must match --project-id. Do not paste or print the JSON:
 
-```bash
-export FIREBASE_SERVICE_ACCOUNT_JSON="$(< /secure/path/test-project-service-account.json)"
+    export FIREBASE_SERVICE_ACCOUNT_JSON="$(< /secure/path/test-project-service-account.json)"
 
-node scripts/restore-firestore-backup.mjs ./backup-file.json \
-  --project-id YOUR_TEST_PROJECT_ID
-```
+    node scripts/restore-firestore-backup.mjs ./firestore-backup.json \
+      --project-id YOUR_TEST_PROJECT_ID
 
-The default is a dry run. It prints counts by collection path, the destination's current collection counts, exact document-path collisions, and planned writes. It never prints document contents. You can restrict Firestore restoration to selected top-level collections:
+The default is a dry run. It prints counts by collection path, the destination's current collection counts, exact document-path collisions, and planned writes, without printing document contents. You can restrict the restore:
 
-```bash
-node scripts/restore-firestore-backup.mjs ./backup-file.json \
-  --project-id YOUR_TEST_PROJECT_ID --collections leads,agentApplications
-```
+    node scripts/restore-firestore-backup.mjs ./firestore-backup.json \
+      --project-id YOUR_TEST_PROJECT_ID --collections leads,agentApplications
 
-For an empty destination after reviewing the dry-run output:
+For an empty test destination after reviewing the dry-run output:
 
-```bash
-node scripts/restore-firestore-backup.mjs ./backup-file.json \
-  --project-id YOUR_TEST_PROJECT_ID --apply
-```
+    node scripts/restore-firestore-backup.mjs ./firestore-backup.json \
+      --project-id YOUR_TEST_PROJECT_ID --apply
 
-The script refuses to write if any exact document path already exists, unless `--overwrite` is supplied. `--overwrite` replaces documents included in the backup; it does **not** delete destination documents absent from the backup. A restore is not a transactional database-wide operation: if a network or permission error occurs after writes begin, inspect the destination before retrying. BulkWriter is used for document writes, and post-restore collection counts are printed for comparison.
+The script refuses writes if exact document paths already exist unless --overwrite is supplied. --overwrite replaces documents included in the backup; it does not delete destination documents absent from the backup. Restore is not a database-wide transaction. If a network or permission error occurs after writes begin, inspect the destination before retrying.
 
-### 3. Restore Auth custom claims (existing accounts only)
+### 3. Restore Auth claims (existing accounts only)
 
-The backup contains Auth account metadata, but this restore script deliberately does not create or delete Auth accounts and does not restore passwords, disabled state, email verification, or display names. `--restore-claims` finds a destination Auth user by UID first, then by email, and reapplies only that user's `customClaims`. Destination users that do not already exist are skipped. Custom claims may include application roles, so only apply them to a destination where those privileges are intended.
+The backup contains Auth metadata and custom claims, but this export deliberately does not include password hashes or salts. The restore script does not create/delete Auth users and does not restore passwords, disabled state, email verification, or display names. --restore-claims finds an existing destination Auth user by UID first, then by email, and reapplies only that user's customClaims. Missing destination users are skipped.
 
-For a combined initial Firestore-and-claims restore, create/import the intended destination Auth users first, then add `--restore-claims` to the Firestore apply command in step 2:
+For a combined Firestore-and-claims restore, create/import intended destination Auth users first, then run:
 
-```bash
-node scripts/restore-firestore-backup.mjs ./backup-file.json \
-  --project-id YOUR_TEST_PROJECT_ID --apply --restore-claims
-```
+    node scripts/restore-firestore-backup.mjs ./firestore-backup.json \
+      --project-id YOUR_TEST_PROJECT_ID --apply --restore-claims
 
-This command restores all selected Firestore collections and then reapplies claims to matched existing Auth users. For an empty test Auth project, create a test account first with the same email to exercise the email-match path. If Firestore has already been restored in a previous run, the script will refuse the second apply due to document-path collisions; adding `--overwrite` permits replacement of the documents present in the backup but does not delete any other documents.
+Do not apply production role claims to accounts unless those privileges are intended in the destination project.
 
-### 4. Restore private document objects
+### 4. Restore an encrypted private document
 
-The workflow preserves the original R2 object key under `documents/YYYY-MM-DD/`. To restore objects into a replacement private S3-compatible bucket, use the selected snapshot prefix and separate credentials with write permission on the replacement bucket:
+In the restored Firestore metadata, find the document record under the relevant leads/{leadId}/documents, leads/{leadId}/visitImages, or agentApplications/{applicationId}/documents collection. Copy its objectKey and contentType into local shell variables. The Tigris backup object name is the SHA-256 hash of the exact original object key:
 
-```bash
-aws --profile backup --endpoint-url "$BFS_BACKUP_DEST_S3_ENDPOINT" \
-  --region "$BFS_BACKUP_DEST_S3_REGION" s3 sync \
-  "s3://$BFS_BACKUP_DEST_S3_BUCKET/documents/YYYY-MM-DD/" \
-  "s3://YOUR_REPLACEMENT_PRIVATE_BUCKET/" \
-  --only-show-errors
-```
+    export OBJECT_KEY='private/leads/REPLACE_WITH_ORIGINAL_OBJECT_KEY'
+    export CONTENT_TYPE='application/pdf'
+    KEY_HASH="$(printf '%s' "$OBJECT_KEY" | sha256sum | cut -d' ' -f1)"
 
-Review the destination bucket and credentials before running this command. It does not use `--delete`. Keep the replacement bucket private and encrypted at rest. The original `objectKey` stored in the corresponding Firestore file metadata is retained as the relative key beneath the date prefix.
+    aws --endpoint-url "$T3_ENDPOINT" --region "$T3_REGION" s3 cp \
+      "s3://$T3_BUCKET/documents/$KEY_HASH.age" ./document.age
 
-## RESTORE DRILL — required acceptance test
+    age --decrypt --identity "$HOME/bfs-backup-key/identity.txt" \
+      --output ./restored-document ./document.age
+    chmod 600 ./restored-document
 
-Run this after the first successful daily backup and repeat periodically. Do not use the production Firebase project as the restore target.
+To put the file back into the original Filebase bucket, use the Filebase credentials in a trusted local environment (never in GitHub Actions). The original object key must be preserved:
 
-- [ ] **Create an isolated Firebase test project.** Enable Firestore, create a service account for that test project, and confirm its project ID. Keep it separate from production and start with an empty Firestore database.
-  - Expected: the test project's Firestore has no BFS documents, and the service account belongs only to the test project.
-- [ ] **Download and decrypt the latest successful Firestore/Auth backup.** Use the backup bucket credentials and offline age private identity described above.
-  - Expected: age decryption succeeds and a readable local JSON file is created with mode `0600`; the `.age` file remains in the private backup bucket.
-- [ ] **Run a restore dry run against the test project.** Use the test service account and `--project-id` matching that service account. Record the per-collection backup counts printed by the script.
-  - Expected: the script reports `DRY RUN`, zero exact path collisions, and no writes. Counts include nested subcollection paths.
-- [ ] **Apply the Firestore restore.** Run the same command with `--apply` and without `--overwrite`.
-  - Expected: the restore completes using BulkWriter. The post-restore output shows `MATCH` for every collection path: backup count equals test-project destination count. No document contents are printed.
-- [ ] **Choose a restored lead that has at least one private document.** In the test project's Firestore, open `leads/{leadId}/documents/{fileId}` and read that file record's `objectKey`. Do not use a visit-image record for this test; choose a lead's `documents` subcollection.
-  - Expected: the restored file metadata exists and contains the original `objectKey`.
-- [ ] **Check the object in the backup bucket.** The backup key is `documents/YYYY-MM-DD/{objectKey}`, where `YYYY-MM-DD` is the UTC date of the downloaded snapshot. Use the backup bucket's endpoint and region:
+    export FILEBASE_ENDPOINT='https://s3.filebase.io'
+    export FILEBASE_REGION='auto'
+    export FILEBASE_BUCKET='YOUR_PRODUCTION_FILEBASE_BUCKET'
 
-  ```bash
-  aws --profile backup --endpoint-url "$BFS_BACKUP_DEST_S3_ENDPOINT" \
-    --region "$BFS_BACKUP_DEST_S3_REGION" s3api head-object \
-    --bucket "$BFS_BACKUP_DEST_S3_BUCKET" \
-    --key "documents/YYYY-MM-DD/OBJECT_KEY_FROM_FIRESTORE"
-  ```
-  - Expected: `head-object` succeeds (HTTP 200 metadata response) and does not require making the bucket/object public.
-- [ ] **Download the object with a short-lived signed URL.** Generate a five-minute URL and fetch it without pasting the URL into chat, issues, or logs:
+    aws --endpoint-url "$FILEBASE_ENDPOINT" --region "$FILEBASE_REGION" s3 cp \
+      ./restored-document "s3://$FILEBASE_BUCKET/$OBJECT_KEY" \
+      --content-type "$CONTENT_TYPE"
 
-  ```bash
-  SIGNED_URL="$(aws --profile backup --endpoint-url "$BFS_BACKUP_DEST_S3_ENDPOINT" \
-    --region "$BFS_BACKUP_DEST_S3_REGION" s3 presign \
-    "s3://$BFS_BACKUP_DEST_S3_BUCKET/documents/YYYY-MM-DD/OBJECT_KEY_FROM_FIRESTORE" \
-    --expires-in 300)"
-  curl --fail --silent --show-error --location "$SIGNED_URL" \
-    --output /tmp/bfs-restore-drill-document.bin
-  test -s /tmp/bfs-restore-drill-document.bin
-  rm -f /tmp/bfs-restore-drill-document.bin
-  unset SIGNED_URL
-  ```
-  - Expected: the signed URL downloads a non-empty object successfully, expires after five minutes, and no bucket ACL/public access change is needed. The AWS CLI presign command supports custom expiry and S3-compatible endpoint overrides.
-- [ ] **Record the drill result.** Record the backup date, test project ID, collection count comparison, lead/file selection (use non-sensitive internal identifiers), and object download pass/fail. Remove the decrypted JSON and temporary test data according to the test project's retention policy.
-  - Expected: all checks above pass before treating the backup system as restore-tested.
+Use the Filebase key ID and secret from the Filebase dashboard in the local AWS credential profile; do not paste them into chat or commit them. Verify the restored object with head-object and a short-lived signed download. Do not use --delete.
 
-## Authentication password-hash limitation
+## Restore drill — required acceptance test
 
-This Admin SDK export intentionally does **not** include password hashes or salts. It exports only the Auth metadata listed above, including custom claims. That means it cannot recreate a user's password credential by itself.
+Repeat this after the first successful backup and periodically thereafter. Do not use the production Firebase project as the restore target.
+
+- [ ] Create an isolated Firebase test project with an empty Firestore database and a test-only service account.
+- [ ] Download and decrypt the latest Firestore/Auth .json.gz.age file; confirm gzip can read the JSON and the file permissions are restrictive.
+- [ ] Run the restore dry run; expect zero exact-path collisions and no writes.
+- [ ] Apply the restore to the test project; compare every printed collection-path count and confirm the restore reports matches.
+- [ ] Find a restored lead or application file record and note its original objectKey and contentType (do not record customer-sensitive contents in the drill log).
+- [ ] Calculate the SHA-256 key hash, download the corresponding .age object from Tigris, decrypt it, and verify the document opens and is non-empty.
+- [ ] Record the date, test project ID, collection-count result, and document restore pass/fail. Remove local decrypted data and temporary test data according to policy.
+
+## Firebase Auth password-hash limitation
+
+This Admin SDK export intentionally does **not** include password hashes or salts. It exports only the Auth metadata listed above, including custom claims. It cannot recreate a user's password credential by itself.
 
 For a separate password-hash-preserving export, Firebase documents the Firebase CLI alternative:
 
-```bash
-firebase auth:export users.json --format=json
-```
+    firebase auth:export users.json --format=json
 
-Firebase's CLI documentation states that `auth:export` exports password hashes only for accounts using Firebase's Scrypt hashing scheme; imported accounts using other hash algorithms have empty `passwordHash` and `salt` fields. To import supported Scrypt hashes, obtain the original project's password hash parameters from **Firebase Console → Authentication → Users → Password Hash Parameters** and supply the corresponding values to `firebase auth:import` (including the Scrypt hash key, salt separator, rounds, and memory cost where required). Those parameters and the exported account file are highly sensitive. Store the export encrypted and offline; never put hash parameters or password exports in the repository or ordinary workflow logs.
+Firebase's CLI documentation says password hashes are exported only for accounts using Firebase's Scrypt hashing scheme. Importing supported Scrypt hashes also requires the original project's password hash parameters from **Firebase Console → Authentication → Users → Password Hash Parameters**. Those parameters and the exported account file are highly sensitive. Keep them encrypted and offline; do not put password exports or hash parameters in the repository or ordinary workflow logs.
 
-Official Firebase reference: [Import and export user accounts using the Firebase CLI](https://firebase.google.com/docs/auth/import-export-users-cli).
+Official Firebase reference: https://firebase.google.com/docs/auth/import-export-users-cli
