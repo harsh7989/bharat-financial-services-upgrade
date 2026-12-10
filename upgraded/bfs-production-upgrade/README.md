@@ -2,7 +2,7 @@
 
 This project keeps the existing React/Vite interface and visual style. The supplied deployed ZIP is **React + Vite**, not Next.js. The upgrade does not convert it to Next.js or replace Firebase.
 
-The package now includes Firebase Authentication, Firebase custom-claim role checks, Firestore-backed lead records, Netlify server functions, private Cloudflare R2 object storage, Cashfree server-side order/payment verification, lead sharing, document and visit-image management, telephone verification history, applicant registration/review, and background PDF generation.
+The package now includes Firebase Authentication, Firebase custom-claim role checks, Firestore-backed lead records, Netlify server functions, private Filebase S3-compatible object storage, Cashfree server-side order/payment verification, lead sharing, document and visit-image management, telephone verification history, applicant registration/review, and background PDF generation.
 
 > **Deployment status:** this is an implementation package for staging. It has not been connected to your live Firebase, R2, Cashfree or Netlify accounts, and it has not passed live end-to-end tests. Do not use real customer data until the setup and test checklist below is completed.
 
@@ -28,12 +28,12 @@ The Vite development server is for local UI work. Authenticated API functions re
 | Frontend hosting and API | Netlify | Free plan, subject to 300 monthly credits and hard usage limits |
 | Authentication | Firebase Authentication | Email/password; avoid phone OTP/SMS |
 | Database | Cloud Firestore | Firebase Spark free quota; one free database per project |
-| Private files | Cloudflare R2 Standard | App caps stored object use at 8 GiB to leave margin below the published 10 GB-month free allowance |
+| Private files | Filebase S3-compatible Object Storage | Free-tier capacity is 5 GB; the app's 8 GiB guardrail is a separate application limit and does not prevent provider quota exhaustion |
 | Payments | Existing Cashfree account | Keep the current gateway; transaction fees/offer eligibility are controlled by Cashfree |
 | Email | Firebase verification + optional Brevo | Brevo is optional; without it, in-app notifications still work |
 | PDF | `pdf-lib` | Free/open-source library; no external conversion API |
 
-No paid application subscription is required by this source code. This does **not** guarantee zero cost at every usage level. Netlify can pause a Free site after its credit cap; Firestore stops serving requests after Spark quotas are exceeded; R2 request quotas can be exceeded; Cashfree can charge payment fees under the merchant's terms. Do not enable paid plans or automatic recharge without approval.
+No paid application subscription is required by this source code. This does **not** guarantee zero cost at every usage level. Netlify can pause a Free site after its credit cap; Firestore stops serving requests after Spark quotas are exceeded; Filebase storage and API quotas can be exceeded; Cashfree can charge payment fees under the merchant's terms. Do not enable paid plans or automatic recharge without approval.
 
 ## 3. Firebase setup
 
@@ -76,18 +76,31 @@ Before migrating or changing production rules, run this with Firebase service-ac
 node scripts/export-firestore-backup.mjs
 ```
 
-It writes a JSON export in the current folder with restrictive local file permissions. It exports Firestore documents and nested subcollections but **does not export R2 object contents**. Keep the export in a secure offline location. Do not commit it to GitHub.
+It writes a JSON export in the current folder with restrictive local file permissions. It exports Firestore documents and nested subcollections but **does not export Filebase object contents**. Keep the export in a secure offline location. Do not commit it to GitHub.
 
-## 4. Cloudflare R2 setup
+## 4. Filebase S3-compatible private object storage
 
-1. Create a Cloudflare account and an R2 **Standard** bucket. Keep it private; do not enable public bucket access or a public custom domain.
-2. Prefer a new, empty bucket for this application. The app's storage counter starts at zero and cannot automatically account for pre-existing objects.
-3. Create an R2 API token limited to **Object Read & Write** for this bucket. Copy the Account ID, access key ID and secret access key into server-only Netlify variables.
-4. The S3 endpoint is `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`.
-5. In the bucket CORS settings, apply `docs/r2-cors.json`. Keep the exact HTTPS origins for the apex domain, its `www` alias and the Netlify fallback domain; do not add paths or trailing slashes. Update this file if your production hostname changes.
-6. Never set the bucket to public. Browser uploads/downloads use short-lived, backend-signed URLs. Metadata and verified Lead/Application IDs are stored in Firestore.
+1. Keep the existing Filebase Object Storage bucket private. Do not enable public bucket access.
+2. The application currently uses legacy environment-variable names beginning with `R2_`, but it can connect to Filebase through its S3-compatible API. Set `R2_ENDPOINT=https://s3.filebase.io`; the S3 region is `auto`.
+3. Configure these server-only Netlify variables: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` and `R2_ENDPOINT`. `R2_ACCOUNT_ID` is not read by the current storage client. Filebase access keys are account-level credentials with broad bucket permissions, so protect them as high-privilege secrets and never expose them in browser variables or source code.
+4. Apply the Filebase-compatible CORS policy in `docs/r2-cors.json` to the production bucket. From a trusted shell with AWS CLI configured for your Filebase credentials, run:
 
-The code stops new uploads when its accounting reaches 8 GiB. This cap assumes the bucket starts empty and that all application objects are created/deleted through these functions. Manually adding or removing objects will make the accounting inaccurate; reconcile the counter before using a pre-populated bucket. R2's free tier also has monthly request-operation limits, which this storage-size cap cannot guarantee.
+```bash
+aws --endpoint-url https://s3.filebase.io --region auto s3api put-bucket-cors \
+  --bucket YOUR_FILEBASE_BUCKET_NAME \
+  --cors-configuration file://docs/r2-cors.json
+```
+
+5. Verify the policy:
+
+```bash
+aws --endpoint-url https://s3.filebase.io --region auto s3api get-bucket-cors \
+  --bucket YOUR_FILEBASE_BUCKET_NAME
+```
+
+6. Keep the bucket private. Browser uploads/downloads use short-lived, backend-signed URLs. Metadata and verified Lead/Application IDs are stored in Firestore.
+
+The code stops new uploads when its accounting reaches 8 GiB. This is an application-level ceiling, not a Filebase quota or a guarantee that the free tier will accommodate the full amount. Filebase's published free tier includes 5 GB of object storage and 5 GB of monthly object-storage bandwidth; verify your current account limits before using real customer files. This cap assumes the bucket starts empty and that all application objects are created/deleted through these functions. Manually adding or removing objects will make the accounting inaccurate; reconcile the counter before using a pre-populated bucket.
 
 File constraints: PDF/JPG/PNG/DOC/DOCX, max 15 MB per file. PDFs and JPG/PNG images can be embedded in the final PDF. DOC/DOCX originals remain downloadable and are listed as not embedded; no paid conversion service is used. The built-in PDF standard fonts have limited Unicode support, so non-Latin text (including Devanagari) may render as `?`; verify names/addresses before relying on generated files.
 
@@ -139,7 +152,7 @@ Optional `VITE_PUBLIC_SUPPORT_EMAIL`, `VITE_PUBLIC_SUPPORT_PHONE`, `VITE_PUBLIC_
 - `R2_ACCESS_KEY_ID`
 - `R2_SECRET_ACCESS_KEY`
 - `R2_BUCKET_NAME`
-- `R2_ENDPOINT` — `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
+- `R2_ENDPOINT` — Filebase S3 endpoint: `https://s3.filebase.io` (region: `auto`). The `R2_` prefix is a legacy code variable name.
 - `CASHFREE_ENV` — `sandbox` initially; use `production` only after tests.
 - `CASHFREE_CLIENT_ID`
 - `CASHFREE_CLIENT_SECRET`
@@ -177,7 +190,7 @@ Deploy to a **separate staging site** first. Do not overwrite the currently live
 - [ ] Confirm no frontend code contains demo passwords or secret credentials.
 - [ ] Confirm applicant registration and email verification.
 - [ ] Confirm duplicate email/mobile application rejection.
-- [ ] Confirm R2 upload, size limit, content signature, private download and cross-lead access denial.
+- [ ] Confirm Filebase upload, size limit, content signature, private download and cross-lead access denial.
 - [ ] Confirm PDF, image, DOC and DOCX handling, including visible not-embedded entries.
 - [ ] Confirm visit-image gallery, replace and delete actions.
 - [ ] Confirm telephone questionnaire records are retained as history and are admin-only.
@@ -187,7 +200,7 @@ Deploy to a **separate staging site** first. Do not overwrite the currently live
 - [ ] Confirm approval assigns a custom claim to the same applicant UID and generates one Agent ID.
 - [ ] Confirm applicant/admin in-app notifications; optional Brevo email if configured.
 - [ ] Confirm the Free-tier usage dashboard and set a manual review alert before limits are reached.
-- [ ] Confirm manual Firestore backup and R2 object backup/recovery procedure.
+- [ ] Confirm manual Firestore backup and Filebase object backup/recovery procedure.
 - [ ] Re-test Android Chrome and desktop layouts.
 
 ## 9. Important operational limits and known gaps
@@ -197,5 +210,5 @@ Deploy to a **separate staging site** first. Do not overwrite the currently live
 - Aadhaar/PAN are not collected during applicant registration. Collect them only if necessary, lawful and with an approved process. Internal application approval is not government-issued CSC certification or accreditation.
 - There is no automatic public lead share. Shared links require Firebase sign-in and the recipient must already be authorised for that lead.
 - SMS and WhatsApp Business API notifications are not included because they are not reliably free. In-app notifications are built in; email is optional.
-- Firestore Spark does not include paid backup/PITR features. Use the manual JSON export script and separately back up R2 objects.
+- Firestore Spark does not include paid backup/PITR features. Use the manual JSON export script and separately back up Filebase objects.
 - If a provider's free quota is exceeded, a service can stop or charges may apply under its terms. No application can guarantee permanent zero cost while processing real payments and storing unlimited files.
