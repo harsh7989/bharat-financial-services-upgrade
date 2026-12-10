@@ -225,7 +225,7 @@ async function main() {
         if (reservedChanges >= MAX_OBJECT_CHANGES_PER_MONTH) {
           throw new Error('Tigris monthly object-change safety limit reached (2,500 changes). Remaining objects are left in Filebase for the next monthly cycle.');
         }
-        if (usedBytes - (existing?.size || 0) + sourceSize + 2048 > MAX_TIGRIS_STORAGE_BYTES) {
+        if (usedBytes - (existing?.size || 0) + sourceSize + 1024 * 1024 > MAX_TIGRIS_STORAGE_BYTES) {
           throw new Error('Tigris storage safety limit would be exceeded. No Filebase download was started and no existing backup was deleted.');
         }
 
