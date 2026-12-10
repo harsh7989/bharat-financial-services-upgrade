@@ -38,7 +38,7 @@ const endpoint = process.env.BFS_BACKUP_DEST_S3_ENDPOINT || 'https://t3.storage.
 const region = 'auto';
 
 // Deliberately stop below the published Tigris free allowance to leave safety headroom.
-const MAX_TIGRIS_STORAGE_BYTES = 4.5 * 1024 ** 3;
+const MAX_TIGRIS_STORAGE_BYTES = 4 * 1024 ** 3;
 // Filebase Free includes 5 GB/month of S3 object egress. Stay below that limit.
 const MAX_FILEBASE_EGRESS_BYTES_PER_MONTH = 4 * 1024 ** 3;
 // Reserve headroom for paired document/manifest writes, daily Firestore snapshots, LIST and deletes.
