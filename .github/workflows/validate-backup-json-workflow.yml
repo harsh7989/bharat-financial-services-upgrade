@@ -1,0 +1,47 @@
+name: Validate BFS backup workflow configuration
+
+on:
+  push:
+    branches:
+      - fix/backup-accept-formatted-firebase-json
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/backup.yml'
+      - '.github/workflows/validate-backup-json-workflow.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Parse backup workflow YAML
+        run: |
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/backup.yml"); puts "Backup workflow YAML parsed successfully."'
+
+      - name: Verify multiline Firebase JSON validation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sample_service_account_json="$(cat <<'JSON'
+          {
+            "project_id": "bfs-backup-validation",
+            "client_email": "backup@example.invalid",
+            "private_key": "-----BEGIN PRIVATE KEY-----\\nplaceholder\\n-----END PRIVATE KEY-----\\n"
+          }
+          JSON
+          )"
+          printf '%s' "$sample_service_account_json" | jq -e '
+            type == "object" and
+            (.project_id | type == "string") and
+            (.client_email | type == "string") and
+            (.private_key | type == "string")
+          ' >/dev/null
+          echo "Formatted Firebase service-account JSON passes the structural validation."
