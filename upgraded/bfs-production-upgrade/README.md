@@ -111,7 +111,7 @@ Cashfree's processing charges are outside this project's control. Its promotiona
 
 Set all variables under **Project configuration → Environment variables**. Values without `VITE_` are server-only and must never be exposed to the browser.
 
-### Public Firebase Web App settings (these are the only `VITE_` values)
+### Public browser-side settings (`VITE_` values)
 
 - `VITE_FIREBASE_API_KEY`
 - `VITE_FIREBASE_AUTH_DOMAIN`
@@ -119,6 +119,17 @@ Set all variables under **Project configuration → Environment variables**. Val
 - `VITE_FIREBASE_STORAGE_BUCKET`
 - `VITE_FIREBASE_MESSAGING_SENDER_ID`
 - `VITE_FIREBASE_APP_ID`
+
+### Public business contact and identity settings
+
+The public Contact Us page has the business details supplied by the operator as built-in defaults:
+
+- Business name: Bharat Financial Services
+- Support email: bharatfinservbly@gmail.com
+- Support phone: +91 7017902097
+- Business address: 00, DD Puram, Bareilly, Uttar Pradesh 243122, India
+
+Optional `VITE_PUBLIC_SUPPORT_EMAIL`, `VITE_PUBLIC_SUPPORT_PHONE`, `VITE_PUBLIC_BUSINESS_ADDRESS` and `VITE_PUBLIC_LEGAL_NAME` variables can override these values. Confirm that the displayed business name/address match the merchant KYC and registered business details before Cashfree review.
 
 ### Server-only variables
 
