@@ -1,6 +1,9 @@
 name: BFS backup PR validation
 
 on:
+  push:
+    branches:
+      - feature/tigris-backup-production
   pull_request:
     branches:
       - production-upgrade-review
