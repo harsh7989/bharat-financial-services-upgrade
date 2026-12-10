@@ -5,7 +5,7 @@ import './public-site.css';
 const SUPPORT_EMAIL = (import.meta.env.VITE_PUBLIC_SUPPORT_EMAIL || '').trim();
 const SUPPORT_PHONE = (import.meta.env.VITE_PUBLIC_SUPPORT_PHONE || '').trim();
 const BUSINESS_ADDRESS = (import.meta.env.VITE_PUBLIC_BUSINESS_ADDRESS || '').trim();
-const LEGAL_NAME = (import.meta.env.VITE_PUBLIC_LEGAL_NAME || 'Bharat Financial Services').trim();
+const LEGAL_NAME = (import.meta.env.VITE_PUBLIC_LEGAL_NAME || '').trim();
 const LAST_UPDATED = '10 December 2026';
 
 const policyPages = {
@@ -50,13 +50,14 @@ function SiteFooter() {
         <a href="/shipping-and-delivery">Shipping & Delivery</a>
       </div>
     </div>
-    <p className="public-footer-bottom">© {new Date().getFullYear()} {LEGAL_NAME}. All amounts shown on this website are in Indian Rupees (INR).</p>
+    <p className="public-footer-bottom">© {new Date().getFullYear()} {LEGAL_NAME || 'Bharat Financial Services'}. All amounts shown on this website are in Indian Rupees (INR).</p>
   </footer>;
 }
 
 function ContactDetails() {
-  const configured = Boolean(SUPPORT_EMAIL && SUPPORT_PHONE && BUSINESS_ADDRESS);
+  const configured = Boolean(LEGAL_NAME && SUPPORT_EMAIL && SUPPORT_PHONE && BUSINESS_ADDRESS);
   return <section className="public-contact-details">
+    <div className="public-contact-detail"><span>Business / legal name</span><b>{LEGAL_NAME || "Registered legal name not configured"}</b></div>
     <div className="public-contact-detail"><span>Email</span>{SUPPORT_EMAIL ? <a href={'mailto:' + SUPPORT_EMAIL}>{SUPPORT_EMAIL}</a> : <b>Official support email not configured</b>}</div>
     <div className="public-contact-detail"><span>Phone</span>{SUPPORT_PHONE ? <a href={'tel:' + SUPPORT_PHONE.replace(/[^\d+]/g, '')}>{SUPPORT_PHONE}</a> : <b>Official support phone not configured</b>}</div>
     <div className="public-contact-detail"><span>Business address</span><b>{BUSINESS_ADDRESS || 'Registered / business address not configured'}</b></div>
