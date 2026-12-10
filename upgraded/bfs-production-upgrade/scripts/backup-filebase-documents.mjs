@@ -7,7 +7,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -41,8 +41,8 @@ const region = 'auto';
 const MAX_TIGRIS_STORAGE_BYTES = 4.5 * 1024 ** 3;
 // Filebase Free includes 5 GB/month of S3 object egress. Stay below that limit.
 const MAX_FILEBASE_EGRESS_BYTES_PER_MONTH = 4 * 1024 ** 3;
-// Leave room for the daily Firestore export, manifest writes, and bucket listings.
-const MAX_TIGRIS_DOCUMENT_PUTS_PER_MONTH = 8000;
+// Reserve headroom for paired document/manifest writes, daily Firestore snapshots, LIST and deletes.
+const MAX_OBJECT_CHANGES_PER_MONTH = 2500;
 const TOMBSTONE_RETENTION_DAYS = 30;
 const PAGE_TIMEOUT_MS = 120_000;
 const MANIFEST_KEY = 'meta/filebase-object-manifest.json';
@@ -85,13 +85,25 @@ async function readManifest() {
     if (parsed.version !== 1 || !parsed.objects || typeof parsed.objects !== 'object') {
       throw new Error('The existing Tigris backup manifest has an unsupported format.');
     }
+    parsed.monthlyUsage ||= { period: null, filebaseEgressReservedBytes: 0, objectChangesReserved: 0 };
     return parsed;
   } catch (error) {
-    if (isNotFound(error)) return { version: 1, updatedAt: null, objects: {} };
+    if (isNotFound(error)) return { version: 1, updatedAt: null, monthlyUsage: { period: null, filebaseEgressReservedBytes: 0, objectChangesReserved: 0 }, objects: {} };
     throw error;
   }
 }
 
+async function putManifest(manifest) {
+  const body = Buffer.from(JSON.stringify(manifest));
+  await client.send(new PutObjectCommand({
+    Bucket: bucket,
+    Key: MANIFEST_KEY,
+    Body: body,
+    ContentLength: body.byteLength,
+    ContentType: 'application/json',
+  }));
+  return body.byteLength;
+}
 async function listDestinationObjects() {
   const objects = new Map();
   let continuationToken;
@@ -145,8 +157,7 @@ async function main() {
   const tempDir = await mkdtemp(join(tmpdir(), 'bfs-tigris-backup-'));
   try {
     const now = new Date();
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const monthStartMs = monthStart.getTime();
+    const period = now.toISOString().slice(0, 7);
     const today = now.toISOString().slice(0, 10);
     const missingCutoff = now.getTime() - TOMBSTONE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -156,12 +167,9 @@ async function main() {
     ]);
 
     let usedBytes = [...destinationObjects.values()].reduce((sum, item) => sum + item.size, 0);
-    let monthlyEgressBytes = 0;
-    let monthlyDocumentPuts = 0;
-    for (const [key, item] of destinationObjects) {
-      if (!key.startsWith('documents/') || !item.lastModified || item.lastModified.getTime() < monthStartMs) continue;
-      monthlyEgressBytes += item.size;
-      monthlyDocumentPuts += 1;
+    if (manifest.monthlyUsage.period !== period) {
+      manifest.monthlyUsage = { period, filebaseEgressReservedBytes: 0, objectChangesReserved: 0 };
+      await putManifest(manifest);
     }
 
     const currentHashes = new Set();
@@ -209,12 +217,23 @@ async function main() {
           }
         }
 
-        if (monthlyEgressBytes + sourceSize > MAX_FILEBASE_EGRESS_BYTES_PER_MONTH) {
-          throw new Error('Filebase free-tier monthly egress safety limit reached (4 GiB). Remaining objects are left in Filebase for the next monthly cycle.');
+        const reservedEgress = Number(manifest.monthlyUsage.filebaseEgressReservedBytes || 0);
+        const reservedChanges = Number(manifest.monthlyUsage.objectChangesReserved || 0);
+        if (reservedEgress + sourceSize > MAX_FILEBASE_EGRESS_BYTES_PER_MONTH) {
+          throw new Error('Filebase free-tier monthly egress safety limit reached (4 GiB reserved). Remaining objects are left in Filebase for the next monthly cycle.');
         }
-        if (monthlyDocumentPuts >= MAX_TIGRIS_DOCUMENT_PUTS_PER_MONTH) {
-          throw new Error('Tigris monthly document-upload safety limit reached (8,000 uploads). No additional document objects were downloaded.');
+        if (reservedChanges >= MAX_OBJECT_CHANGES_PER_MONTH) {
+          throw new Error('Tigris monthly object-change safety limit reached (2,500 changes). Remaining objects are left in Filebase for the next monthly cycle.');
         }
+        if (usedBytes - (existing?.size || 0) + sourceSize + 2048 > MAX_TIGRIS_STORAGE_BYTES) {
+          throw new Error('Tigris storage safety limit would be exceeded. No Filebase download was started and no existing backup was deleted.');
+        }
+
+        // Persist reservations before downloading so a failed retry cannot spend the same allowance again.
+        manifest.monthlyUsage.filebaseEgressReservedBytes = reservedEgress + sourceSize;
+        manifest.monthlyUsage.objectChangesReserved = reservedChanges + 1;
+        manifest.updatedAt = now.toISOString();
+        await putManifest(manifest);
 
         const plainPath = join(tempDir, `${keyHash}.plain`);
         const encryptedPath = join(tempDir, `${keyHash}.age`);
@@ -242,8 +261,6 @@ async function main() {
           }));
 
           usedBytes = usedBytes - oldSize + encryptedSize;
-          monthlyEgressBytes += sourceSize;
-          monthlyDocumentPuts += 1;
           destinationObjects.set(backupKey, { size: encryptedSize, lastModified: new Date() });
           manifest.objects[keyHash] = {
             etag: source.etag,
@@ -269,6 +286,13 @@ async function main() {
         const backupKey = `documents/${keyHash}.age`;
         const existing = destinationObjects.get(backupKey);
         if (existing) {
+          const reservedChanges = Number(manifest.monthlyUsage.objectChangesReserved || 0);
+          if (reservedChanges >= MAX_OBJECT_CHANGES_PER_MONTH) {
+            throw new Error('Tigris monthly object-change safety limit reached before expiry deletion. The old encrypted object is retained until a later run.');
+          }
+          manifest.monthlyUsage.objectChangesReserved = reservedChanges + 1;
+          manifest.updatedAt = now.toISOString();
+          await putManifest(manifest);
           await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: backupKey }));
           usedBytes = Math.max(0, usedBytes - existing.size);
         }
@@ -285,19 +309,13 @@ async function main() {
     if (usedBytes - oldManifestSize + manifestBytes.byteLength > MAX_TIGRIS_STORAGE_BYTES) {
       throw new Error('Tigris storage safety limit reached while writing the backup manifest.');
     }
-    await client.send(new PutObjectCommand({
-      Bucket: bucket,
-      Key: MANIFEST_KEY,
-      Body: manifestBytes,
-      ContentLength: manifestBytes.byteLength,
-      ContentType: 'application/json',
-    }));
+    await putManifest(manifest);
 
     console.log(
       `Filebase document backup complete: scanned=${scanned}, encrypted_and_uploaded=${downloaded}, unchanged=${skipped}, expired_after_30_days=${expired}.`,
     );
     console.log(
-      `Usage guard: monthly_source_bytes_downloaded≈${monthlyEgressBytes}, monthly_new_document_uploads=${monthlyDocumentPuts}, destination_bytes≈${usedBytes - oldManifestSize + manifestBytes.byteLength}.`,
+      `Usage guard: month=${period}, source_egress_reserved_bytes=${manifest.monthlyUsage.filebaseEgressReservedBytes}, object_changes_reserved=${manifest.monthlyUsage.objectChangesReserved}, destination_bytes≈${usedBytes - oldManifestSize + manifestBytes.byteLength}.`,
     );
   } finally {
     await rm(tempDir, { recursive: true, force: true });
