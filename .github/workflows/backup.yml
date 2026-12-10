@@ -1,0 +1,170 @@
+name: BFS encrypted off-site backup
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bfs-offsite-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Export, encrypt, and copy private documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+        working-directory: upgraded/bfs-production-upgrade
+    steps:
+      - name: Check out private repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: upgraded/bfs-production-upgrade/package-lock.json
+
+      - name: Install backup tools
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update -y
+          sudo apt-get install -y age
+          aws --version
+          age --version
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Export and transfer encrypted backups
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          BFS_BACKUP_AGE_RECIPIENT: ${{ secrets.BFS_BACKUP_AGE_RECIPIENT }}
+          BFS_BACKUP_SOURCE_R2_ENDPOINT: ${{ secrets.BFS_BACKUP_SOURCE_R2_ENDPOINT }}
+          BFS_BACKUP_SOURCE_R2_BUCKET: ${{ secrets.BFS_BACKUP_SOURCE_R2_BUCKET }}
+          BFS_BACKUP_SOURCE_R2_ACCESS_KEY_ID: ${{ secrets.BFS_BACKUP_SOURCE_R2_ACCESS_KEY_ID }}
+          BFS_BACKUP_SOURCE_R2_SECRET_ACCESS_KEY: ${{ secrets.BFS_BACKUP_SOURCE_R2_SECRET_ACCESS_KEY }}
+          BFS_BACKUP_DEST_S3_ENDPOINT: ${{ secrets.BFS_BACKUP_DEST_S3_ENDPOINT }}
+          BFS_BACKUP_DEST_S3_BUCKET: ${{ secrets.BFS_BACKUP_DEST_S3_BUCKET }}
+          BFS_BACKUP_DEST_S3_REGION: ${{ secrets.BFS_BACKUP_DEST_S3_REGION }}
+          BFS_BACKUP_DEST_S3_ACCESS_KEY_ID: ${{ secrets.BFS_BACKUP_DEST_S3_ACCESS_KEY_ID }}
+          BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY: ${{ secrets.BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+
+          required_secrets=(
+            FIREBASE_SERVICE_ACCOUNT_JSON
+            BFS_BACKUP_AGE_RECIPIENT
+            BFS_BACKUP_SOURCE_R2_ENDPOINT
+            BFS_BACKUP_SOURCE_R2_BUCKET
+            BFS_BACKUP_SOURCE_R2_ACCESS_KEY_ID
+            BFS_BACKUP_SOURCE_R2_SECRET_ACCESS_KEY
+            BFS_BACKUP_DEST_S3_ENDPOINT
+            BFS_BACKUP_DEST_S3_BUCKET
+            BFS_BACKUP_DEST_S3_REGION
+            BFS_BACKUP_DEST_S3_ACCESS_KEY_ID
+            BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY
+          )
+          for name in "${required_secrets[@]}"; do
+            value="${!name:-}"
+            if [[ -z "$value" ]]; then
+              echo "::error::Required GitHub Actions secret is missing: $name"
+              exit 1
+            fi
+            while IFS= read -r line; do
+              [[ -n "$line" ]] && printf '::add-mask::%s\n' "$line"
+            done <<< "$value"
+          done
+
+          if [[ "$FIREBASE_SERVICE_ACCOUNT_JSON" == *$'\n'* ]]; then
+            echo '::error::BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON must be minified one-line JSON.'
+            exit 1
+          fi
+
+          if [[ "$BFS_BACKUP_SOURCE_R2_ENDPOINT" == "$BFS_BACKUP_DEST_S3_ENDPOINT" && \
+                "$BFS_BACKUP_SOURCE_R2_BUCKET" == "$BFS_BACKUP_DEST_S3_BUCKET" ]]; then
+            echo '::error::The backup bucket must not be the production source bucket.'
+            exit 1
+          fi
+
+          stage_dir="$RUNNER_TEMP/bfs-private-document-stage"
+          aws_config_file="$RUNNER_TEMP/bfs-aws-config"
+          aws_credentials_file="$RUNNER_TEMP/bfs-aws-credentials"
+          backup_file=''
+          encrypted_file=''
+
+          cleanup() {
+            rm -rf "$stage_dir"
+            rm -f firestore-backup-*.json
+            rm -f "$aws_config_file" "$aws_credentials_file"
+            [[ -z "$backup_file" ]] || rm -f "$backup_file"
+            [[ -z "$encrypted_file" ]] || rm -f "$encrypted_file"
+          }
+          on_exit() {
+            status=$?
+            trap - EXIT
+            cleanup
+            if [[ "$status" -ne 0 ]]; then
+              echo '::error::BFS backup failed. Review the preceding error; temporary plaintext files were scheduled for removal.'
+            fi
+            exit "$status"
+          }
+          trap on_exit EXIT
+
+          export AWS_CONFIG_FILE="$aws_config_file"
+          export AWS_SHARED_CREDENTIALS_FILE="$aws_credentials_file"
+          export AWS_EC2_METADATA_DISABLED=true
+
+          printf '[profile source]\nregion = auto\ns3 =\n    addressing_style = path\n[profile backup]\nregion = %s\ns3 =\n    addressing_style = path\n' \
+            "$BFS_BACKUP_DEST_S3_REGION" > "$aws_config_file"
+          printf '[source]\naws_access_key_id = %s\naws_secret_access_key = %s\n[backup]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+            "$BFS_BACKUP_SOURCE_R2_ACCESS_KEY_ID" \
+            "$BFS_BACKUP_SOURCE_R2_SECRET_ACCESS_KEY" \
+            "$BFS_BACKUP_DEST_S3_ACCESS_KEY_ID" \
+            "$BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY" > "$aws_credentials_file"
+          chmod 600 "$aws_config_file" "$aws_credentials_file"
+
+          node scripts/export-firestore-backup.mjs
+          backup_files=(firestore-backup-*.json)
+          if [[ "${#backup_files[@]}" -ne 1 || ! -f "${backup_files[0]}" ]]; then
+            echo '::error::Expected exactly one Firestore backup JSON file.'
+            exit 1
+          fi
+          backup_file="${backup_files[0]}"
+          if [[ "$(stat -c '%a' "$backup_file")" != '600' ]]; then
+            echo '::error::Firestore backup file permissions are not 0600.'
+            exit 1
+          fi
+
+          run_date="$(date -u +%F)"
+          encrypted_file="$RUNNER_TEMP/$(basename "$backup_file").age"
+          age --encrypt --recipient "$BFS_BACKUP_AGE_RECIPIENT" --output "$encrypted_file" "$backup_file"
+          rm -f "$backup_file"
+          backup_file=''
+
+          aws --profile backup --endpoint-url "$BFS_BACKUP_DEST_S3_ENDPOINT" \
+            --region "$BFS_BACKUP_DEST_S3_REGION" s3 cp "$encrypted_file" \
+            "s3://${BFS_BACKUP_DEST_S3_BUCKET}/firestore/${run_date}/$(basename "$encrypted_file")" \
+            --only-show-errors
+          rm -f "$encrypted_file"
+          encrypted_file=''
+
+          mkdir -p "$stage_dir"
+          aws --profile source --endpoint-url "$BFS_BACKUP_SOURCE_R2_ENDPOINT" \
+            --region auto s3 sync "s3://${BFS_BACKUP_SOURCE_R2_BUCKET}/" "$stage_dir/" \
+            --only-show-errors --no-progress
+
+          aws --profile backup --endpoint-url "$BFS_BACKUP_DEST_S3_ENDPOINT" \
+            --region "$BFS_BACKUP_DEST_S3_REGION" s3 sync "$stage_dir/" \
+            "s3://${BFS_BACKUP_DEST_S3_BUCKET}/documents/${run_date}/" \
+            --only-show-errors --no-progress
+
+          echo "Backup transfer completed for UTC date ${run_date}."
