@@ -62,13 +62,13 @@ In the Codespaces terminal (repository root), install the free age command-line 
 
     sudo apt-get update
     sudo apt-get install -y age
-    mkdir -p "$HOME/bfs-backup-key"
-    chmod 700 "$HOME/bfs-backup-key"
-    age-keygen -o "$HOME/bfs-backup-key/identity.txt"
-    chmod 600 "$HOME/bfs-backup-key/identity.txt"
-    age-keygen -y "$HOME/bfs-backup-key/identity.txt"
+    # Keep this local-only file out of Git's staging area, while making it visible in the Codespaces file explorer.
+    printf '\n/bfs-backup-age-identity.txt\n' >> .git/info/exclude
+    age-keygen -o "$PWD/bfs-backup-age-identity.txt"
+    chmod 600 "$PWD/bfs-backup-age-identity.txt"
+    age-keygen -y "$PWD/bfs-backup-age-identity.txt"
 
-The last command prints the public recipient beginning with age1. Save that public recipient in GitHub as BFS_BACKUP_AGE_RECIPIENT.
+The last command prints the public recipient beginning with age1. Save that public recipient in GitHub as BFS_BACKUP_AGE_RECIPIENT. In the Codespaces file explorer, download bfs-backup-age-identity.txt to your device and store it in a secure offline location. After confirming the downloaded copy opens, delete the workspace copy with rm -f ./bfs-backup-age-identity.txt. The .git/info/exclude rule is local-only and is not committed.
 
 **Keep the private file identity.txt outside the repository and outside GitHub/Netlify/Tigris.** Store a secure offline copy somewhere you can recover it from. Without the private identity, the encrypted document and Firestore backups cannot be decrypted. Do not paste the private identity into chat or terminal screenshots.
 
