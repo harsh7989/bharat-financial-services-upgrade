@@ -1,0 +1,173 @@
+name: BFS encrypted off-site backup
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bfs-offsite-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Export, encrypt, and back up BFS data
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: upgraded/bfs-production-upgrade
+    steps:
+      - name: Check out private repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: upgraded/bfs-production-upgrade/package-lock.json
+
+      - name: Install backup tools
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update -y
+          sudo apt-get install -y age jq
+          aws --version
+          age --version
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Export, encrypt, and transfer backups
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          BFS_BACKUP_AGE_RECIPIENT: ${{ secrets.BFS_BACKUP_AGE_RECIPIENT }}
+          BFS_BACKUP_EXPORT_TOKEN: ${{ secrets.BFS_BACKUP_EXPORT_TOKEN }}
+          BFS_BACKUP_EXPORT_URL: https://bharatfinance.capital/.netlify/functions/backup-export
+          BFS_BACKUP_DEST_S3_BUCKET: ${{ secrets.BFS_BACKUP_DEST_S3_BUCKET }}
+          BFS_BACKUP_DEST_S3_ACCESS_KEY_ID: ${{ secrets.BFS_BACKUP_DEST_S3_ACCESS_KEY_ID }}
+          BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY: ${{ secrets.BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+
+          required_secrets=(
+            FIREBASE_SERVICE_ACCOUNT_JSON
+            BFS_BACKUP_AGE_RECIPIENT
+            BFS_BACKUP_EXPORT_TOKEN
+            BFS_BACKUP_DEST_S3_BUCKET
+            BFS_BACKUP_DEST_S3_ACCESS_KEY_ID
+            BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY
+          )
+          for name in "${required_secrets[@]}"; do
+            value="${!name:-}"
+            if [[ -z "$value" ]]; then
+              echo "::error::Required GitHub Actions secret is missing: $name"
+              exit 1
+            fi
+            printf '::add-mask::%s\n' "$value"
+          done
+
+          if [[ "$FIREBASE_SERVICE_ACCOUNT_JSON" == *$'\n'* ]]; then
+            echo '::error::BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON must be minified one-line JSON.'
+            exit 1
+          fi
+          if [[ ! "$BFS_BACKUP_EXPORT_TOKEN" =~ ^[a-f0-9]{64}$ ]]; then
+            echo '::error::BFS_BACKUP_EXPORT_TOKEN must be exactly 64 lowercase hexadecimal characters.'
+            exit 1
+          fi
+          if [[ "$BFS_BACKUP_AGE_RECIPIENT" != age1* ]]; then
+            echo '::error::BFS_BACKUP_AGE_RECIPIENT must be an age public recipient (age1...).'
+            exit 1
+          fi
+
+          export AWS_ACCESS_KEY_ID="$BFS_BACKUP_DEST_S3_ACCESS_KEY_ID"
+          export AWS_SECRET_ACCESS_KEY="$BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY"
+          export AWS_DEFAULT_REGION=auto
+          export AWS_EC2_METADATA_DISABLED=true
+          export AWS_RETRY_MODE=standard
+          export AWS_MAX_ATTEMPTS=5
+
+          encrypted_file=''
+          compressed_file=''
+          backup_file=''
+          cleanup() {
+            [[ -z "$backup_file" ]] || rm -f "$backup_file"
+            [[ -z "$compressed_file" ]] || rm -f "$compressed_file"
+            [[ -z "$encrypted_file" ]] || rm -f "$encrypted_file"
+            rm -f firestore-backup-*.json
+          }
+          on_exit() {
+            status=$?
+            trap - EXIT
+            cleanup
+            if [[ "$status" -ne 0 ]]; then
+              echo '::error::BFS backup did not complete. Check the preceding error; temporary plaintext files were removed.'
+            fi
+            exit "$status"
+          }
+          trap on_exit EXIT
+
+          DEST_ENDPOINT='https://t3.storage.dev'
+          MAX_TIGRIS_STORAGE_BYTES=4831838208
+          run_date="$(date -u +%F)"
+
+          node scripts/export-firestore-backup.mjs
+          backup_files=(firestore-backup-*.json)
+          if [[ "${#backup_files[@]}" -ne 1 || ! -f "${backup_files[0]}" ]]; then
+            echo '::error::Expected exactly one Firestore backup JSON file.'
+            exit 1
+          fi
+          backup_file="${backup_files[0]}"
+          if [[ "$(stat -c '%a' "$backup_file")" != '600' ]]; then
+            echo '::error::Firestore backup file permissions are not 0600.'
+            exit 1
+          fi
+
+          compressed_file="$RUNNER_TEMP/bfs-firestore-$run_date.json.gz"
+          encrypted_file="$RUNNER_TEMP/bfs-firestore-$run_date.json.gz.age"
+          gzip -9 -c "$backup_file" > "$compressed_file"
+          chmod 600 "$compressed_file"
+          age --encrypt --recipient "$BFS_BACKUP_AGE_RECIPIENT" --output "$encrypted_file" "$compressed_file"
+          rm -f "$backup_file" "$compressed_file"
+          backup_file=''
+          compressed_file=''
+
+          encrypted_size="$(stat -c '%s' "$encrypted_file")"
+          current_size="$(aws --endpoint-url "$DEST_ENDPOINT" --region auto s3api list-objects-v2 \
+            --bucket "$BFS_BACKUP_DEST_S3_BUCKET" --output json | jq '[.Contents[]?.Size] | add // 0')"
+          if (( current_size + encrypted_size > MAX_TIGRIS_STORAGE_BYTES )); then
+            echo '::error::Tigris storage safety limit reached (4.5 GiB). No existing backups were deleted.'
+            exit 1
+          fi
+
+          firestore_key="firestore/$run_date.json.gz.age"
+          aws --endpoint-url "$DEST_ENDPOINT" --region auto s3 cp "$encrypted_file" \
+            "s3://$BFS_BACKUP_DEST_S3_BUCKET/$firestore_key" --only-show-errors
+          aws --endpoint-url "$DEST_ENDPOINT" --region auto s3api head-object \
+            --bucket "$BFS_BACKUP_DEST_S3_BUCKET" --key "$firestore_key" >/dev/null
+          rm -f "$encrypted_file"
+          encrypted_file=''
+
+          # Keep seven daily Firestore/Auth restore points. Prune only after the new object is verified.
+          cutoff_epoch="$(date -u -d '7 days ago' +%s)"
+          while IFS=$'\t' read -r key modified; do
+            [[ -n "$key" && -n "$modified" ]] || continue
+            modified_epoch="$(date -u -d "$modified" +%s)"
+            if (( modified_epoch < cutoff_epoch )); then
+              aws --endpoint-url "$DEST_ENDPOINT" --region auto s3api delete-object \
+                --bucket "$BFS_BACKUP_DEST_S3_BUCKET" --key "$key" >/dev/null
+            fi
+          done < <(
+            aws --endpoint-url "$DEST_ENDPOINT" --region auto s3api list-objects-v2 \
+              --bucket "$BFS_BACKUP_DEST_S3_BUCKET" --prefix 'firestore/' --output json \
+              | jq -r '.Contents[]? | [.Key, .LastModified] | @tsv'
+          )
+
+          node scripts/backup-filebase-documents.mjs
+          echo "Encrypted Firestore/Auth backup and incremental Filebase document backup completed for UTC date $run_date."

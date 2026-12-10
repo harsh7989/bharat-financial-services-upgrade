@@ -1,0 +1,152 @@
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
+
+const APPLY = process.argv.includes('--apply');
+const unknownArgs = process.argv.slice(2).filter(arg => arg !== '--apply');
+if (unknownArgs.length) {
+  console.error('Usage: node scripts/migrate-internal-notes.mjs [--apply]');
+  process.exit(1);
+}
+
+const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+if (!raw) {
+  throw new Error('Set FIREBASE_SERVICE_ACCOUNT_JSON in your local shell. Never commit it.');
+}
+
+const key = JSON.parse(raw);
+if (key.project_id !== 'bharat-financial-services') {
+  throw new Error('Refusing to run: service-account project_id is not bharat-financial-services.');
+}
+if (!key.private_key || !key.client_email) {
+  throw new Error('Firebase service account JSON is missing required fields.');
+}
+key.private_key = key.private_key.replace(/\\n/g, '\n');
+
+const app = getApps()[0] || initializeApp({ credential: cert(key) });
+const db = getFirestore(app);
+const PAGE_SIZE = 250;
+
+const counts = {
+  mode: APPLY ? 'apply' : 'dry-run',
+  scanned: 0,
+  legacyFieldsFound: 0,
+  copied: 0,
+  wouldCopy: 0,
+  preservedExistingNotes: 0,
+  wouldPreserveExistingNotes: 0,
+  emptyFieldsRemoved: 0,
+  wouldRemoveEmptyFields: 0,
+  alreadyClean: 0,
+  failed: 0,
+};
+
+let cursor = null;
+
+while (true) {
+  let query = db.collection('leads')
+    .orderBy(FieldPath.documentId())
+    .limit(PAGE_SIZE);
+
+  if (cursor) query = query.startAfter(cursor);
+
+  const page = await query.get();
+  if (page.empty) break;
+
+  counts.scanned += page.size;
+
+  for (const leadDoc of page.docs) {
+    const initial = leadDoc.data();
+
+    if (!Object.prototype.hasOwnProperty.call(initial, 'internal')) {
+      counts.alreadyClean++;
+      continue;
+    }
+
+    counts.legacyFieldsFound++;
+
+    const legacyInternal = typeof initial.internal === 'string'
+      ? initial.internal
+      : '';
+    const hasLegacyContent = legacyInternal.trim().length > 0;
+    const notesRef = leadDoc.ref.collection('adminNotes').doc('current');
+
+    try {
+      if (!APPLY) {
+        const existingNotes = await notesRef.get();
+        const existingValue = existingNotes.exists
+          ? existingNotes.data().internal
+          : '';
+        const hasCurrentNotes = typeof existingValue === 'string'
+          && existingValue.trim().length > 0;
+
+        if (!hasLegacyContent) {
+          counts.wouldRemoveEmptyFields++;
+        } else if (hasCurrentNotes) {
+          counts.wouldPreserveExistingNotes++;
+        } else {
+          counts.wouldCopy++;
+        }
+        continue;
+      }
+
+      const outcome = await db.runTransaction(async tx => {
+        const [freshLead, existingNotes] = await Promise.all([
+          tx.get(leadDoc.ref),
+          tx.get(notesRef),
+        ]);
+
+        if (!freshLead.exists) return 'alreadyClean';
+
+        const freshData = freshLead.data();
+        if (!Object.prototype.hasOwnProperty.call(freshData, 'internal')) {
+          return 'alreadyClean';
+        }
+
+        const freshInternal = typeof freshData.internal === 'string'
+          ? freshData.internal
+          : '';
+        const hasContent = freshInternal.trim().length > 0;
+        const existingValue = existingNotes.exists
+          ? existingNotes.data().internal
+          : '';
+        const hasCurrentNotes = typeof existingValue === 'string'
+          && existingValue.trim().length > 0;
+
+        if (hasContent && !hasCurrentNotes) {
+          tx.set(notesRef, {
+            internal: freshInternal,
+            updatedAt: FieldValue.serverTimestamp(),
+            updatedByUid: 'system:migrate-internal-notes',
+          }, { merge: true });
+
+          tx.update(leadDoc.ref, {
+            internal: FieldValue.delete(),
+          });
+          return 'copied';
+        }
+
+        tx.update(leadDoc.ref, {
+          internal: FieldValue.delete(),
+        });
+
+        return hasContent ? 'preservedExistingNotes' : 'emptyFieldsRemoved';
+      });
+
+      if (Object.prototype.hasOwnProperty.call(counts, outcome)) {
+        counts[outcome]++;
+      } else {
+        counts.failed++;
+      }
+    } catch {
+      // Do not print lead IDs, customer data, or document contents.
+      counts.failed++;
+    }
+  }
+
+  cursor = page.docs[page.docs.length - 1];
+  if (page.size < PAGE_SIZE) break;
+}
+
+console.log(JSON.stringify(counts, null, 2));
+
+if (counts.failed > 0) process.exitCode = 1;

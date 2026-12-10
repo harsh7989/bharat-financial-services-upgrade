@@ -1,0 +1,128 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowUpRight, CheckCircle2, ShieldCheck, Building2, Mail, FileText, Download, Upload, RefreshCw, Eye } from 'lucide-react';
+import { apiRequest, publicApiRequest, registerEmailAccount, refreshCurrentUser, resendVerificationEmail } from './firebase';
+
+const blank={fullName:'',fatherName:'',mobile:'',address:'',state:'Uttar Pradesh',district:'',city:'',pinCode:'',shopName:'',businessAddress:'',cscId:''};
+async function openCashfree(session){
+  if(!window.Cashfree){
+    await new Promise((resolve,reject)=>{
+      const script=document.createElement('script');script.src='https://sdk.cashfree.com/js/v3/cashfree.js';script.onload=resolve;script.onerror=()=>reject(new Error('Cashfree checkout could not be loaded.'));
+      document.head.appendChild(script);
+    });
+  }
+  const cashfree=window.Cashfree({mode:session.mode==='production'?'production':'sandbox'});
+  await cashfree.checkout({paymentSessionId:session.paymentSessionId,redirectTarget:'_self'});
+}
+
+export default function AgentApplication({user,onBack,onLogout}){
+  const [stage,setStage]=useState(user?(user.emailVerified?'details':'verify'):'account');
+  const [account,setAccount]=useState({fullName:'',email:'',password:'',confirmPassword:''});
+  const [registrationFee,setRegistrationFee]=useState(499);
+  const [form,setForm]=useState({...blank});
+  const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [info,setInfo]=useState('');
+  useEffect(()=>{if(user?.emailVerified&&stage==='verify')setStage('details');},[user?.emailVerified]);
+  useEffect(()=>{publicApiRequest('registration-fee').then(result=>setRegistrationFee(Number(result.fee)||499)).catch(()=>{});},[]);
+  const change=(key,value)=>setForm(f=>({...f,[key]:value}));
+
+  async function createAccount(event){
+    event.preventDefault();setBusy(true);setError('');setInfo('');
+    try{
+      if(account.password!==account.confirmPassword)throw new Error('Passwords do not match.');
+      const created=await registerEmailAccount(account.email,account.password,account.fullName);
+      setForm(f=>({...f,fullName:account.fullName}));
+      setStage('verify');
+      setInfo(`Verification email sent to ${created.email}. Open the email and verify your address, then return here.`);
+    }catch(e){setError(e.message||'Could not create your account.');}
+    finally{setBusy(false);}
+  }
+  async function checkEmail(){
+    setBusy(true);setError('');setInfo('');
+    try{const current=await refreshCurrentUser();if(!current?.emailVerified)throw new Error('Email is not verified yet. Open the verification email and try again.');setStage('details');setInfo('Email verified. Complete your agent application below.');}
+    catch(e){setError(e.message);}
+    finally{setBusy(false);}
+  }
+  async function submitApplication(event){
+    event.preventDefault();setBusy(true);setError('');setInfo('');
+    try{
+      const result=await apiRequest('create-agent-application',{method:'POST',body:form});
+      await refreshCurrentUser();
+      setInfo('Application created. Preparing the ₹'+registrationFee.toLocaleString('en-IN')+' Cashfree payment…');
+      const payment=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:result.applicationId}});
+      await openCashfree(payment);
+    }catch(e){setError(e.message||'Application submission failed.');}
+    finally{setBusy(false);}
+  }
+
+  return <div className="bfs-public-page">
+    <div className="bfs-public-top"><div className="brand-mark"><div className="brand-icon"><Building2 size={21}/></div><div><b>Bharat Financial</b><small>SERVICES · LEAD DESK</small></div></div><button className="secondary-btn" onClick={user?onLogout:onBack}>{user?'Sign out':'Back to login'}</button></div>
+    <div className="bfs-application-card">
+      <div className="eyebrow dark">CSC PARTNER PROGRAM</div><h1>Apply as a CSC Agent</h1><p className="bfs-application-intro">Create your applicant account, verify your email and submit your application for manual review.</p>
+      <div className="bfs-application-steps"><span className={stage==='account'?'current':''}><i>1</i> Account</span><span className={stage==='verify'?'current':''}><i>2</i> Email verification</span><span className={stage==='details'?'current':''}><i>3</i> Application & payment</span></div>
+      {error&&<div className="bfs-error">{error}</div>}{info&&<div className="bfs-info"><CheckCircle2 size={16}/>{info}</div>}
+      {stage==='account'&&<form className="bfs-apply-form" onSubmit={createAccount}>
+        <label>Full name<input required value={account.fullName} onChange={e=>setAccount({...account,fullName:e.target.value})} autoComplete="name"/></label>
+        <label>Email address<input required type="email" value={account.email} onChange={e=>setAccount({...account,email:e.target.value})} autoComplete="email"/></label>
+        <label>Create password<input required type="password" minLength="8" value={account.password} onChange={e=>setAccount({...account,password:e.target.value})} autoComplete="new-password"/></label>
+        <label>Confirm password<input required type="password" minLength="8" value={account.confirmPassword} onChange={e=>setAccount({...account,confirmPassword:e.target.value})} autoComplete="new-password"/></label>
+        <button className="primary-btn full" disabled={busy}>{busy?'Creating account…':'Create applicant account'} <ArrowUpRight size={16}/></button>
+      </form>}
+      {stage==='verify'&&<div className="bfs-verify-box"><Mail size={32}/><h3>Verify your email address</h3><p>We require a verified email before collecting an application or payment. Check your inbox and spam folder.</p><button className="primary-btn full" disabled={busy} onClick={checkEmail}>{busy?'Checking…':'I have verified my email'}</button><button className="primary-btn full" onClick={async()=>{try{await resendVerificationEmail();alert('Verification email sent. Check your inbox and spam folder.');}catch(e){alert(e.message);}}}>Resend verification email</button></div>}
+      {stage==='details'&&<form className="bfs-apply-form" onSubmit={submitApplication}>
+        <div className="bfs-account-summary"><ShieldCheck size={17}/> Verified account: <b>{user?.email || 'Email verified'}</b></div>
+        <div className="bfs-form-grid">
+          <label>Full name<input required value={form.fullName} onChange={e=>change('fullName',e.target.value)}/></label>
+          <label>Father's name<input required value={form.fatherName} onChange={e=>change('fatherName',e.target.value)}/></label>
+          <label>Mobile number<input required inputMode="numeric" maxLength="10" pattern="[6-9][0-9]{9}" value={form.mobile} onChange={e=>change('mobile',e.target.value.replace(/\D/g,'').slice(0,10))}/></label>
+          <label>Residential address<input required value={form.address} onChange={e=>change('address',e.target.value)}/></label>
+          <label>State<input required value={form.state} onChange={e=>change('state',e.target.value)}/></label>
+          <label>District<input required value={form.district} onChange={e=>change('district',e.target.value)}/></label>
+          <label>City / Town<input required value={form.city} onChange={e=>change('city',e.target.value)}/></label>
+          <label>PIN code<input required inputMode="numeric" maxLength="6" pattern="[0-9]{6}" value={form.pinCode} onChange={e=>change('pinCode',e.target.value.replace(/\D/g,'').slice(0,6))}/></label>
+          <label>Shop / business name (optional)<input value={form.shopName} onChange={e=>change('shopName',e.target.value)}/></label>
+          <label>Business address (optional)<input value={form.businessAddress} onChange={e=>change('businessAddress',e.target.value)}/></label>
+          <label>Existing CSC ID (optional)<input value={form.cscId} onChange={e=>change('cscId',e.target.value)}/></label>
+        </div>
+        <div className="bfs-privacy-note">We do not ask for Aadhaar or PAN at this stage. Do not submit sensitive identity numbers in remarks or addresses. Any additional identity checks must be configured and legally reviewed before production use.</div>
+        <div className="bfs-fee-row"><span>One-time registration fee</span><b>₹{registrationFee.toLocaleString('en-IN')}</b></div>
+        <button className="primary-btn full" disabled={busy}>{busy?'Submitting…':'Submit application & continue to Cashfree'} <ArrowUpRight size={16}/></button>
+      </form>}
+      <p className="bfs-application-foot">Payment confirmation is verified by the server. Payment does not guarantee approval; agent access is enabled only after admin review.</p>
+    </div>
+  </div>;
+}
+
+export function ApplicantPortal({user,onLogout}){
+  const [application,setApplication]=useState(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [info,setInfo]=useState('');
+  const [edit,setEdit]=useState({...blank});
+  const [files,setFiles]=useState([]);const [docCategory,setDocCategory]=useState('Business Documents');const [docBusy,setDocBusy]=useState(false);const [notifications,setNotifications]=useState([]);
+  async function refresh(){
+    setBusy(true);setError('');
+    try{
+      const returnedOrderId = new URLSearchParams(window.location.search).get('order_id');
+      await apiRequest('verify-cashfree-order',{method:'POST',body:returnedOrderId?{orderId:returnedOrderId}:{}}).catch(()=>null);
+      const result=await apiRequest('applicant-status');setApplication(result);
+      const uploaded=await apiRequest('list-application-files',{query:{applicationId:result.applicationId}}).catch(()=>({items:[]}));setFiles(uploaded.items||[]);
+      const notices=await apiRequest('list-applicant-notifications').catch(()=>({items:[]}));setNotifications(notices.items||[]);
+      setEdit({fullName:result.fullName||'',fatherName:result.fatherName||'',mobile:result.mobile||'',address:result.address||'',state:result.state||'Uttar Pradesh',district:result.district||'',city:result.city||'',pinCode:result.pinCode||'',shopName:result.shopName||'',businessAddress:result.businessAddress||'',cscId:result.cscId||''});
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  useEffect(()=>{refresh();},[]);
+  async function resumePayment(){setBusy(true);setError('');try{const result=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:application.applicationId}});await openCashfree(result);}catch(e){setError(e.message);}finally{setBusy(false);}}
+  async function updateApplication(event){event.preventDefault();setBusy(true);setError('');try{await apiRequest('update-agent-application',{method:'PATCH',body:edit});setInfo('Your additional information has been submitted for another admin review.');await refresh();}catch(e){setError(e.message);}finally{setBusy(false);}}
+  async function uploadApplicationFiles(event){const selected=Array.from(event.target.files||[]);if(!selected.length)return;setDocBusy(true);setError('');try{for(let i=0;i<selected.length;i++){const file=selected[i];const prepared=await apiRequest('create-upload-url',{method:'POST',body:{applicationId:application.applicationId,fileName:file.name,contentType:file.type,size:file.size,category:docCategory,kind:'document'}});const uploaded=await fetch(prepared.uploadUrl,{method:'PUT',headers:prepared.headers,body:file});if(!uploaded.ok)throw new Error(`Storage rejected ${file.name} (${uploaded.status}). Check R2 CORS configuration.`);await apiRequest('confirm-upload',{method:'POST',body:{fileId:prepared.fileId}});}setInfo('Supporting documents uploaded securely.');const result=await apiRequest('list-application-files',{query:{applicationId:application.applicationId}});setFiles(result.items||[]);}catch(e){setError(e.message||'Document upload failed.');}finally{setDocBusy(false);event.target.value='';}}
+  async function downloadApplicationFile(file,preview=false){try{const result=await apiRequest('create-download-url',{query:{applicationId:application.applicationId,fileId:file.fileId,preview:preview?'1':'0'}});const a=document.createElement('a');a.href=result.downloadUrl;a.target='_blank';a.rel='noopener noreferrer';a.click();}catch(e){setError(e.message);}}
+  const states={payment_pending:'Payment pending',manual_verification_pending:'Manual verification pending',additional_information_requested:'Additional information requested',approved:'Approved',rejected:'Rejected'};
+  return <div className="bfs-public-page"><div className="bfs-public-top"><div className="brand-mark"><div className="brand-icon"><Building2 size={21}/></div><div><b>Bharat Financial</b><small>SERVICES · AGENT PORTAL</small></div></div><button className="secondary-btn" onClick={onLogout}>Sign out</button></div><div className="bfs-application-card"><div className="eyebrow dark">APPLICANT PORTAL</div><h1>Application status</h1><p>Welcome, {user.name}.</p>{error&&<div className="bfs-error">{error}</div>}{info&&<div className="bfs-info">{info}</div>}{busy&&!application?<p>Loading application…</p>:application&&<>
+      <div className="bfs-status-card"><small>Current status</small><strong>{states[application.status]||application.status}</strong><span>Application ID: {application.applicationId}</span></div>
+      <div className="bfs-status-grid"><div><small>Registration payment</small><b>{application.automaticVerification?.paymentVerified?'PAID':'PENDING'}</b></div><div><small>Automatic checks</small><b>{application.automaticVerification?.requiredFields&&application.automaticVerification?.emailVerified&&application.automaticVerification?.mobileFormatValid&&application.automaticVerification?.duplicateCheck&&application.automaticVerification?.documentsUploaded&&application.automaticVerification?.paymentVerified?'COMPLETED':'PENDING'}</b></div><div><small>Manual review</small><b>{application.status==='approved'?'APPROVED':application.status==='rejected'?'REJECTED':'PENDING'}</b></div></div>
+      <section className="bfs-app-documents"><div className="bfs-app-doc-head"><div><h3>Supporting documents</h3><p>Upload documents requested for your application. Each file is private and linked to this application.</p></div><FileText size={19}/></div><label className="bfs-select-label">Document category<select value={docCategory} onChange={e=>setDocCategory(e.target.value)}><option>Business Documents</option><option>Identity Proof</option><option>Address Proof</option><option>Photograph</option><option>Other</option></select></label><label className="bfs-upload-button"><Upload size={16}/> {docBusy?'Uploading…':'Upload supporting files (PDF, JPG, PNG, DOC, DOCX)'}<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" disabled={docBusy} onChange={uploadApplicationFiles}/></label>{files.length?files.map(file=><div className="bfs-file-row" key={file.fileId}><FileText size={16}/><div className="bfs-file-meta"><b>{file.fileName}</b><small>{file.category||'Document'} · {file.uploadedAt?new Date(file.uploadedAt).toLocaleDateString('en-IN'):'Uploaded'}</small></div>{['application/pdf','image/jpeg','image/png'].includes(file.contentType)&&<button type="button" className="bfs-tool-icon" onClick={()=>downloadApplicationFile(file,true)} title="Preview"><Eye size={16}/></button>}<button type="button" className="bfs-tool-icon" onClick={()=>downloadApplicationFile(file)} title="Download"><Download size={16}/></button></div>):<p className="bfs-empty">No supporting documents uploaded yet.</p>}<small className="bfs-muted-note">Maximum 15 MB per file. Do not upload Aadhaar unless the administrator has a lawful, necessary reason and an approved process.</small></section>
+      {application.agentId&&<div className="bfs-info"><CheckCircle2 size={16}/> Approved. Your Agent ID is <b>{application.agentId}</b>. Sign out and sign in again to refresh your agent access.</div>}
+      {application.rejectionReason&&<div className="bfs-error">Rejection reason: {application.rejectionReason}</div>}
+      {application.additionalInformationRequest&&<div className="bfs-info">Additional information requested: {application.additionalInformationRequest}</div>}
+      {application.reviewHistory?.length>0&&<details className="bfs-app-review-history"><summary>Application review history ({application.reviewHistory.length})</summary>{application.reviewHistory.map((entry,index)=><p key={index}><b>{entry.action?.replaceAll('_',' ')}</b> · {entry.createdAt?new Date(entry.createdAt).toLocaleString('en-IN'):'Date unavailable'}{entry.message?` — ${entry.message}`:''}{entry.reason?` — ${entry.reason}`:''}</p>)}</details>}
+      {notifications.length>0&&<section className="bfs-app-notifications"><h3>Notifications</h3>{notifications.map(note=><div key={note.id}><b>{note.title}</b><p>{note.message}</p><small>{note.createdAt?new Date(note.createdAt).toLocaleString('en-IN'):'Date unavailable'}</small></div>)}</section>}
+      {application.status==='payment_pending'&&<button className="primary-btn full" disabled={busy} onClick={resumePayment}>Continue ₹{application.registrationFee||499} payment <ArrowUpRight size={16}/></button>}
+      {application.status==='additional_information_requested'&&<form className="bfs-apply-form" onSubmit={updateApplication}><h3>Update requested information</h3><div className="bfs-form-grid">{['fullName','fatherName','mobile','address','state','district','city','pinCode','shopName','businessAddress','cscId'].map(key=><label key={key}>{({fullName:'Full name',fatherName:"Father's name",mobile:'Mobile number',address:'Residential address',state:'State',district:'District',city:'City',pinCode:'PIN code',shopName:'Shop / business name',businessAddress:'Business address',cscId:'CSC ID'})[key]}<input required={!['shopName','businessAddress','cscId'].includes(key)} value={edit[key]||''} onChange={e=>setEdit(x=>({...x,[key]:e.target.value}))}/></label>)}</div><button className="primary-btn full" disabled={busy}>Submit updated information</button></form>}
+      <button className="secondary-btn" onClick={refresh} disabled={busy}>Refresh status</button>
+    </>}</div></div>;
+}
