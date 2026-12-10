@@ -19,10 +19,15 @@ export function safeString(value, max = 300) {
 
 export function originAllowed(request) {
   const origin = request.headers.get('origin');
-  const configured = (process.env.APP_ORIGIN || '').replace(/\/$/, '');
-  if (!configured) return false;
+  const normalise = value => String(value || '').trim().replace(/\/+$/, '');
+  const allowedOrigins = [
+    ...(process.env.APP_ORIGINS || '').split(','),
+    process.env.APP_ORIGIN || '',
+  ].map(normalise).filter(Boolean);
+
+  if (!allowedOrigins.length) return false;
   if (!origin) return true; // Non-browser callers still need a valid Firebase bearer token.
-  return origin.replace(/\/$/, '') === configured;
+  return allowedOrigins.includes(normalise(origin));
 }
 
 export function methodNotAllowed(allowed) {
