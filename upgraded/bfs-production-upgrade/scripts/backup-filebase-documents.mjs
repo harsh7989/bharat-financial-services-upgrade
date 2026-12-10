@@ -37,8 +37,10 @@ const recipient = process.env.BFS_BACKUP_AGE_RECIPIENT.trim();
 const endpoint = process.env.BFS_BACKUP_DEST_S3_ENDPOINT || 'https://t3.storage.dev';
 const region = 'auto';
 
-// Deliberately stop below the published Tigris free allowance to leave safety headroom.
-const MAX_TIGRIS_STORAGE_BYTES = 4 * 1024 ** 3;
+// Keep document backups below 4 GiB and the entire bucket below 4.5 GiB.
+// This leaves about 0.5 GiB for Firestore/Auth snapshots and metadata.
+const MAX_DOCUMENT_STORAGE_BYTES = 4 * 1024 ** 3;
+const MAX_TOTAL_STORAGE_BYTES = 4.5 * 1024 ** 3;
 // Filebase Free includes 5 GB/month of S3 object egress. Stay below that limit.
 const MAX_FILEBASE_EGRESS_BYTES_PER_MONTH = 4 * 1024 ** 3;
 // Reserve headroom for paired document/manifest writes, daily Firestore snapshots, LIST and deletes.
@@ -167,6 +169,9 @@ async function main() {
     ]);
 
     let usedBytes = [...destinationObjects.values()].reduce((sum, item) => sum + item.size, 0);
+    let documentBytes = [...destinationObjects.entries()]
+      .filter(([key]) => key.startsWith('documents/'))
+      .reduce((sum, [, item]) => sum + item.size, 0);
     if (manifest.monthlyUsage.period !== period) {
       manifest.monthlyUsage = { period, filebaseEgressReservedBytes: 0, objectChangesReserved: 0 };
       await putManifest(manifest);
@@ -225,8 +230,12 @@ async function main() {
         if (reservedChanges >= MAX_OBJECT_CHANGES_PER_MONTH) {
           throw new Error('Tigris monthly object-change safety limit reached (2,500 changes). Remaining objects are left in Filebase for the next monthly cycle.');
         }
-        if (usedBytes - (existing?.size || 0) + sourceSize + 1024 * 1024 > MAX_TIGRIS_STORAGE_BYTES) {
-          throw new Error('Tigris storage safety limit would be exceeded. No Filebase download was started and no existing backup was deleted.');
+        const oldSize = existing?.size || 0;
+        if (documentBytes - oldSize + sourceSize + 1024 * 1024 > MAX_DOCUMENT_STORAGE_BYTES) {
+          throw new Error('Tigris document-storage safety limit would be exceeded (4 GiB). No Filebase download was started.');
+        }
+        if (usedBytes - oldSize + sourceSize + 1024 * 1024 > MAX_TOTAL_STORAGE_BYTES) {
+          throw new Error('Tigris total bucket safety limit would be exceeded (4.5 GiB). No Filebase download was started.');
         }
 
         // Persist reservations before downloading so a failed retry cannot spend the same allowance again.
@@ -242,9 +251,11 @@ async function main() {
           runAge(plainPath, encryptedPath);
           const encryptedBytes = await readFile(encryptedPath);
           const encryptedSize = encryptedBytes.byteLength;
-          const oldSize = existing?.size || 0;
-          if (usedBytes - oldSize + encryptedSize > MAX_TIGRIS_STORAGE_BYTES) {
-            throw new Error('Tigris storage safety limit reached (4.5 GiB). No existing backups were deleted; reduce the source data or choose a larger paid-free arrangement before continuing.');
+          if (documentBytes - oldSize + encryptedSize > MAX_DOCUMENT_STORAGE_BYTES) {
+            throw new Error('Tigris document-storage safety limit reached (4 GiB). No existing backups were deleted.');
+          }
+          if (usedBytes - oldSize + encryptedSize > MAX_TOTAL_STORAGE_BYTES) {
+            throw new Error('Tigris total bucket safety limit reached (4.5 GiB). No existing backups were deleted.');
           }
 
           await client.send(new PutObjectCommand({
@@ -261,6 +272,7 @@ async function main() {
           }));
 
           usedBytes = usedBytes - oldSize + encryptedSize;
+          documentBytes = documentBytes - oldSize + encryptedSize;
           destinationObjects.set(backupKey, { size: encryptedSize, lastModified: new Date() });
           manifest.objects[keyHash] = {
             etag: source.etag,
@@ -295,6 +307,7 @@ async function main() {
           await putManifest(manifest);
           await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: backupKey }));
           usedBytes = Math.max(0, usedBytes - existing.size);
+          documentBytes = Math.max(0, documentBytes - existing.size);
         }
         delete manifest.objects[keyHash];
         expired += 1;
@@ -306,8 +319,8 @@ async function main() {
     manifest.updatedAt = now.toISOString();
     const manifestBytes = Buffer.from(JSON.stringify(manifest));
     const oldManifestSize = destinationObjects.get(MANIFEST_KEY)?.size || 0;
-    if (usedBytes - oldManifestSize + manifestBytes.byteLength > MAX_TIGRIS_STORAGE_BYTES) {
-      throw new Error('Tigris storage safety limit reached while writing the backup manifest.');
+    if (usedBytes - oldManifestSize + manifestBytes.byteLength > MAX_TOTAL_STORAGE_BYTES) {
+      throw new Error('Tigris total bucket safety limit reached while writing the backup manifest.');
     }
     await putManifest(manifest);
 
