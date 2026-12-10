@@ -120,6 +120,17 @@ Set all variables under **Project configuration → Environment variables**. Val
 - `VITE_FIREBASE_MESSAGING_SENDER_ID`
 - `VITE_FIREBASE_APP_ID`
 
+### Public business contact and identity settings
+
+The public Contact Us page displays the supplied business details by default:
+
+- Business name: Bharat Financial Services
+- Support email: bharatfinservbly@gmail.com
+- Support phone: +91 7017902097
+- Business address: 00, DD Puram, Bareilly, Uttar Pradesh 243122, India
+
+Optional `VITE_PUBLIC_SUPPORT_EMAIL`, `VITE_PUBLIC_SUPPORT_PHONE`, `VITE_PUBLIC_BUSINESS_ADDRESS` and `VITE_PUBLIC_LEGAL_NAME` variables may override these defaults. Confirm the name and address match the merchant KYC/registered details before Cashfree review.
+
 ### Server-only variables
 
 - `FIREBASE_SERVICE_ACCOUNT_JSON` — complete service-account JSON, stored as a secret environment variable.
