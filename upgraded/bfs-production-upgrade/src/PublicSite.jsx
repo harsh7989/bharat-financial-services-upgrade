@@ -4,7 +4,7 @@ import './public-site.css';
 
 const SUPPORT_EMAIL = (import.meta.env.VITE_PUBLIC_SUPPORT_EMAIL || 'bharatfinservbly@gmail.com').trim();
 const SUPPORT_PHONE = (import.meta.env.VITE_PUBLIC_SUPPORT_PHONE || '+91 7017902097').trim();
-const BUSINESS_ADDRESS = (import.meta.env.VITE_PUBLIC_BUSINESS_ADDRESS || '00, DD Parameters, Bareilly, Uttar Pradesh 243122').trim();
+const BUSINESS_ADDRESS = (import.meta.env.VITE_PUBLIC_BUSINESS_ADDRESS || '00, DD Puram, Bareilly, Uttar Pradesh 243122, India').trim();
 const BUSINESS_NAME = (import.meta.env.VITE_PUBLIC_LEGAL_NAME || 'Bharat Financial Services').trim();
 const LAST_UPDATED = '10 December 2026';
 
