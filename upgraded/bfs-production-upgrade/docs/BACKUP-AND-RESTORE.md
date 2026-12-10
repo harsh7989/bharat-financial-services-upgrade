@@ -26,6 +26,8 @@ The Filebase object bytes are downloaded to the ephemeral GitHub runner, written
 
 The Firestore export is a logical JSON export, not a native Firestore managed backup. It does not capture Firebase Auth password hashes/salts and does not create Auth accounts during restore. Read the Auth limitation below.
 
+**Sensitive-data processing caveat:** during document backup, the GitHub-hosted Actions runner temporarily receives each original Filebase document in plaintext before encrypting it with age. The document is not committed to the repository or uploaded as a workflow artifact, and the runner workspace is ephemeral, but GitHub's runner infrastructure still processes the raw customer file. Confirm that this additional processor is acceptable under BFS's customer terms and data-protection obligations before enabling the production run. Tigris receives the age-encrypted copy only.
+
 ## Free-tier safeguards
 
 The job deliberately stops before known free-tier ceilings rather than upgrading a plan or deliberately crossing a limit:
