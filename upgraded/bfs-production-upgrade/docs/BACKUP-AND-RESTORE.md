@@ -30,7 +30,7 @@ The Firestore export is a logical JSON export, not a native Firestore managed ba
 
 The job deliberately stops before known free-tier ceilings rather than upgrading a plan or deliberately crossing a limit:
 
-- **Tigris storage:** stops at 4.5 GiB, leaving headroom below the published 5 GiB free Standard storage allowance.
+- **Tigris storage:** document sync stops at 4 GiB, reserving about 1 GiB for seven Firestore snapshots and metadata. The workflow also has a separate hard stop at 4.5 GiB total bucket use, below the published 5 GiB free Standard storage allowance.
 - **Filebase outbound transfer:** reserves no more than 4 GiB per UTC calendar month, below the Filebase Free plan's published 5 GB/month outbound bandwidth allowance. Reservations are written to the Tigris manifest before a download, so a failed retry cannot silently reuse the same allowance.
 - **Tigris Class A operations:** object changes are capped at 2,500 per month. Each changed/deleted object uses a manifest write plus an object PUT/DELETE, leaving room for the daily Firestore uploads and listing operations.
 - **Retention:** Firestore exports retain the latest seven daily files. Deleted Filebase objects are retained in Tigris for at least 30 days after the sync first notices their absence, then eligible encrypted objects are removed.
