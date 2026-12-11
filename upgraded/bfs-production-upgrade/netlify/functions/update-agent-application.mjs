@@ -16,7 +16,8 @@ export default async (request)=>{
    shopName:safeString(body.shopName,120),businessAddress:safeString(body.businessAddress,300),cscId:safeString(body.cscId,60),
    bankName:safeString(body.bankName,120),preferredTerritory:safeString(body.preferredTerritory,120),salesExperience:safeString(body.salesExperience,500),
   };
-  if(patch.fullName.length<2||patch.fatherName.length<2||!/^[6-9]\d{9}$/.test(patch.mobile)||!patch.address||!patch.state||!patch.district||!patch.city||!/^\d{6}$/.test(patch.pinCode))return badRequest('Complete all required application fields.');
+  const isCscApplication = old.agentType !== 'sales';
+  if(patch.fullName.length<2||(isCscApplication&&patch.fatherName.length<2)||!/^[6-9]\d{9}$/.test(patch.mobile)||!patch.address||!patch.state||!patch.district||!patch.city||!/^\d{6}$/.test(patch.pinCode))return badRequest('Complete all required application fields.');
   // Email and mobile identity keys are immutable after payment to avoid duplicate identity records.
   if(patch.mobile!==old.mobile)return badRequest('Mobile number changes require manual admin assistance.');
   const historyRef=ref.collection('reviewHistory').doc();
