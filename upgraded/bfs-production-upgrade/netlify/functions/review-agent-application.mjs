@@ -244,7 +244,11 @@ export default async request => {
     } catch (auditError) {
       console.error('Application review committed but audit log write failed', auditError);
     }
-    await sendEmail({ to: initialApp.email, name: initialApp.fullName, subject, text: emailText });
+    try {
+      await sendEmail({ to: initialApp.email, name: initialApp.fullName, subject, text: emailText });
+    } catch (emailError) {
+      console.error('Application review was saved but applicant email could not be sent', emailError);
+    }
     return json(200, { ok: true, action, ...(approvedAgentId ? { agentId: approvedAgentId } : {}) });
   } catch (error) {
     console.error('review-agent-application', error);
