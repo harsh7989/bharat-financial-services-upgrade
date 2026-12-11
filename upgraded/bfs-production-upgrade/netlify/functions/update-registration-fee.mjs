@@ -10,7 +10,10 @@ export default async request => {
     const user = await requireUser(request, ['admin']);
     const body = await parseJson(request);
     const agentType = normalizeAgentType(body?.agentType);
-    const fee = Number(body?.fee);
+    if (body?.fee === undefined || body?.fee === null || String(body.fee).trim() === '') {
+      return badRequest('Enter a fee amount. Use 0 only when the programme is intentionally free.');
+    }
+    const fee = Number(body.fee);
     if (!Number.isFinite(fee) || fee < 0 || fee > 10000) {
       return badRequest('Fee must be between ₹0 and ₹10,000. Enter 0 when no application fee is required.');
     }
