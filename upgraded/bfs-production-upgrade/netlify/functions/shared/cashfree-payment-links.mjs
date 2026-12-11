@@ -84,7 +84,7 @@ export async function reconcileCashfreePaymentLink({
     ? db.collection('agentApplications').doc(targetId)
     : db.collection('leads').doc(targetId);
   const targetSnap = await targetRef.get();
-  if (!targetSnap.exists) throw httpError(targetType === 'application' ? 'CSC application not found.' : 'Customer lead not found.', 404);
+  if (!targetSnap.exists) throw httpError(targetType === 'application' ? 'Agent application not found.' : 'Customer lead not found.', 404);
 
   const target = targetSnap.data();
   if (targetType === 'application' && (
@@ -111,7 +111,7 @@ export async function reconcileCashfreePaymentLink({
     throw httpError('The Cashfree link amount is below the expected amount for this record. Create a link for at least ₹' + expectedAmount + '.', 422);
   }
   if (targetType === 'application' && link.link_partial_payments === true) {
-    throw httpError('CSC registration links must require one full payment. Disable partial payments in Cashfree.', 422);
+    throw httpError('Agent application payment links must require one full payment. Disable partial payments in Cashfree.', 422);
   }
 
   // Fetch the underlying paid PG orders. The link summary alone is not enough
