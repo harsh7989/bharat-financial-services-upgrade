@@ -166,7 +166,7 @@ export default function AdminPayments({onToast}) {
         {linkForm.targetType==='lead'&&<label>Expected amount (₹)
           <input type="number" min="1" max="10000" required value={linkForm.expectedAmount} onChange={e=>setLinkForm(x=>({...x,expectedAmount:e.target.value}))}/>
         </label>}
-        {linkForm.targetType==='application'&&<p className="bfs-external-fee-note">Expected registration fee will be taken from the application or current admin fee setting (₹{Number(fee||499).toLocaleString('en-IN')}).</p>}
+        {linkForm.targetType==='application'&&<p className="bfs-external-fee-note">Expected registration fee will be taken from the application or current admin fee setting (₹{Number(fee||499).toLocaleString('en-IN')}). Use a one-time link with partial payments disabled and an amount at least this high.</p>}
         <label className="bfs-link-confirm">
           <input type="checkbox" checked={linkForm.confirmUniqueLink} onChange={e=>setLinkForm(x=>({...x,confirmUniqueLink:e.target.checked}))}/>
           I confirm this is a unique payment link used only for this person, not a shared/reusable link.
