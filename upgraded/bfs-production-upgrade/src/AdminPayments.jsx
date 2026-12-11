@@ -236,6 +236,7 @@ export default function AdminPayments({onToast}) {
             <strong>{fmt(item.amount)}</strong>
             <span className={'bfs-app-status '+(item.status==='SUCCESS'?'approved':'payment_pending')}>{item.status}</span>
             <small>{item.environment==='production'?'Live':'Sandbox'}</small>
+            {item.lastPaymentAttemptStatus&&<small>Last attempt: {item.lastPaymentAttemptStatus}</small>}
           </div>
         </article>)
       }
