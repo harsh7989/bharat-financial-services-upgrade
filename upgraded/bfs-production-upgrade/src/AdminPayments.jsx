@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {apiRequest} from './firebase';
 import {RefreshCw,IndianRupee,Receipt,Link2,AlertTriangle} from 'lucide-react';
 
@@ -10,6 +10,7 @@ export default function AdminPayments({onToast}) {
   const [fee,setFee] = useState('499');
   const [loading,setLoading] = useState(false);
   const [saving,setSaving] = useState(false);
+  const lastAutoSyncAt = useRef(0);
   const [linkForm,setLinkForm] = useState({
     targetType:'application', targetId:'', linkId:'', expectedAmount:'499', confirmUniqueLink:false,
   });
@@ -39,12 +40,13 @@ export default function AdminPayments({onToast}) {
     try {
       const result = await apiRequest('admin-payment-records');
       applyRecords(result);
-      if (autoSync) {
+      if (autoSync && Date.now()-lastAutoSyncAt.current >= 60_000) {
         const pending = (result.externalLinks || [])
           .filter(x=>['PENDING','PARTIAL'].includes(String(x.status||'')))
           .sort((a,b)=>Number(a.lastSyncedAt||0)-Number(b.lastSyncedAt||0))
-          .slice(0,10);
+          .slice(0,5);
         if (pending.length) {
+          lastAutoSyncAt.current = Date.now();
           await Promise.allSettled(pending.map(syncExternal));
           const refreshed = await apiRequest('admin-payment-records');
           applyRecords(refreshed);
@@ -185,7 +187,7 @@ export default function AdminPayments({onToast}) {
     </div>
 
     <section className="bfs-external-payments">
-      <div className="bfs-external-link-heading"><div><b>External Cashfree links</b><p>Cashfree webhooks update attached links when their status changes. Opening or refreshing this page also checks up to 10 oldest pending/partial links as a fallback.</p></div></div>
+      <div className="bfs-external-link-heading"><div><b>External Cashfree links</b><p>Cashfree webhooks update attached links when their status changes. Opening or refreshing this page also checks up to 5 oldest pending/partial links, at most once per minute, as a fallback.</p></div></div>
       {!externalLinks.length
         ? <div className="empty-state"><Link2 size={24}/><b>No external links attached</b><span>Attach a Cashfree Link ID above to start tracking it.</span></div>
         : externalLinks.map(link=><article className="bfs-payment-row" key={link.id}>
