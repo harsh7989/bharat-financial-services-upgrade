@@ -93,13 +93,13 @@ function PolicyContent({ page }) {
     <h2>How to request help</h2>
     <p>Share your registered email, application ID (if available), Cashfree order ID and payment date through the contact details on our <a href="/contact-us">Contact Us</a> page. Do not send your full card number, UPI PIN, password or OTP. Approved refunds are initiated to the original payment source; the time taken to appear depends on the bank or payment provider.</p>
     <h2>Cancellations</h2>
-    <p>You may request cancellation of a pending CSC Agent application by contacting us. Cancellation does not make a submitted application fee refundable once processing and review have started. Loan applications made with a lender must be cancelled directly with that lender under its terms.</p>
+    <p>You may request cancellation of a pending Digital Seva Partner or Banking Sales Representative application by contacting us. Cancellation does not make a submitted application fee refundable once processing and review have started. Loan applications made with a lender must be cancelled directly with that lender under its terms.</p>
   </article>;
 
   if (page === 'privacy') return <article className="policy-copy">
     <p className="policy-date">Last updated: {LAST_UPDATED}</p>
     <h2>Information we collect</h2>
-    <p>Depending on the service, we may collect your name, email, phone number, address, city, loan enquiry details, employment and income information, CSC/business details, application status and documents you choose to upload. Basic device and usage information may also be collected for security and operation.</p>
+    <p>Depending on the service, we may collect your name, email, phone number, address, city, loan enquiry details, employment and income information, agent programme, business or bank details, application status and documents you choose to upload. Basic device and usage information may also be collected for security and operation.</p>
     <h2>How we use information</h2>
     <p>We use information to respond to enquiries, assess and process Digital Seva Partner (CSC VLE) and Banking Sales Representative applications, verify payments when applicable, review applications, provide account access, maintain records and protect the website.</p>
     <h2>Sharing</h2>
