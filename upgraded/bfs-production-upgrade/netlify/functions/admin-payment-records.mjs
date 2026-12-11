@@ -15,29 +15,67 @@ export default async (request) => {
       .aggregate({ totalRevenue: AggregateField.sum('amount') })
       .get();
 
-    const snap = await db.collection('payments')
-      .where('environment', '==', currentEnvironment)
-      .orderBy('createdAt', 'desc')
-      .limit(200)
-      .get();
+    const [paymentsSnap, externalSnap] = await Promise.all([
+      db.collection('payments')
+        .where('environment', '==', currentEnvironment)
+        .orderBy('createdAt', 'desc')
+        .limit(200)
+        .get(),
+      db.collection('externalPaymentLinks')
+        .where('environment', '==', currentEnvironment)
+        .limit(200)
+        .get(),
+    ]);
+
+    const items = paymentsSnap.docs.map(d => {
+      const p = d.data();
+      return {
+        id: d.id,
+        source: 'cashfree_order',
+        orderId: p.orderId,
+        applicationId: p.applicationId,
+        amount: p.amount,
+        currency: p.currency,
+        status: p.status,
+        environment: p.environment,
+        lastPaymentAttemptStatus: p.lastPaymentAttemptStatus || null,
+        createdAt: p.createdAt?.toMillis?.() || null,
+        verifiedAt: p.verifiedAt?.toMillis?.() || null,
+      };
+    });
+
+    const externalLinks = externalSnap.docs.map(d => {
+      const p = d.data();
+      return {
+        id: d.id,
+        linkId: p.linkId || d.id,
+        targetType: p.targetType,
+        targetId: p.targetId,
+        targetName: p.targetName || p.customerName || '',
+        expectedAmount: Number(p.expectedAmount || 0),
+        linkAmount: Number(p.linkAmount || 0),
+        amountPaid: Number(p.amountPaid || 0),
+        currency: p.currency || 'INR',
+        status: p.status || 'PENDING',
+        linkStatus: p.linkStatus || 'UNKNOWN',
+        amountComparison: p.amountComparison || 'UNKNOWN',
+        paymentUrl: p.paymentUrl || '',
+        partialPaymentsEnabled: Boolean(p.partialPaymentsEnabled),
+        environment: p.environment,
+        lastSyncedAt: p.lastSyncedAt?.toMillis?.() || null,
+        createdAt: p.createdAt?.toMillis?.() || null,
+      };
+    }).sort((a,b) => Number(b.lastSyncedAt || 0) - Number(a.lastSyncedAt || 0));
+
+    const internalRevenue = Number(revenueSnap.data().totalRevenue || 0);
+    const externalRevenue = externalLinks.reduce((sum, link) => sum + Math.max(0, Number(link.amountPaid || 0)), 0);
     return json(200, {
       environment: currentEnvironment,
-      totalRevenue: Number(revenueSnap.data().totalRevenue || 0),
-      items: snap.docs.map(d => {
-        const p = d.data();
-        return {
-          id: d.id,
-          orderId: p.orderId,
-          applicationId: p.applicationId,
-          amount: p.amount,
-          currency: p.currency,
-          status: p.status,
-          environment: p.environment,
-          lastPaymentAttemptStatus: p.lastPaymentAttemptStatus || null,
-          createdAt: p.createdAt?.toMillis?.() || null,
-          verifiedAt: p.verifiedAt?.toMillis?.() || null,
-        };
-      }),
+      totalRevenue: internalRevenue + externalRevenue,
+      internalRevenue,
+      externalRevenue,
+      items,
+      externalLinks,
     });
   } catch (error) {
     console.error('admin-payment-records', error);
