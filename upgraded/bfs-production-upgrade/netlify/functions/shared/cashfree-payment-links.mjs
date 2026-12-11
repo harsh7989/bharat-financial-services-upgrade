@@ -38,7 +38,7 @@ async function cashfreeGet(path) {
   }
   const response = await fetch(cashfreeBase() + path, {
     headers: {
-      'x-api-version': process.env.CASHFREE_API_VERSION || '2023-08-01',
+      'x-api-version': process.env.CASHFREE_API_VERSION || '2026-01-01',
       'x-client-id': process.env.CASHFREE_CLIENT_ID,
       'x-client-secret': process.env.CASHFREE_CLIENT_SECRET,
     },
