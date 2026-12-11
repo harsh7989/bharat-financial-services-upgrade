@@ -75,7 +75,7 @@ function App(){
  },[leads,selected?.id,selected?.externalPayment?.linkId,selected?.externalPayment?.status,selected?.externalPayment?.amountPaid]);
  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),3200);return()=>clearTimeout(t)}},[toast]);
  const logIn=async e=>{e.preventDefault();setError('');try{await loginWithEmail(login.username,login.password);setView('overview');}catch(e){setError(e.code==='auth/invalid-credential'?'Email or password is incorrect.':e.message||'Unable to sign in.');}};
- const logout=async()=>{try{await logoutUser();setUser(null);setSelected(null);setView('overview');}catch(e){setToast(e.message);}};
+ const logout=async()=>{try{await logoutUser();setUser(null);setSelected(null);setView('overview');setStartApplicantFlow(false);setApplyOpen('');}catch(e){setToast(e.message);}};
  const addLead=async e=>{e.preventDefault();if(!/^[6-9]\d{9}$/.test(form.mobile)){setToast('Enter a valid 10-digit Indian mobile number.');return}if(form.alt&&!/^[6-9]\d{9}$/.test(form.alt)){setToast('Alternate mobile number must be 10 digits.');return}setSaving(true);try{await writeLead({...form,name:form.name.trim(),amount:Number(form.amount),income:Number(form.income)||0});setSaving(false);setShowForm(false);setForm({name:'',mobile:'',alt:'',loan:LOANS[0],amount:'',city:'',state:'Uttar Pradesh',employment:'Salaried',income:'',remarks:''});setToast('Lead submitted successfully.');setView('leads')}catch(err){setSaving(false);setToast(err.message||'Lead could not be submitted.');}};
  const updateLead=async(id,patch)=>{try{
   await patchLead(id,patch);
