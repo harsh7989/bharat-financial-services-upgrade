@@ -42,6 +42,7 @@ export default function AdminPayments({onToast}) {
       if (autoSync) {
         const pending = (result.externalLinks || [])
           .filter(x=>['PENDING','PARTIAL'].includes(String(x.status||'')))
+          .sort((a,b)=>Number(a.lastSyncedAt||0)-Number(b.lastSyncedAt||0))
           .slice(0,10);
         if (pending.length) {
           await Promise.allSettled(pending.map(syncExternal));
