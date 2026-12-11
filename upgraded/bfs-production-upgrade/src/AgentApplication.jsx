@@ -143,6 +143,10 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
 
       {stage==='details'&&<form className="bfs-apply-form" onSubmit={submitApplication}>
         <div className="bfs-account-summary"><ShieldCheck size={17}/> Verified account: <b>{user?.email || 'Email verified'}</b></div>
+        <label>Invitation code (only if the BFS team already created your candidate record)
+          <input value={account.claimCode} onChange={e=>setAccount(v=>({...v,claimCode:e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,16)}))} autoComplete="off" autoCapitalize="characters" placeholder="Enter the one-time code provided to you"/>
+        </label>
+        <p className="bfs-muted-note">Use the same verified email and mobile number recorded by the BFS team. Leave this blank when submitting a new application yourself.</p>
         <div className="bfs-form-grid">
           <label>Full name<input required value={form.fullName} onChange={e=>change('fullName',e.target.value)}/></label>
           {agentType==='csc'&&<label>Father's name<input required value={form.fatherName} onChange={e=>change('fatherName',e.target.value)}/></label>}
