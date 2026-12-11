@@ -82,6 +82,10 @@ export default async (request) => {
     }
 
     const application = appSnap.data();
+    if (application.externalPaymentLinkId &&
+        ['PENDING', 'PARTIAL', 'PAID', 'DUPLICATE_PAID'].includes(String(application.externalPaymentStatus || ''))) {
+      return badRequest('A Cashfree payment link is already associated with this application. Ask the administrator to sync or resolve that link before starting another checkout.', 409);
+    }
     if ([
       'manual_verification_pending',
       'additional_information_requested',
