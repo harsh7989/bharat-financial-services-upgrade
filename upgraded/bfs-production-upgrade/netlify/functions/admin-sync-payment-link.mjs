@@ -73,6 +73,24 @@ export default async (request) => {
     if (!targetSnap.exists) return badRequest(targetType === 'application' ? 'CSC application not found.' : 'Customer lead not found.', 404);
     const target = targetSnap.data();
 
+    if (targetType === 'application') {
+      if (target.externalPaymentLinkId && target.externalPaymentLinkId !== linkId &&
+          ['PENDING', 'PARTIAL', 'PAID', 'DUPLICATE_PAID'].includes(String(target.externalPaymentStatus || ''))) {
+        return json(409, { error: 'Another Cashfree payment link is already active or paid for this application.' });
+      }
+      if (target.status !== 'payment_pending' && target.externalPaymentLinkId !== linkId) {
+        return json(409, { error: 'This application is already paid or has been reviewed. A new payment link cannot be attached.' });
+      }
+      const internalOrderId = target.paymentOrderId || target.currentOrderId;
+      if (internalOrderId) {
+        const internalPaymentSnap = await db.collection('payments').doc(String(internalOrderId)).get();
+        const internalStatus = internalPaymentSnap.exists ? String(internalPaymentSnap.data().status || '') : '';
+        if (['CREATING', 'CREATE_UNKNOWN', 'PENDING', 'SUCCESS', 'DUPLICATE_PAID'].includes(internalStatus)) {
+          return json(409, { error: 'An existing Cashfree checkout is already pending or paid for this application. Do not attach a second payment link.' });
+        }
+      }
+    }
+
     let expectedAmount;
     if (targetType === 'application') {
       const settingSnap = await db.collection('settings').doc('registration').get();
@@ -190,14 +208,14 @@ export default async (request) => {
             updatedAt: FieldValue.serverTimestamp(),
           };
           if (eligibleForApplicationPayment) {
-            if (freshTarget.status === 'payment_pending' || existingExternalLinkId === linkId) {
+            if (freshTarget.status === 'payment_pending') {
               next.status = 'manual_verification_pending';
-              next.automaticVerification = {
-                ...(freshTarget.automaticVerification || {}),
-                paymentVerified: true,
-                checkedAt: FieldValue.serverTimestamp(),
-              };
             }
+            next.automaticVerification = {
+              ...(freshTarget.automaticVerification || {}),
+              paymentVerified: true,
+              checkedAt: FieldValue.serverTimestamp(),
+            };
           } else if (existingExternalLinkId === linkId) {
             next.automaticVerification = {
               ...(freshTarget.automaticVerification || {}),
