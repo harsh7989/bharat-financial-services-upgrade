@@ -99,3 +99,5 @@
 .bfs-sync-one{padding:7px 9px;font-size:10px}
 .bfs-external-payments,.bfs-internal-payments{padding:14px 16px}
 @media(max-width:520px){.bfs-external-link-panel,.bfs-external-payments,.bfs-internal-payments{padding:12px}.bfs-external-link-form{grid-template-columns:1fr}.bfs-external-link-form .bfs-link-confirm{grid-column:1}}
+
+.bfs-payment-link-error{display:block;color:#ad4f34;font-size:10px;line-height:1.45;max-width:320px;white-space:normal}
