@@ -23,7 +23,7 @@ export default async (request) => {
     let expectedAmount;
     if (targetType === 'application') {
       const appSnap = await db.collection('agentApplications').doc(targetId).get();
-      if (!appSnap.exists) return badRequest('CSC application not found.', 404);
+      if (!appSnap.exists) return badRequest('Agent application not found.', 404);
       const settingSnap = await db.collection('settings').doc('registration').get();
       expectedAmount = Number(appSnap.data().registrationFee ?? settingSnap.data()?.fee ?? 499);
     } else {
