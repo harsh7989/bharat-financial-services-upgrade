@@ -188,8 +188,9 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
   </div>;
 }
 
-export function ApplicantPortal({user,onLogout}){
+export function ApplicantPortal({user,onLogout,onStartApplication}){
   const [application,setApplication]=useState(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [info,setInfo]=useState('');
+  const [noApplication,setNoApplication]=useState(false);
   const [edit,setEdit]=useState({...blank});
   const [files,setFiles]=useState([]);const [docCategory,setDocCategory]=useState('Business Documents');const [docBusy,setDocBusy]=useState(false);const [notifications,setNotifications]=useState([]);
   async function refresh(){
@@ -197,7 +198,21 @@ export function ApplicantPortal({user,onLogout}){
     try{
       const returnedOrderId = new URLSearchParams(window.location.search).get('order_id');
       await apiRequest('verify-cashfree-order',{method:'POST',body:returnedOrderId?{orderId:returnedOrderId}:{}}).catch(()=>null);
-      const result=await apiRequest('applicant-status');setApplication(result);
+      let result;
+      try {
+        result=await apiRequest('applicant-status');
+      } catch(statusError) {
+        if(statusError.message==='No application was found for this account.') {
+          setNoApplication(true);
+          setApplication(null);
+          setFiles([]);
+          setNotifications([]);
+          return;
+        }
+        throw statusError;
+      }
+      setNoApplication(false);
+      setApplication(result);
       const uploaded=await apiRequest('list-application-files',{query:{applicationId:result.applicationId}}).catch(()=>({items:[]}));setFiles(uploaded.items||[]);
       const notices=await apiRequest('list-applicant-notifications').catch(()=>({items:[]}));setNotifications(notices.items||[]);
       setEdit({fullName:result.fullName||'',fatherName:result.fatherName||'',mobile:result.mobile||'',address:result.address||'',state:result.state||'Uttar Pradesh',district:result.district||'',city:result.city||'',pinCode:result.pinCode||'',shopName:result.shopName||'',businessAddress:result.businessAddress||'',cscId:result.cscId||'',bankName:result.bankName||'',preferredTerritory:result.preferredTerritory||'',salesExperience:result.salesExperience||''});
@@ -210,7 +225,7 @@ export function ApplicantPortal({user,onLogout}){
   async function downloadApplicationFile(file,preview=false){try{const result=await apiRequest('create-download-url',{query:{applicationId:application.applicationId,fileId:file.fileId,preview:preview?'1':'0'}});const a=document.createElement('a');a.href=result.downloadUrl;a.target='_blank';a.rel='noopener noreferrer';a.click();}catch(e){setError(e.message);}}
   const states={account_claim_pending:'Waiting for candidate account claim',payment_pending:'Payment pending',manual_verification_pending:'Manual verification pending',additional_information_requested:'Additional information requested',approved:'Approved',rejected:'Rejected'};
   const paymentReady=application?.paymentRequired===false||application?.automaticVerification?.paymentVerified;
-  return <div className="bfs-public-page"><div className="bfs-public-top"><div className="brand-mark"><div className="brand-icon"><Building2 size={21}/></div><div><b>Bharat Financial</b><small>SERVICES · AGENT PORTAL</small></div></div><button className="secondary-btn" onClick={onLogout}>Sign out</button></div><div className="bfs-application-card"><div className="eyebrow dark">APPLICANT PORTAL</div><h1>Application status</h1><p>Welcome, {user.name}.</p><p><b>{application?.agentTypeLabel||'Agent Partner Programme'}</b></p>{error&&<div className="bfs-error">{error}</div>}{info&&<div className="bfs-info">{info}</div>}{busy&&!application?<p>Loading application…</p>:application&&<>
+  return <div className="bfs-public-page"><div className="bfs-public-top"><div className="brand-mark"><div className="brand-icon"><Building2 size={21}/></div><div><b>Bharat Financial</b><small>SERVICES · AGENT PORTAL</small></div></div><button className="secondary-btn" onClick={onLogout}>Sign out</button></div><div className="bfs-application-card"><div className="eyebrow dark">APPLICANT PORTAL</div><h1>Application status</h1><p>Welcome, {user.name}.</p><p><b>{application?.agentTypeLabel||'Agent Partner Programme'}</b></p>{error&&<div className="bfs-error">{error}</div>}{info&&<div className="bfs-info">{info}</div>}{noApplication?<div className="bfs-verify-box"><CheckCircle2 size={32}/><h3>No application is linked to this account yet</h3><p>The BFS team may have created a candidate record for you. You can enter its invitation code after choosing the correct agent programme, or start a new application.</p><button className="primary-btn full" onClick={onStartApplication}>Continue to agent application / invitation claim</button><button className="secondary-btn full" onClick={refresh} disabled={busy}>Check again</button></div>:busy&&!application?<p>Loading application…</p>:application&&<>
       <div className="bfs-status-card"><small>Current status</small><strong>{states[application.status]||application.status}</strong><span>Application ID: {application.applicationId}</span></div>
       <div className="bfs-status-grid"><div><small>Registration payment</small><b>{application.paymentRequired===false?'NOT REQUIRED':application.automaticVerification?.paymentVerified?'PAID':'PENDING'}</b></div><div><small>Automatic checks</small><b>{application.automaticVerification?.requiredFields&&application.automaticVerification?.emailVerified&&application.automaticVerification?.mobileFormatValid&&application.automaticVerification?.duplicateCheck&&application.automaticVerification?.documentsUploaded&&paymentReady?'COMPLETED':'PENDING'}</b></div><div><small>Manual review</small><b>{application.status==='approved'?'APPROVED':application.status==='rejected'?'REJECTED':'PENDING'}</b></div></div>
       {application.externalPayment?.paymentUrl&&application.paymentRequired&&['PENDING','PARTIAL'].includes(application.externalPayment.status)&&<div className="bfs-info">A Cashfree payment link is attached to this application. Amount received: ₹{Number(application.externalPayment.amountPaid||0).toLocaleString('en-IN')} of ₹{Number(application.externalPayment.expectedAmount||0).toLocaleString('en-IN')}. <a href={application.externalPayment.paymentUrl} target="_blank" rel="noopener noreferrer">Open Cashfree payment page</a>. Refresh this page after payment.</div>}
