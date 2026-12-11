@@ -9,7 +9,7 @@ const cashfreeBase = () => currentEnvironment() === 'production'
   : 'https://sandbox.cashfree.com/pg';
 
 function cleanPhone(value) {
-  const digits = String(value || '').replace(/\\D/g, '');
+  const digits = String(value || '').replace(/\D/g, '');
   return digits.length >= 10 ? digits.slice(-10) : '';
 }
 function validateCustomer(linkCustomer, target) {
