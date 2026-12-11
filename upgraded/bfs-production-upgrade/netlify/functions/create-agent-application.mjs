@@ -135,6 +135,18 @@ export default async request => {
           throw Object.assign(new Error('This invitation code has expired. Ask the administrator to issue a new invitation.'), { status: 410 });
         }
 
+        // Keep programme details originally entered by the administrator when
+        // the candidate leaves optional fields blank during account claiming.
+        const claimedData = {
+          ...data,
+          fatherName: data.fatherName || existing.fatherName || '',
+          shopName: data.shopName || existing.shopName || '',
+          businessAddress: data.businessAddress || existing.businessAddress || '',
+          cscId: data.cscId || existing.cscId || '',
+          bankName: data.bankName || existing.bankName || '',
+          preferredTerritory: data.preferredTerritory || existing.preferredTerritory || '',
+          salesExperience: data.salesExperience || existing.salesExperience || '',
+        };
         const fee = Number(existing.registrationFee || 0);
         const required = existing.paymentRequired !== false && fee > 0;
         const paymentVerified = !required || existing.automaticVerification?.paymentVerified === true;
@@ -144,7 +156,7 @@ export default async request => {
         claimedManualRecord = true;
 
         tx.update(applicationRef, {
-          ...data,
+          ...claimedData,
           agentType,
           agentTypeLabel: agentTypeLabel(agentType),
           uid: user.uid,
