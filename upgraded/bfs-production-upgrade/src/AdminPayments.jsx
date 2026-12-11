@@ -7,7 +7,8 @@ export default function AdminPayments({onToast}) {
   const [externalLinks,setExternalLinks] = useState([]);
   const [totalRevenue,setTotalRevenue] = useState(0);
   const [environment,setEnvironment] = useState('sandbox');
-  const [fee,setFee] = useState('499');
+  const [cscFee,setCscFee] = useState('499');
+  const [salesFee,setSalesFee] = useState('0');
   const [loading,setLoading] = useState(false);
   const [saving,setSaving] = useState(false);
   const lastAutoSyncAt = useRef(0);
@@ -62,16 +63,19 @@ export default function AdminPayments({onToast}) {
   useEffect(() => {
     load();
     apiRequest('admin-dashboard-summary')
-      .then(x => setFee(String(x.registrationFee)))
+      .then(x => {
+        setCscFee(String(x.cscRegistrationFee ?? x.registrationFee ?? 499));
+        setSalesFee(String(x.salesRegistrationFee ?? 0));
+      })
       .catch(() => {});
   }, []);
 
-  async function saveFee(e) {
+  async function saveFee(e,agentType,fee) {
     e.preventDefault();
     setSaving(true);
     try {
-      await apiRequest('update-registration-fee', {method:'PUT',body:{fee:Number(fee)}});
-      onToast('Registration fee updated. New applicant checkouts will use this amount.');
+      await apiRequest('update-registration-fee', {method:'PUT',body:{agentType,fee:Number(fee)}});
+      onToast((agentType==='sales'?'Banking Sales Representative':'Digital Seva Partner')+' application fee updated.');
     } catch(e) {
       onToast(e.message);
     } finally {
@@ -141,21 +145,30 @@ export default function AdminPayments({onToast}) {
       </button>
     </div>
 
-    <form className="bfs-fee-settings" onSubmit={saveFee}>
-      <label>CSC registration fee (₹)
-        <input type="number" min="1" max="10000" value={fee} onChange={e=>setFee(e.target.value)}/>
-      </label>
-      <button className="primary-btn" disabled={saving}>{saving?'Saving…':'Save fee'}</button>
-    </form>
+    <div className="bfs-programme-fee-settings">
+      <form className="bfs-fee-settings" onSubmit={e=>saveFee(e,'csc',cscFee)}>
+        <label>Digital Seva Partner (CSC VLE) fee (₹)
+          <input type="number" min="0" max="10000" value={cscFee} onChange={e=>setCscFee(e.target.value)}/>
+        </label>
+        <button className="primary-btn" disabled={saving}>{saving?'Saving…':'Save Digital Seva fee'}</button>
+      </form>
+      <form className="bfs-fee-settings" onSubmit={e=>saveFee(e,'sales',salesFee)}>
+        <label>Banking Sales Representative fee (₹)
+          <input type="number" min="0" max="10000" value={salesFee} onChange={e=>setSalesFee(e.target.value)}/>
+        </label>
+        <button className="primary-btn" disabled={saving}>{saving?'Saving…':'Save Banking Sales fee'}</button>
+      </form>
+      <p className="bfs-fee-zero-note">Set a fee to ₹0 when no application payment is required. Banking Sales Representative applications default to no fee.</p>
+    </div>
 
     <section className="bfs-external-link-panel">
       <div className="bfs-external-link-heading">
-        <div><b><Link2 size={16}/> Add an external Cashfree payment link</b><p>Use when the client creates a link from the Cashfree dashboard and enters the person manually in this website.</p></div>
+        <div><b><Link2 size={16}/> Add an external Cashfree payment link</b><p>Attach a unique Cashfree dashboard link to an existing agent application or customer loan lead. An agent application must have a configured fee.</p></div>
       </div>
       <form className="bfs-external-link-form" onSubmit={addPaymentLink}>
         <label>Record type
           <select value={linkForm.targetType} onChange={e=>setLinkForm(x=>({...x,targetType:e.target.value}))}>
-            <option value="application">CSC Agent Application</option>
+            <option value="application">Agent Application (Digital Seva or Banking Sales)</option>
             <option value="lead">Customer Lead</option>
           </select>
         </label>
@@ -168,7 +181,7 @@ export default function AdminPayments({onToast}) {
         {linkForm.targetType==='lead'&&<label>Expected amount (₹)
           <input type="number" min="1" max="10000" required value={linkForm.expectedAmount} onChange={e=>setLinkForm(x=>({...x,expectedAmount:e.target.value}))}/>
         </label>}
-        {linkForm.targetType==='application'&&<p className="bfs-external-fee-note">Expected registration fee will be taken from the application or current admin fee setting (₹{Number(fee||499).toLocaleString('en-IN')}). Use a one-time link with partial payments disabled and an amount at least this high.</p>}
+        {linkForm.targetType==='application'&&<p className="bfs-external-fee-note">Expected fee is read from the selected application. Use a one-time link with partial payments disabled and an amount at least this high.</p>}
         <label className="bfs-link-confirm">
           <input type="checkbox" checked={linkForm.confirmUniqueLink} onChange={e=>setLinkForm(x=>({...x,confirmUniqueLink:e.target.checked}))}/>
           I confirm this is a unique payment link used only for this person, not a shared/reusable link.
