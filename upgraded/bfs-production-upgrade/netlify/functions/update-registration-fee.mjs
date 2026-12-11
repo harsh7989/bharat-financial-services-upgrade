@@ -9,7 +9,9 @@ export default async request => {
   try {
     const user = await requireUser(request, ['admin']);
     const body = await parseJson(request);
-    const agentType = normalizeAgentType(body?.agentType);
+    const requestedAgentType = body?.agentType || 'csc';
+    if (!['csc', 'sales'].includes(requestedAgentType)) return badRequest('Choose a valid agent programme.');
+    const agentType = normalizeAgentType(requestedAgentType);
     if (body?.fee === undefined || body?.fee === null || String(body.fee).trim() === '') {
       return badRequest('Enter a fee amount. Use 0 only when the programme is intentionally free.');
     }
