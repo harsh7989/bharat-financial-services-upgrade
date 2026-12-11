@@ -3,6 +3,7 @@ import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
+import { normalizeAgentType, agentTypeLabel, registrationFeeFromSettings } from './shared/agent-types.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 function cashfreeEnvironment() {
@@ -30,7 +31,7 @@ function buildProviderRequest(orderId, applicationId, amount, user, application,
       customer_phone: application.mobile,
       customer_email: user.email,
     },
-    order_note: `Bharat Financial Services CSC Agent Registration ${applicationId}`,
+    order_note: `Bharat Financial Services ${agentTypeLabel(application.agentType)} application ${applicationId}`,
     order_meta: {
       return_url: `${baseUrl}/workspace/?payment_return=1&application_id=${encodeURIComponent(applicationId)}`,
     },
@@ -157,9 +158,13 @@ export default async (request) => {
 
     if (!resumingExistingOrder) {
       const setting = await db.collection('settings').doc('registration').get();
-      amount = Number(setting.data()?.fee ?? 499);
+      const agentType = normalizeAgentType(application.agentType);
+      amount = Number(application.registrationFee ?? registrationFeeFromSettings(setting.data() || {}, agentType));
+      if (application.paymentRequired === false || amount === 0) {
+        return badRequest('This agent application does not require an online registration payment.', 409);
+      }
       if (!Number.isFinite(amount) || amount < 1 || amount > 10000) {
-        return badRequest('Registration fee configuration is invalid.', 500);
+        return badRequest('Application fee configuration is invalid.', 500);
       }
 
       orderId = `bfs_${applicationId.slice(0, 12)}_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
