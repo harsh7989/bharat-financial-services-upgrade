@@ -9,7 +9,7 @@ export default function AdminStats() {
   const rows=[
     ['Digital Seva Partners',data.totalCscAgents??0],
     ['Banking Sales Representatives',data.totalSalesAgents??0],
-    ['All active agents',data.totalAgents],
+    ['All agent profiles',data.totalAgents],
     ['Pending Applications',data.pendingApplications],
     ['Approved Applications',data.approvedApplications],
     ['Rejected Applications',data.rejectedApplications],
