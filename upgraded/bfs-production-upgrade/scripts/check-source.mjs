@@ -10,7 +10,7 @@ async function walk(dir) {
     const full = join(dir, item.name);
     if (item.isDirectory()) {
       await walk(full);
-    } else if (/\\.(jsx?|mjs)$/.test(item.name)) {
+    } else if (/\.(jsx?|mjs)$/.test(item.name)) {
       files.push(full);
     }
   }
@@ -28,7 +28,7 @@ for (const file of files) {
 
   // Node can parse regular JS and ESM function files directly. JSX is
   // validated by the Vite production build below.
-  if (/\\.(mjs|js)$/.test(file)) {
+  if (/\.(mjs|js)$/.test(file)) {
     const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
     if (result.status !== 0) {
       console.error(`JavaScript syntax check failed: ${file}`);
