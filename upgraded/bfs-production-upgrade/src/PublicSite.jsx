@@ -117,7 +117,7 @@ function PolicyContent({ page }) {
     <h2>No physical shipping</h2>
     <p>Bharat Financial Services provides enquiry assistance and online application services. We do not sell or ship physical products through this website. Therefore, courier delivery charges, shipping regions and physical return arrangements do not apply.</p>
     <h2>Digital service delivery</h2>
-    <p>Loan enquiries and CSC Agent applications are submitted online. Application acknowledgements, verification steps and status updates are provided through the website or the communication channel associated with your account, where available.</p>
+    <p>Loan enquiries, Digital Seva Partner (CSC VLE) applications and Banking Sales Representative applications are submitted online. Application acknowledgements, verification steps and status updates are provided through the website or the communication channel associated with your account, where available.</p>
     <h2>Application review</h2>
     <p>Agent applications are subject to the payment requirement shown for the selected programme and manual review. An Agent ID and platform access are provided only after approval. Payment alone does not mean that an application is approved. Review time may vary depending on the information and checks required.</p>
     <h2>Loan services</h2>
@@ -127,12 +127,12 @@ function PolicyContent({ page }) {
   </article>;
 
   return <article className="policy-copy">
-    <p className="policy-date">We are available for questions about our loan enquiry services, CSC Agent applications, payments and privacy requests.</p>
+    <p className="policy-date">We are available for questions about our loan enquiry services, Digital Seva Partner (CSC VLE) and Banking Sales Representative applications, payments and privacy requests.</p>
     <ContactDetails />
     <h2>Payment support</h2>
     <p>For a payment query, include your registered email and Cashfree order ID. Never share card PINs, UPI PINs, OTPs or account passwords.</p>
     <h2>Business and service information</h2>
-    <p>Our website lists loan enquiry assistance for home loans, personal loans, loans against property, new car loans and used car loans, along with CSC Agent applications.</p>
+    <p>Our website lists loan enquiry assistance for home loans, personal loans, loans against property, new car loans and used car loans, along with Digital Seva Partner (CSC VLE) and Banking Sales Representative applications.</p>
   </article>;
 }
 
