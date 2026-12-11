@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
+  getAuth, onIdTokenChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
 } from 'firebase/auth';
 import {
@@ -25,7 +25,7 @@ export const db = app ? getFirestore(app) : null;
 
 export function watchAuth(callback, onError = console.error) {
   if (!auth) { callback(null); return () => {}; }
-  return onAuthStateChanged(auth, async firebaseUser => {
+  return onIdTokenChanged(auth, async firebaseUser => {
     if (!firebaseUser) { callback(null); return; }
     try {
       const token = await firebaseUser.getIdTokenResult(true);
@@ -37,7 +37,7 @@ export function watchAuth(callback, onError = console.error) {
         uid: firebaseUser.uid, email: firebaseUser.email || '', username: firebaseUser.email || '',
         name: profile.displayName || firebaseUser.displayName || firebaseUser.email || 'User',
         role, rawRole, agentId: token.claims.agentId || profile.agentId || null,
-        label: rawRole === 'admin' ? 'Main Admin' : rawRole === 'agent' ? (role === 'sales' ? 'Sales Agent' : 'CSC Agent') : 'Applicant',
+        label: rawRole === 'admin' ? 'Main Admin' : rawRole === 'agent' ? (role === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)') : 'Applicant',
         emailVerified: firebaseUser.emailVerified,
       });
     } catch (error) { onError(error); callback(null); }
