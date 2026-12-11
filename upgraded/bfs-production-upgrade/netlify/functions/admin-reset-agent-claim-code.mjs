@@ -32,7 +32,11 @@ export default async request=>{
       claimCodeIssuedByUid:admin.uid,
       updatedAt:FieldValue.serverTimestamp(),
     });
-    await audit(admin,'agent-application.claim-code-reset','agentApplication',applicationId);
+    try {
+      await audit(admin,'agent-application.claim-code-reset','agentApplication',applicationId);
+    } catch (auditError) {
+      console.error('Invitation code reissued but audit logging failed',auditError);
+    }
     return json(200,{ok:true,applicationId,fullName:application.fullName,email:application.email,mobile:application.mobile,agentTypeLabel:application.agentTypeLabel||'Agent Partner',claimCode,claimCodeExpiresAt:claimCodeExpiresAt.toISOString()});
   }catch(error){
     console.error('admin-reset-agent-claim-code',error);
