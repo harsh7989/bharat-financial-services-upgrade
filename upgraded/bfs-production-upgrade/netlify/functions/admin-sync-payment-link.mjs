@@ -169,10 +169,10 @@ export default async (request) => {
           'approved',
           'rejected',
         ].includes(String(freshTarget.status || ''));
-        const existingInternalOrderId = String(freshTarget.paymentOrderId || '');
-        if (alreadyPaid && existingExternalLinkId !== linkId) {
-          duplicatePayment = eligibleForApplicationPayment;
-          if (duplicatePayment) finalStatus = 'DUPLICATE_PAID';
+        if (eligibleForApplicationPayment &&
+            (internalAlreadyPaid || (alreadyPaid && existingExternalLinkId !== linkId))) {
+          duplicatePayment = true;
+          finalStatus = 'DUPLICATE_PAID';
         }
 
         const paymentData = {
@@ -188,7 +188,6 @@ export default async (request) => {
           amountComparison,
           status: finalStatus,
           partialPaymentsEnabled: Boolean(link.link_partial_payments),
-          targetName: String(freshTarget.fullName || freshTarget.name || '').slice(0, 100),
           targetName: String(freshTarget.fullName || freshTarget.name || '').slice(0, 100),
           purpose: String(link.link_purpose || '').slice(0, 200),
           paymentUrl: String(link.link_url || '').slice(0, 500),
