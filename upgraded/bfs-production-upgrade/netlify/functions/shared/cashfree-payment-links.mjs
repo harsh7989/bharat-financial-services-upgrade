@@ -116,7 +116,7 @@ export async function reconcileCashfreePaymentLink({
 
   // Fetch the underlying paid PG orders. The link summary alone is not enough
   // to safely attribute collected funds to the selected applicant or lead.
-  const orders = await cashfreeGet('/links/' + encodeURIComponent(linkId) + '/orders?status=PAID');
+  const orders = await cashfreeGet('/links/' + encodeURIComponent(linkId) + '/orders');
   if (!Array.isArray(orders)) throw httpError('Cashfree returned an unexpected payment-link orders response.', 502);
   if (amountPaid > 0 && orders.length === 0) {
     throw httpError('Cashfree reports money received but returned no successful orders. Check the Cashfree dashboard.', 502);
