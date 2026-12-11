@@ -23,6 +23,7 @@ export default async request => {
       .where('status', '==', 'SUCCESS')
       .where('environment', '==', currentEnvironment);
     const currentEnvironmentExternal = externalLinks.where('environment', '==', currentEnvironment);
+    const currentEnvironmentAgentExternal = currentEnvironmentExternal.where('targetType', '==', 'application');
 
     const [
       totalLeads,newLeads,contacted,processing,approved,rejected,
@@ -48,7 +49,7 @@ export default async request => {
 
     const [revenueSnap,externalRevenueSnap] = await Promise.all([
       currentEnvironmentPayments.aggregate({revenue:AggregateField.sum('amount')}).get(),
-      currentEnvironmentExternal.aggregate({revenue:AggregateField.sum('amountPaid')}).get(),
+      currentEnvironmentAgentExternal.aggregate({revenue:AggregateField.sum('amountPaid')}).get(),
     ]);
     const configuration=settings.data()||{};
     // Older agent profiles may not have an agentType field. Since Banking Sales
