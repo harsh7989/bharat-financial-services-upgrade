@@ -1,12 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, CheckCircle2, ShieldCheck, Building2, Mail, FileText, Download, Upload, RefreshCw, Eye } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, ShieldCheck, Building2, Mail, FileText, Download, Upload, Eye } from 'lucide-react';
 import { apiRequest, publicApiRequest, registerEmailAccount, refreshCurrentUser, resendVerificationEmail } from './firebase';
 
-const blank={fullName:'',fatherName:'',mobile:'',address:'',state:'Uttar Pradesh',district:'',city:'',pinCode:'',shopName:'',businessAddress:'',cscId:''};
+const blank={
+  fullName:'',fatherName:'',mobile:'',address:'',state:'Uttar Pradesh',district:'',city:'',pinCode:'',
+  shopName:'',businessAddress:'',cscId:'',bankName:'',preferredTerritory:'',salesExperience:'',
+};
+const agentLabels={
+  csc:'Digital Seva Partner (CSC VLE)',
+  sales:'Banking Sales Representative',
+};
 async function openCashfree(session){
   if(!window.Cashfree){
     await new Promise((resolve,reject)=>{
-      const script=document.createElement('script');script.src='https://sdk.cashfree.com/js/v3/cashfree.js';script.onload=resolve;script.onerror=()=>reject(new Error('Cashfree checkout could not be loaded.'));
+      const script=document.createElement('script');
+      script.src='https://sdk.cashfree.com/js/v3/cashfree.js';
+      script.onload=resolve;
+      script.onerror=()=>reject(new Error('Cashfree checkout could not be loaded.'));
       document.head.appendChild(script);
     });
   }
@@ -14,79 +24,162 @@ async function openCashfree(session){
   await cashfree.checkout({paymentSessionId:session.paymentSessionId,redirectTarget:'_self'});
 }
 
-export default function AgentApplication({user,onBack,onLogout}){
+export default function AgentApplication({user,onBack,onLogout,initialAgentType='csc'}){
+  const requestedType=new URLSearchParams(window.location.search).get('agentType');
+  const startingType=initialAgentType==='sales'||requestedType==='sales'?'sales':'csc';
   const [stage,setStage]=useState(user?(user.emailVerified?'details':'verify'):'account');
-  const [account,setAccount]=useState({fullName:'',email:'',password:'',confirmPassword:''});
-  const [registrationFee,setRegistrationFee]=useState(499);
+  const [agentType,setAgentType]=useState(startingType);
+  const [account,setAccount]=useState({fullName:'',email:'',password:'',confirmPassword:'',claimCode:''});
+  const [registrationFee,setRegistrationFee]=useState(agentType==='sales'?0:499);
+  const [paymentRequired,setPaymentRequired]=useState(agentType==='csc');
   const [form,setForm]=useState({...blank});
-  const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [info,setInfo]=useState('');
-  useEffect(()=>{if(user?.emailVerified&&stage==='verify')setStage('details');},[user?.emailVerified]);
-  useEffect(()=>{publicApiRequest('registration-fee').then(result=>setRegistrationFee(Number(result.fee)||499)).catch(()=>{});},[]);
-  const change=(key,value)=>setForm(f=>({...f,[key]:value}));
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [info,setInfo]=useState('');
+  const [createdApplication,setCreatedApplication]=useState(null);
+
+  useEffect(()=>{
+    publicApiRequest('registration-fee',{query:{agentType}})
+      .then(result=>{
+        setRegistrationFee(Number(result.fee)||0);
+        setPaymentRequired(Boolean(result.paymentRequired));
+      })
+      .catch(()=>{});
+  },[agentType]);
+  useEffect(()=>{if(user?.emailVerified&&stage==='verify')setStage('details');},[user?.emailVerified,stage]);
+
+  const change=(key,value)=>setForm(current=>({...current,[key]:value}));
+  const typeName=agentLabels[agentType];
 
   async function createAccount(event){
-    event.preventDefault();setBusy(true);setError('');setInfo('');
+    event.preventDefault();
+    setBusy(true);setError('');setInfo('');
     try{
       if(account.password!==account.confirmPassword)throw new Error('Passwords do not match.');
       const created=await registerEmailAccount(account.email,account.password,account.fullName);
-      setForm(f=>({...f,fullName:account.fullName}));
+      setForm(current=>({...current,fullName:account.fullName}));
       setStage('verify');
-      setInfo(`Verification email sent to ${created.email}. Open the email and verify your address, then return here.`);
+      setInfo('Verification email sent to '+created.email+'. Verify this exact email address, then return here.');
     }catch(e){setError(e.message||'Could not create your account.');}
     finally{setBusy(false);}
   }
+
   async function checkEmail(){
     setBusy(true);setError('');setInfo('');
-    try{const current=await refreshCurrentUser();if(!current?.emailVerified)throw new Error('Email is not verified yet. Open the verification email and try again.');setStage('details');setInfo('Email verified. Complete your agent application below.');}
-    catch(e){setError(e.message);}
+    try{
+      const current=await refreshCurrentUser();
+      if(!current?.emailVerified)throw new Error('Email is not verified yet. Open the verification email and try again.');
+      setStage('details');
+      setInfo('Email verified. Complete the '+typeName+' details below.');
+    }catch(e){setError(e.message);}
     finally{setBusy(false);}
   }
+
   async function submitApplication(event){
-    event.preventDefault();setBusy(true);setError('');setInfo('');
+    event.preventDefault();
+    setBusy(true);setError('');setInfo('');
     try{
-      const result=await apiRequest('create-agent-application',{method:'POST',body:form});
+      const result=await apiRequest('create-agent-application',{
+        method:'POST',
+        body:{...form,agentType,claimCode:account.claimCode.trim()},
+      });
       await refreshCurrentUser();
-      setInfo('Application created. Preparing the ₹'+registrationFee.toLocaleString('en-IN')+' Cashfree payment…');
-      const payment=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:result.applicationId}});
-      await openCashfree(payment);
+      setCreatedApplication(result);
+      if(result.paymentRequired&&Number(result.registrationFee)>0){
+        setInfo('Your application is saved. Continue to the secure Cashfree payment page.');
+        const payment=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:result.applicationId}});
+        await openCashfree(payment);
+      }else{
+        setStage('complete');
+        setInfo(result.claimedManualRecord
+          ? 'Your invitation has been verified and your account is now linked to the existing candidate record.'
+          : 'Your application has been submitted. No registration payment is required for this programme.');
+      }
     }catch(e){setError(e.message||'Application submission failed.');}
     finally{setBusy(false);}
   }
 
   return <div className="bfs-public-page">
-    <div className="bfs-public-top"><div className="brand-mark"><div className="brand-icon"><Building2 size={21}/></div><div><b>Bharat Financial</b><small>SERVICES · LEAD DESK</small></div></div><button className="secondary-btn" onClick={user?onLogout:onBack}>{user?'Sign out':'Back to login'}</button></div>
+    <div className="bfs-public-top">
+      <div className="brand-mark"><div className="brand-icon"><Building2 size={21}/></div><div><b>Bharat Financial</b><small>SERVICES · AGENT PARTNER PROGRAMME</small></div></div>
+      <button className="secondary-btn" onClick={user?onLogout:onBack}>{user?'Sign out':'Back to login'}</button>
+    </div>
     <div className="bfs-application-card">
-      <div className="eyebrow dark">CSC PARTNER PROGRAM</div><h1>Apply as a CSC Agent</h1><p className="bfs-application-intro">Create your applicant account, verify your email and submit your application for manual review.</p>
-      <div className="bfs-application-steps"><span className={stage==='account'?'current':''}><i>1</i> Account</span><span className={stage==='verify'?'current':''}><i>2</i> Email verification</span><span className={stage==='details'?'current':''}><i>3</i> Application & payment</span></div>
-      {error&&<div className="bfs-error">{error}</div>}{info&&<div className="bfs-info"><CheckCircle2 size={16}/>{info}</div>}
+      <div className="eyebrow dark">AGENT PARTNER PROGRAMME</div>
+      <h1>{stage==='complete'?'Application received':('Apply as a '+typeName)}</h1>
+      <p className="bfs-application-intro">Apply online yourself, or claim a candidate invitation created by the Bharat Financial Services team. Every application is subject to manual review.</p>
+      {stage!=='complete'&&<div className="bfs-form-grid">
+        <label>Programme type
+          <select value={agentType} onChange={e=>setAgentType(e.target.value)} disabled={stage==='verify'}>
+            <option value="csc">Digital Seva Partner (CSC VLE)</option>
+            <option value="sales">Banking Sales Representative</option>
+          </select>
+        </label>
+      </div>}
+      {stage!=='complete'&&<div className="bfs-application-steps">
+        <span className={stage==='account'?'current':''}><i>1</i> Account</span>
+        <span className={stage==='verify'?'current':''}><i>2</i> Email verification</span>
+        <span className={stage==='details'?'current':''}><i>3</i> Application</span>
+      </div>}
+      {error&&<div className="bfs-error">{error}</div>}
+      {info&&<div className="bfs-info"><CheckCircle2 size={16}/>{info}</div>}
+
       {stage==='account'&&<form className="bfs-apply-form" onSubmit={createAccount}>
         <label>Full name<input required value={account.fullName} onChange={e=>setAccount({...account,fullName:e.target.value})} autoComplete="name"/></label>
         <label>Email address<input required type="email" value={account.email} onChange={e=>setAccount({...account,email:e.target.value})} autoComplete="email"/></label>
+        <label>Invitation code (only for candidates already added by our team)<input value={account.claimCode} onChange={e=>setAccount({...account,claimCode:e.target.value.toUpperCase().replace(/[^A-F0-9]/g,'').slice(0,16)})} autoCapitalize="characters" placeholder="Enter the one-time code provided to you"/></label>
+        <p className="bfs-muted-note">If the BFS team created your candidate record, use the invitation code they supplied and the same email/mobile number. Otherwise leave it blank to submit a new application.</p>
         <label>Create password<input required type="password" minLength="8" value={account.password} onChange={e=>setAccount({...account,password:e.target.value})} autoComplete="new-password"/></label>
         <label>Confirm password<input required type="password" minLength="8" value={account.confirmPassword} onChange={e=>setAccount({...account,confirmPassword:e.target.value})} autoComplete="new-password"/></label>
         <button className="primary-btn full" disabled={busy}>{busy?'Creating account…':'Create applicant account'} <ArrowUpRight size={16}/></button>
       </form>}
-      {stage==='verify'&&<div className="bfs-verify-box"><Mail size={32}/><h3>Verify your email address</h3><p>We require a verified email before collecting an application or payment. Check your inbox and spam folder.</p><button className="primary-btn full" disabled={busy} onClick={checkEmail}>{busy?'Checking…':'I have verified my email'}</button><button className="primary-btn full" onClick={async()=>{try{await resendVerificationEmail();alert('Verification email sent. Check your inbox and spam folder.');}catch(e){alert(e.message);}}}>Resend verification email</button></div>}
+
+      {stage==='verify'&&<div className="bfs-verify-box">
+        <Mail size={32}/><h3>Verify your email address</h3>
+        <p>We require a verified email before linking an invitation, collecting an application or accepting payment. Check your inbox and spam folder.</p>
+        <button className="primary-btn full" disabled={busy} onClick={checkEmail}>{busy?'Checking…':'I have verified my email'}</button>
+        <button className="secondary-btn full" onClick={async()=>{try{await resendVerificationEmail();alert('Verification email sent. Check your inbox and spam folder.');}catch(e){alert(e.message);}}}>Resend verification email</button>
+      </div>}
+
       {stage==='details'&&<form className="bfs-apply-form" onSubmit={submitApplication}>
         <div className="bfs-account-summary"><ShieldCheck size={17}/> Verified account: <b>{user?.email || 'Email verified'}</b></div>
         <div className="bfs-form-grid">
           <label>Full name<input required value={form.fullName} onChange={e=>change('fullName',e.target.value)}/></label>
-          <label>Father's name<input required value={form.fatherName} onChange={e=>change('fatherName',e.target.value)}/></label>
+          {agentType==='csc'&&<label>Father's name<input required value={form.fatherName} onChange={e=>change('fatherName',e.target.value)}/></label>}
           <label>Mobile number<input required inputMode="numeric" maxLength="10" pattern="[6-9][0-9]{9}" value={form.mobile} onChange={e=>change('mobile',e.target.value.replace(/\D/g,'').slice(0,10))}/></label>
           <label>Residential address<input required value={form.address} onChange={e=>change('address',e.target.value)}/></label>
           <label>State<input required value={form.state} onChange={e=>change('state',e.target.value)}/></label>
           <label>District<input required value={form.district} onChange={e=>change('district',e.target.value)}/></label>
           <label>City / Town<input required value={form.city} onChange={e=>change('city',e.target.value)}/></label>
           <label>PIN code<input required inputMode="numeric" maxLength="6" pattern="[0-9]{6}" value={form.pinCode} onChange={e=>change('pinCode',e.target.value.replace(/\D/g,'').slice(0,6))}/></label>
-          <label>Shop / business name (optional)<input value={form.shopName} onChange={e=>change('shopName',e.target.value)}/></label>
-          <label>Business address (optional)<input value={form.businessAddress} onChange={e=>change('businessAddress',e.target.value)}/></label>
-          <label>Existing CSC ID (optional)<input value={form.cscId} onChange={e=>change('cscId',e.target.value)}/></label>
+          {agentType==='csc'&&<>
+            <label>Shop / business name (optional)<input value={form.shopName} onChange={e=>change('shopName',e.target.value)}/></label>
+            <label>Business address (optional)<input value={form.businessAddress} onChange={e=>change('businessAddress',e.target.value)}/></label>
+            <label>Existing CSC ID (optional)<input value={form.cscId} onChange={e=>change('cscId',e.target.value)}/></label>
+          </>}
+          {agentType==='sales'&&<>
+            <label>Bank / institution (optional)<input value={form.bankName} onChange={e=>change('bankName',e.target.value)} placeholder="Only if already assigned"/></label>
+            <label>Preferred sales territory (optional)<input value={form.preferredTerritory} onChange={e=>change('preferredTerritory',e.target.value)}/></label>
+            <label>Relevant sales experience (optional)<input value={form.salesExperience} onChange={e=>change('salesExperience',e.target.value)}/></label>
+          </>}
         </div>
         <div className="bfs-privacy-note">We do not ask for Aadhaar or PAN at this stage. Do not submit sensitive identity numbers in remarks or addresses. Any additional identity checks must be configured and legally reviewed before production use.</div>
-        <div className="bfs-fee-row"><span>One-time registration fee</span><b>₹{registrationFee.toLocaleString('en-IN')}</b></div>
-        <button className="primary-btn full" disabled={busy}>{busy?'Submitting…':'Submit application & continue to Cashfree'} <ArrowUpRight size={16}/></button>
+        <div className="bfs-fee-row">
+          <span>{paymentRequired?'One-time application fee':'Application fee'}</span>
+          <b>{registrationFee>0?'₹'+registrationFee.toLocaleString('en-IN'):'No fee'}</b>
+        </div>
+        <button className="primary-btn full" disabled={busy}>{busy?'Submitting…':paymentRequired?'Submit application & continue to Cashfree':'Submit application'} <ArrowUpRight size={16}/></button>
       </form>}
-      <p className="bfs-application-foot">Payment confirmation is verified by the server. Payment does not guarantee approval; agent access is enabled only after admin review.</p>
+
+      {stage==='complete'&&<div className="bfs-verify-box">
+        <CheckCircle2 size={32}/><h3>Next step: application review</h3>
+        <p>Programme: <b>{typeName}</b></p>
+        <p>Application ID: <b>{createdApplication?.applicationId}</b></p>
+        <p>Your application is linked to your verified account. Sign in again to open the applicant portal, upload supporting documents and follow its review status.</p>
+        <button className="primary-btn full" onClick={()=>window.location.reload()}>Continue to applicant portal</button>
+        <button className="secondary-btn full" onClick={onLogout}>Sign out</button>
+      </div>}
+      <p className="bfs-application-foot">Payment, when applicable, is verified by the server. Paying an application fee does not guarantee approval; agent access is enabled only after manual review and approval.</p>
     </div>
   </div>;
 }
