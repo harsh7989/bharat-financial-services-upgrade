@@ -85,15 +85,17 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
       });
       await refreshCurrentUser();
       setCreatedApplication(result);
-      if(result.paymentRequired&&Number(result.registrationFee)>0){
+      if(result.paymentRequired&&Number(result.registrationFee)>0&&!result.paymentHandledExternally){
         setInfo('Your application is saved. Continue to the secure Cashfree payment page.');
         const payment=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:result.applicationId}});
         await openCashfree(payment);
       }else{
         setStage('complete');
-        setInfo(result.claimedManualRecord
-          ? 'Your invitation has been verified and your account is now linked to the existing candidate record.'
-          : 'Your application has been submitted. No registration payment is required for this programme.');
+        setInfo(result.paymentHandledExternally
+          ? 'Your application is linked to a Cashfree payment link created by the BFS team. Sign in to the applicant portal to see the payment status and continue.'
+          : result.claimedManualRecord
+            ? 'Your invitation has been verified and your account is now linked to the existing candidate record.'
+            : 'Your application has been submitted. No registration payment is required for this programme.');
       }
     }catch(e){setError(e.message||'Application submission failed.');}
     finally{setBusy(false);}
