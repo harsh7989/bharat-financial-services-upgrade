@@ -4,6 +4,7 @@ import { requireUser, errorStatus } from './shared/auth.mjs';
 import { audit } from './shared/audit.mjs';
 import { sendEmail } from './shared/email.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
+import { reconcileCashfreePaymentLink } from './shared/cashfree-payment-links.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 export default async request => {
@@ -22,12 +23,40 @@ export default async request => {
     const initialSnap = await appRef.get();
     if (!initialSnap.exists) return badRequest('Application not found.', 404);
     const initialApp = initialSnap.data();
-    if (!initialApp.currentOrderId) return badRequest('A verified Cashfree payment is required before review.', 409);
-    const paymentRef = db.collection('payments').doc(initialApp.currentOrderId);
-    const paymentSnap = await paymentRef.get();
-    const payment = paymentSnap.data();
-    if (!paymentSnap.exists || payment.status !== 'SUCCESS' || payment.applicationId !== applicationId || payment.uid !== initialApp.uid) {
-      return badRequest('The application payment has not been independently verified.', 409);
+    let paymentRef = null;
+    let externalPaymentRef = null;
+
+    if (initialApp.externalPaymentLinkId) {
+      const linkId = String(initialApp.externalPaymentLinkId);
+      externalPaymentRef = db.collection('externalPaymentLinks').doc(linkId);
+      const externalPaymentSnap = await externalPaymentRef.get();
+      if (
+        !externalPaymentSnap.exists ||
+        externalPaymentSnap.data().targetType !== 'application' ||
+        externalPaymentSnap.data().targetId !== applicationId
+      ) {
+        return badRequest('The external Cashfree payment link is not correctly associated with this application.', 409);
+      }
+
+      const externalPayment = externalPaymentSnap.data();
+      const verified = await reconcileCashfreePaymentLink({
+        linkId,
+        targetType: 'application',
+        targetId: applicationId,
+        expectedAmount: Number(externalPayment.expectedAmount),
+        allowCreate: false,
+      });
+      if (!verified.targetPaymentVerified || verified.duplicatePayment || verified.status !== 'PAID') {
+        return badRequest('Cashfree has not confirmed a complete payment at least equal to the expected registration fee. Refresh and sync the payment before review.', 409);
+      }
+    } else {
+      if (!initialApp.currentOrderId) return badRequest('A verified Cashfree payment is required before review.', 409);
+      paymentRef = db.collection('payments').doc(initialApp.currentOrderId);
+      const paymentSnap = await paymentRef.get();
+      const payment = paymentSnap.data();
+      if (!paymentSnap.exists || payment.status !== 'SUCCESS' || payment.applicationId !== applicationId || payment.uid !== initialApp.uid) {
+        return badRequest('The application payment has not been independently verified.', 409);
+      }
     }
 
     const historyRef = appRef.collection('reviewHistory').doc();
@@ -97,12 +126,26 @@ export default async request => {
       const userProfileRef = db.collection('users').doc(initialApp.uid);
 
       await db.runTransaction(async tx => {
-        const [freshApp, freshPayment] = await Promise.all([tx.get(appRef), tx.get(paymentRef)]);
+        const paymentRecordRef = paymentRef || externalPaymentRef;
+        const [freshApp, freshPayment] = await Promise.all([tx.get(appRef), tx.get(paymentRecordRef)]);
         if (!freshApp.exists || freshApp.data().status !== 'manual_verification_pending') {
           throw Object.assign(new Error('Only paid applications awaiting manual review can be approved.'), { status: 409 });
         }
-        if (!freshPayment.exists || freshPayment.data().status !== 'SUCCESS' || freshPayment.data().applicationId !== applicationId || freshPayment.data().uid !== initialApp.uid) {
-          throw Object.assign(new Error('The verified payment record has changed. Refresh the application before approving.'), { status: 409 });
+        if (paymentRef) {
+          if (!freshPayment.exists || freshPayment.data().status !== 'SUCCESS' || freshPayment.data().applicationId !== applicationId || freshPayment.data().uid !== initialApp.uid) {
+            throw Object.assign(new Error('The verified Cashfree order has changed. Refresh the application before approving.'), { status: 409 });
+          }
+        } else {
+          const externalPayment = freshPayment.exists ? freshPayment.data() : {};
+          if (
+            !freshPayment.exists ||
+            externalPayment.targetType !== 'application' ||
+            externalPayment.targetId !== applicationId ||
+            externalPayment.status !== 'PAID' ||
+            Number(externalPayment.amountPaid || 0) + 0.01 < Number(externalPayment.expectedAmount || 0)
+          ) {
+            throw Object.assign(new Error('The external Cashfree payment link is no longer fully verified. Sync the payment again before approving.'), { status: 409 });
+          }
         }
         tx.update(appRef, {
           status: 'approved', agentId: approvedAgentId, reviewedByUid: admin.uid,
