@@ -26,7 +26,7 @@ export default async request => {
 
     const [
       totalLeads,newLeads,contacted,processing,approved,rejected,
-      totalAgents,totalCscAgents,totalSalesAgents,totalApplications,
+      totalAgents,totalSalesAgents,totalApplications,
       approvedApplications,rejectedApplications,paidPayments,settings,
       externalLinkCount,
     ] = await Promise.all([
@@ -37,7 +37,6 @@ export default async request => {
       count(leads.where('status','==','Approved')),
       count(leads.where('status','==','Rejected')),
       count(agents),
-      count(agents.where('agentType','==','csc')),
       count(agents.where('agentType','==','sales')),
       count(apps),
       count(apps.where('status','==','approved')),
@@ -52,6 +51,9 @@ export default async request => {
       currentEnvironmentExternal.aggregate({revenue:AggregateField.sum('amountPaid')}).get(),
     ]);
     const configuration=settings.data()||{};
+    // Older agent profiles may not have an agentType field. Since Banking Sales
+    // is the only second programme, count unlabelled legacy profiles as CSC.
+    const totalCscAgents=Math.max(0,totalAgents-totalSalesAgents);
     const pendingApplications=Math.max(0,totalApplications-approvedApplications-rejectedApplications);
     const cscRegistrationFee=registrationFeeFromSettings(configuration,'csc');
     const salesRegistrationFee=registrationFeeFromSettings(configuration,'sales');
