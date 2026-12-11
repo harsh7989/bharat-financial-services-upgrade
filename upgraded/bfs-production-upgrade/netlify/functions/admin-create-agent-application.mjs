@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { db, FieldValue } from './shared/admin.mjs';
+import { db, adminAuth, FieldValue } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
@@ -46,6 +46,16 @@ export default async request => {
     }
     if (agentType === 'csc' && data.fatherName.length < 2) {
       return badRequest('Enter the candidate’s father’s name for a Digital Seva Partner application.');
+    }
+
+    try {
+      const authCandidate = await adminAuth.getUserByEmail(data.email);
+      const existingRole = authCandidate.customClaims?.role || 'unassigned';
+      if (['admin', 'agent'].includes(existingRole)) {
+        return badRequest('This email already belongs to an active BFS administrator or agent. Use the existing account instead of creating a second candidate record.', 409);
+      }
+    } catch (authError) {
+      if (authError.code !== 'auth/user-not-found') throw authError;
     }
 
     const settingsSnap = await db.collection('settings').doc('registration').get();
