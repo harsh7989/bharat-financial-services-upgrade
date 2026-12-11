@@ -1,6 +1,7 @@
 import { db } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
 import { audit } from './shared/audit.mjs';
+import { rateLimit } from './shared/rate-limit.mjs';
 import { reconcileCashfreePaymentLink } from './shared/cashfree-payment-links.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
 
@@ -8,6 +9,7 @@ export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
     const admin = await requireUser(request, ['admin']);
+    await rateLimit(admin, 'cashfree-payment-link-sync', 30, 10 * 60 * 1000);
     const body = await parseJson(request);
     const targetType = String(body?.targetType || '');
     const targetId = String(body?.targetId || '').trim();
