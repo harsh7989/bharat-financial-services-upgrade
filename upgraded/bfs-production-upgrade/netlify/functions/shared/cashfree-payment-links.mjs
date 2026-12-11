@@ -118,16 +118,16 @@ export async function reconcileCashfreePaymentLink({
   // to safely attribute collected funds to the selected applicant or lead.
   const orders = await cashfreeGet('/links/' + encodeURIComponent(linkId) + '/orders');
   if (!Array.isArray(orders)) throw httpError('Cashfree returned an unexpected payment-link orders response.', 502);
-  if (amountPaid > 0 && orders.length === 0) {
-    throw httpError('Cashfree reports money received but returned no successful orders. Check the Cashfree dashboard.', 502);
+  // Cashfree can include unpaid/active order attempts in this response.
+  // Only PAID orders represent collected funds and belong in reconciliation.
+  const paidOrders = orders.filter(order => String(order?.order_status || '').toUpperCase() === 'PAID');
+  if (amountPaid > 0 && paidOrders.length === 0) {
+    throw httpError('Cashfree reports money received but returned no successful paid orders. Check the Cashfree dashboard.', 502);
   }
 
   let paidOrderTotal = 0;
   const orderMatches = [];
-  for (const order of orders) {
-    if (String(order.order_status || '').toUpperCase() !== 'PAID') {
-      throw httpError('Cashfree returned a non-paid order in its paid-order list.', 502);
-    }
+  for (const order of paidOrders) {
     if (order.order_currency && String(order.order_currency).toUpperCase() !== 'INR') {
       throw httpError('Only INR Cashfree transactions can be reconciled.', 422);
     }
