@@ -126,7 +126,7 @@ export default async request => {
         tx.create(db.collection('notifications').doc(), notification);
       });
       subject = 'Bharat Financial Services — ' + typeLabel + ' application decision';
-      emailText = `Your Bharat Financial Services CSC Agent application was not approved. Reason: ${reason}`;
+      emailText = `Your Bharat Financial Services ${typeLabel} application was not approved. Reason: ${reason}`;
     } else {
       // Manual review requires at least one supporting document before activation.
       const documents = await appRef.collection('documents').limit(1).get();
