@@ -128,8 +128,12 @@ export default async request => {
       await db.runTransaction(async tx => {
         const paymentRecordRef = paymentRef || externalPaymentRef;
         const [freshApp, freshPayment] = await Promise.all([tx.get(appRef), tx.get(paymentRecordRef)]);
-        if (!freshApp.exists || freshApp.data().status !== 'manual_verification_pending') {
-          throw Object.assign(new Error('Only paid applications awaiting manual review can be approved.'), { status: 409 });
+        if (
+          !freshApp.exists ||
+          freshApp.data().status !== 'manual_verification_pending' ||
+          (!paymentRef && freshApp.data().externalPaymentLinkId !== initialApp.externalPaymentLinkId)
+        ) {
+          throw Object.assign(new Error('The application or its payment source changed. Refresh the application before approving.'), { status: 409 });
         }
         if (paymentRef) {
           if (!freshPayment.exists || freshPayment.data().status !== 'SUCCESS' || freshPayment.data().applicationId !== applicationId || freshPayment.data().uid !== initialApp.uid) {
