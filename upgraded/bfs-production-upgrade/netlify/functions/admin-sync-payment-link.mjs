@@ -124,7 +124,36 @@ export default async (request) => {
     if (!Number.isFinite(linkAmount) || linkAmount <= 0 || !Number.isFinite(amountPaid) || amountPaid < 0 || amountPaid > 100000000) {
       return json(502, { error: 'Cashfree returned invalid payment-link amounts.' });
     }
-    const match = validateCustomer(link.customer_details, target);
+
+    // Fetch the paid orders as well as the link summary. A reusable link with
+    // multiple successful orders cannot be safely attributed to one person.
+    const ordersResponse = await fetch(`${cashfreeBase()}/links/${encodeURIComponent(linkId)}/orders?status=PAID`, {
+      headers: {
+        'x-api-version': process.env.CASHFREE_API_VERSION || '2023-08-01',
+        'x-client-id': process.env.CASHFREE_CLIENT_ID,
+        'x-client-secret': process.env.CASHFREE_CLIENT_SECRET,
+      },
+    });
+    const paidOrders = await ordersResponse.json().catch(() => null);
+    if (!ordersResponse.ok || !Array.isArray(paidOrders)) {
+      console.error('Cashfree payment-link orders lookup failed', ordersResponse.status);
+      return json(502, { error: 'Cashfree could not verify the transactions behind this link. No payment record was changed.' });
+    }
+    if (paidOrders.length > 1) {
+      return json(409, { error: 'This link has more than one successful payment. It may be shared or reused, so it cannot be assigned safely to one person.' });
+    }
+    if (amountPaid > 0 && paidOrders.length !== 1) {
+      return json(502, { error: 'Cashfree reports money received but did not return exactly one successful order. Ask the administrator to check the Cashfree dashboard.' });
+    }
+    const paidOrder = paidOrders[0] || null;
+    const actualCustomer = paidOrder?.customer_details || link.customer_details;
+    const match = validateCustomer(actualCustomer, target);
+    if (paidOrder && String(paidOrder.order_status || '').toUpperCase() !== 'PAID') {
+      return json(502, { error: 'Cashfree returned a non-paid order in its paid-order list.' });
+    }
+    if (paidOrder && paidOrder.order_currency && String(paidOrder.order_currency).toUpperCase() !== 'INR') {
+      return badRequest('Only INR Cashfree transactions can be reconciled here.', 422);
+    }
     const linkStatus = String(link.link_status || 'UNKNOWN').toUpperCase();
     const fullyPaid = linkStatus === 'PAID' || amountPaid >= linkAmount - 0.01;
     const status = fullyPaid
@@ -183,6 +212,8 @@ export default async (request) => {
           linkStatus,
           linkAmount,
           amountPaid,
+          paidOrderId: paidOrder?.order_id || null,
+          paidOrderAmount: Number(paidOrder?.order_amount || 0),
           currency: 'INR',
           expectedAmount,
           amountComparison,
@@ -258,6 +289,7 @@ export default async (request) => {
           amountComparison,
           status,
           partialPaymentsEnabled: Boolean(link.link_partial_payments),
+          targetName: String(freshTarget.fullName || freshTarget.name || '').slice(0, 100),
           purpose: String(link.link_purpose || '').slice(0, 200),
           paymentUrl: String(link.link_url || '').slice(0, 500),
           customerName: String(link.customer_details?.customer_name || '').slice(0, 100),
