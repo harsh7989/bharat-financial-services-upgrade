@@ -67,6 +67,8 @@ export default async (request) => {
         partialPaymentsEnabled: Boolean(p.partialPaymentsEnabled),
         environment: p.environment,
         lastSyncedAt: p.lastSyncedAt?.toMillis?.() || null,
+        lastWebhookAt: p.lastWebhookEventAt?.toMillis?.() || null,
+        lastWebhookError: p.lastWebhookError || null,
         createdAt: p.createdAt?.toMillis?.() || null,
       };
     }).sort((a,b) => Number(b.lastSyncedAt || 0) - Number(a.lastSyncedAt || 0));
