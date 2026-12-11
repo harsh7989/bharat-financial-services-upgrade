@@ -5,6 +5,7 @@ import { audit } from './shared/audit.mjs';
 import { sendEmail } from './shared/email.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { reconcileCashfreePaymentLink } from './shared/cashfree-payment-links.mjs';
+import { normalizeAgentType, agentTypeLabel } from './shared/agent-types.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 export default async request => {
@@ -23,39 +24,52 @@ export default async request => {
     const initialSnap = await appRef.get();
     if (!initialSnap.exists) return badRequest('Application not found.', 404);
     const initialApp = initialSnap.data();
+    if (!initialApp.uid || initialApp.accountClaimStatus === 'pending') {
+      return badRequest('The candidate must create an account, verify the invited email and claim this application before it can be reviewed or approved.', 409);
+    }
+
+    const agentType = normalizeAgentType(initialApp.agentType);
+    const typeLabel = agentTypeLabel(agentType);
+    const paymentRequired = initialApp.paymentRequired !== undefined
+      ? Boolean(initialApp.paymentRequired)
+      : Number(initialApp.registrationFee ?? 499) > 0;
     let paymentRef = null;
     let externalPaymentRef = null;
 
-    if (initialApp.externalPaymentLinkId) {
-      const linkId = String(initialApp.externalPaymentLinkId);
-      externalPaymentRef = db.collection('externalPaymentLinks').doc(linkId);
-      const externalPaymentSnap = await externalPaymentRef.get();
-      if (
-        !externalPaymentSnap.exists ||
-        externalPaymentSnap.data().targetType !== 'application' ||
-        externalPaymentSnap.data().targetId !== applicationId
-      ) {
-        return badRequest('The external Cashfree payment link is not correctly associated with this application.', 409);
-      }
+    // Approval requires a freshly verified payment only when this programme has a fee.
+    // Request-info and rejection actions still require a claimed account and valid review status.
+    if (action === 'approve' && paymentRequired) {
+      if (initialApp.externalPaymentLinkId) {
+        const linkId = String(initialApp.externalPaymentLinkId);
+        externalPaymentRef = db.collection('externalPaymentLinks').doc(linkId);
+        const externalPaymentSnap = await externalPaymentRef.get();
+        if (
+          !externalPaymentSnap.exists ||
+          externalPaymentSnap.data().targetType !== 'application' ||
+          externalPaymentSnap.data().targetId !== applicationId
+        ) {
+          return badRequest('The external Cashfree payment link is not correctly associated with this application.', 409);
+        }
 
-      const externalPayment = externalPaymentSnap.data();
-      const verified = await reconcileCashfreePaymentLink({
-        linkId,
-        targetType: 'application',
-        targetId: applicationId,
-        expectedAmount: Number(externalPayment.expectedAmount),
-        allowCreate: false,
-      });
-      if (!verified.targetPaymentVerified || verified.duplicatePayment || verified.status !== 'PAID') {
-        return badRequest('Cashfree has not confirmed a complete payment at least equal to the expected registration fee. Refresh and sync the payment before review.', 409);
-      }
-    } else {
-      if (!initialApp.currentOrderId) return badRequest('A verified Cashfree payment is required before review.', 409);
-      paymentRef = db.collection('payments').doc(initialApp.currentOrderId);
-      const paymentSnap = await paymentRef.get();
-      const payment = paymentSnap.data();
-      if (!paymentSnap.exists || payment.status !== 'SUCCESS' || payment.applicationId !== applicationId || payment.uid !== initialApp.uid) {
-        return badRequest('The application payment has not been independently verified.', 409);
+        const externalPayment = externalPaymentSnap.data();
+        const verified = await reconcileCashfreePaymentLink({
+          linkId,
+          targetType: 'application',
+          targetId: applicationId,
+          expectedAmount: Number(externalPayment.expectedAmount),
+          allowCreate: false,
+        });
+        if (!verified.targetPaymentVerified || verified.duplicatePayment || verified.status !== 'PAID') {
+          return badRequest('Cashfree has not confirmed a complete payment at least equal to the expected application fee. Sync the payment before approval.', 409);
+        }
+      } else {
+        if (!initialApp.currentOrderId) return badRequest('A verified Cashfree payment is required before approval.', 409);
+        paymentRef = db.collection('payments').doc(initialApp.currentOrderId);
+        const paymentSnap = await paymentRef.get();
+        const payment = paymentSnap.data();
+        if (!paymentSnap.exists || payment.status !== 'SUCCESS' || payment.applicationId !== applicationId || payment.uid !== initialApp.uid) {
+          return badRequest('The application payment has not been independently verified.', 409);
+        }
       }
     }
 
@@ -87,7 +101,7 @@ export default async request => {
         };
         tx.create(db.collection('notifications').doc(), notification);
       });
-      subject = 'Bharat Financial Services — information requested';
+      subject = 'Bharat Financial Services — ' + typeLabel + ' application information requested';
       emailText = `Additional information is required for your Bharat Financial Services application:\n\n${message}`;
     } else if (action === 'reject') {
       const reason = safeString(body.reason, 1000);
@@ -111,7 +125,7 @@ export default async request => {
         };
         tx.create(db.collection('notifications').doc(), notification);
       });
-      subject = 'Bharat Financial Services — application decision';
+      subject = 'Bharat Financial Services — ' + typeLabel + ' application decision';
       emailText = `Your Bharat Financial Services CSC Agent application was not approved. Reason: ${reason}`;
     } else {
       // Manual review requires at least one supporting document before activation.
@@ -121,36 +135,47 @@ export default async request => {
       }
 
       const applicantAuth = await adminAuth.getUser(initialApp.uid);
-      approvedAgentId = `BFS-AGT-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString('hex').toUpperCase()}`;
+      const agentPrefix = agentType === 'sales' ? 'BFS-BSR' : 'BFS-DSP';
+      approvedAgentId = `${agentPrefix}-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString('hex').toUpperCase()}`;
       const agentProfileRef = db.collection('agentProfiles').doc(initialApp.uid);
       const userProfileRef = db.collection('users').doc(initialApp.uid);
 
       await db.runTransaction(async tx => {
-        const paymentRecordRef = paymentRef || externalPaymentRef;
-        const [freshApp, freshPayment] = await Promise.all([tx.get(appRef), tx.get(paymentRecordRef)]);
+        const freshApp = await tx.get(appRef);
         if (
           !freshApp.exists ||
           freshApp.data().status !== 'manual_verification_pending' ||
-          (!paymentRef && freshApp.data().externalPaymentLinkId !== initialApp.externalPaymentLinkId)
+          freshApp.data().uid !== initialApp.uid ||
+          normalizeAgentType(freshApp.data().agentType) !== agentType
         ) {
-          throw Object.assign(new Error('The application or its payment source changed. Refresh the application before approving.'), { status: 409 });
+          throw Object.assign(new Error('The application, candidate account or agent programme changed. Refresh before approving.'), { status: 409 });
         }
-        if (paymentRef) {
-          if (!freshPayment.exists || freshPayment.data().status !== 'SUCCESS' || freshPayment.data().applicationId !== applicationId || freshPayment.data().uid !== initialApp.uid) {
-            throw Object.assign(new Error('The verified Cashfree order has changed. Refresh the application before approving.'), { status: 409 });
+
+        if (paymentRequired) {
+          const paymentRecordRef = paymentRef || externalPaymentRef;
+          const freshPayment = await tx.get(paymentRecordRef);
+          if (paymentRef) {
+            if (!freshPayment.exists || freshPayment.data().status !== 'SUCCESS' ||
+                freshPayment.data().applicationId !== applicationId ||
+                freshPayment.data().uid !== initialApp.uid) {
+              throw Object.assign(new Error('The verified Cashfree order has changed. Refresh before approving.'), { status: 409 });
+            }
+          } else {
+            const externalPayment = freshPayment.exists ? freshPayment.data() : {};
+            if (
+              !freshPayment.exists ||
+              externalPayment.targetType !== 'application' ||
+              externalPayment.targetId !== applicationId ||
+              externalPayment.status !== 'PAID' ||
+              Number(externalPayment.amountPaid || 0) + 0.01 < Number(externalPayment.expectedAmount || 0)
+            ) {
+              throw Object.assign(new Error('The external Cashfree payment link is no longer fully verified. Sync the payment again before approving.'), { status: 409 });
+            }
           }
-        } else {
-          const externalPayment = freshPayment.exists ? freshPayment.data() : {};
-          if (
-            !freshPayment.exists ||
-            externalPayment.targetType !== 'application' ||
-            externalPayment.targetId !== applicationId ||
-            externalPayment.status !== 'PAID' ||
-            Number(externalPayment.amountPaid || 0) + 0.01 < Number(externalPayment.expectedAmount || 0)
-          ) {
-            throw Object.assign(new Error('The external Cashfree payment link is no longer fully verified. Sync the payment again before approving.'), { status: 409 });
-          }
+        } else if (freshApp.data().paymentRequired !== false && Number(freshApp.data().registrationFee ?? 499) > 0) {
+          throw Object.assign(new Error('The application fee setting changed. Refresh and verify payment before approving.'), { status: 409 });
         }
+
         tx.update(appRef, {
           status: 'approved', agentId: approvedAgentId, reviewedByUid: admin.uid,
           reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
@@ -162,11 +187,12 @@ export default async request => {
         });
         tx.set(agentProfileRef, {
           uid: initialApp.uid, agentId: approvedAgentId, applicationId,
+          agentType, agentTypeLabel: typeLabel,
           displayName: initialApp.fullName, email: initialApp.email, mobile: initialApp.mobile,
           status: 'active', createdAt: FieldValue.serverTimestamp(),
         });
         tx.set(userProfileRef, {
-          role: 'agent', agentType: 'csc', agentId: approvedAgentId,
+          role: 'agent', agentType, agentTypeLabel: typeLabel, agentId: approvedAgentId,
           displayName: initialApp.fullName, email: initialApp.email,
           updatedAt: FieldValue.serverTimestamp(),
         }, { merge: true });
@@ -175,7 +201,7 @@ export default async request => {
       // Custom claims are assigned only after the paid application is committed as approved.
       try {
         await adminAuth.setCustomUserClaims(initialApp.uid, {
-          ...(applicantAuth.customClaims || {}), role: 'agent', agentType: 'csc', agentId: approvedAgentId,
+          ...(applicantAuth.customClaims || {}), role: 'agent', agentType, agentTypeLabel: typeLabel, agentId: approvedAgentId,
         });
       } catch (claimError) {
         // Compensate if Firebase Auth cannot activate the account. Keep applicant access intact.
@@ -200,8 +226,8 @@ export default async request => {
       }
 
       notification = {
-        recipientUid: initialApp.uid, title: 'CSC Agent application approved',
-        message: `Congratulations! Your Agent ID is ${approvedAgentId}. Sign out and sign in again to refresh your agent access.`,
+        recipientUid: initialApp.uid, title: typeLabel + ' application approved',
+        message: `Congratulations! Your ${typeLabel} application is approved. Your Agent ID is ${approvedAgentId}. Sign out and sign in again to refresh your agent access.`,
         applicationId, createdAt: FieldValue.serverTimestamp(), read: false,
       };
       try {
@@ -209,8 +235,8 @@ export default async request => {
       } catch (notificationError) {
         console.error('Application approved but applicant notification could not be saved', notificationError);
       }
-      subject = 'Bharat Financial Services — application approved';
-      emailText = `Congratulations ${initialApp.fullName}! Your Bharat Financial Services CSC Agent application has been approved. Your Agent ID is ${approvedAgentId}. Please sign out and sign in again to access the agent dashboard.`;
+      subject = 'Bharat Financial Services — ' + typeLabel + ' application approved';
+      emailText = `Congratulations ${initialApp.fullName}! Your Bharat Financial Services ${typeLabel} application has been approved. Your Agent ID is ${approvedAgentId}. Please sign out and sign in again to access your agent dashboard.`;
     }
 
     try {
