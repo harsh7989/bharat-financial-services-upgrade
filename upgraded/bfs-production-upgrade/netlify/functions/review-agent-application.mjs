@@ -135,8 +135,8 @@ export default async request => {
       }
 
       const applicantAuth = await adminAuth.getUser(initialApp.uid);
-      const agentPrefix = agentType === 'sales' ? 'BFS-BSR' : 'BFS-DSP';
-      approvedAgentId = `${agentPrefix}-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString('hex').toUpperCase()}`;
+      // Keep the established Agent ID format; programme type is stored separately.
+      approvedAgentId = `BFS-AGT-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString('hex').toUpperCase()}`;
       const agentProfileRef = db.collection('agentProfiles').doc(initialApp.uid);
       const userProfileRef = db.collection('users').doc(initialApp.uid);
 
