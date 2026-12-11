@@ -16,7 +16,9 @@ export default async request => {
     const body = await parseJson(request);
     if (!body) return badRequest('Enter the candidate details.');
 
-    const agentType = normalizeAgentType(body.agentType);
+    const requestedAgentType = body.agentType || 'csc';
+    if (!['csc', 'sales'].includes(requestedAgentType)) return badRequest('Choose a valid agent programme.');
+    const agentType = normalizeAgentType(requestedAgentType);
     const data = {
       fullName: safeString(body.fullName, 100),
       fatherName: safeString(body.fatherName, 100),
