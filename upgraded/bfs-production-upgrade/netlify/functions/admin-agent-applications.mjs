@@ -1,5 +1,6 @@
 import { db } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
+import { normalizeAgentType, agentTypeLabel } from './shared/agent-types.mjs';
 import { json, methodNotAllowed } from './shared/http.mjs';
 
 export default async (request) => {
@@ -32,9 +33,15 @@ export default async (request) => {
         currency: paymentSnap.data().currency,
         createdAt: paymentSnap.data().createdAt?.toMillis?.() || null,
       } : null;
+      const agentType = normalizeAgentType(data.agentType);
       return {
         id: d.id,
         ...data,
+        agentType,
+        agentTypeLabel: agentTypeLabel(agentType),
+        source: data.source || 'online',
+        accountClaimed: Boolean(data.uid && data.accountClaimStatus !== 'pending'),
+        paymentRequired: data.paymentRequired !== undefined ? Boolean(data.paymentRequired) : Number(data.registrationFee ?? 499) > 0,
         createdAt: data.createdAt?.toMillis?.() || null,
         payment,
         documents: filesSnap.docs.map(f => ({
