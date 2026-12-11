@@ -189,6 +189,18 @@ export default async request => {
           uid: initialApp.uid, agentId: approvedAgentId, applicationId,
           agentType, agentTypeLabel: typeLabel,
           displayName: initialApp.fullName, email: initialApp.email, mobile: initialApp.mobile,
+          address: initialApp.address || '',
+          state: initialApp.state || '',
+          district: initialApp.district || '',
+          city: initialApp.city || '',
+          pinCode: initialApp.pinCode || '',
+          fatherName: agentType === 'csc' ? (initialApp.fatherName || '') : '',
+          shopName: agentType === 'csc' ? (initialApp.shopName || '') : '',
+          businessAddress: agentType === 'csc' ? (initialApp.businessAddress || '') : '',
+          cscId: agentType === 'csc' ? (initialApp.cscId || '') : '',
+          bankName: agentType === 'sales' ? (initialApp.bankName || '') : '',
+          preferredTerritory: agentType === 'sales' ? (initialApp.preferredTerritory || '') : '',
+          salesExperience: agentType === 'sales' ? (initialApp.salesExperience || '') : '',
           status: 'active', createdAt: FieldValue.serverTimestamp(),
         });
         tx.set(userProfileRef, {
