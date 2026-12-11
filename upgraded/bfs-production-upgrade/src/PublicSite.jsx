@@ -28,7 +28,7 @@ function SiteHeader() {
   return <header className="public-header">
     <a className="public-brand" href="/" aria-label="Bharat Financial Services home">
       <span className="public-brand-icon"><Building2 size={22} /></span>
-      <span><b>Bharat Financial Services</b><small>LOAN ENQUIRY & CSC PARTNER SUPPORT</small></span>
+      <span><b>Bharat Financial Services</b><small>LOAN ENQUIRY & AGENT PARTNER SUPPORT</small></span>
     </a>
     <nav className="public-nav" aria-label="Main navigation">
       <a href="/#services">Services</a>
@@ -41,7 +41,7 @@ function SiteHeader() {
 function SiteFooter() {
   return <footer className="public-footer">
     <div className="public-footer-main">
-      <div><b>Bharat Financial Services</b><p>Loan enquiry assistance and CSC partner applications.</p></div>
+      <div><b>Bharat Financial Services</b><p>Loan enquiry assistance, Digital Seva Partner (CSC VLE) and Banking Sales Representative programmes.</p></div>
       <div className="public-footer-links">
         <a href="/contact-us">Contact Us</a>
         <a href="/terms-and-conditions">Terms & Conditions</a>
@@ -69,15 +69,15 @@ function PolicyContent({ page }) {
   if (page === 'terms') return <article className="policy-copy">
     <p className="policy-date">Last updated: {LAST_UPDATED}</p>
     <h2>1. About our services</h2>
-    <p>Bharat Financial Services provides loan enquiry assistance for home loans, personal loans, loans against property, new car loans and used car loans. We also accept applications for our CSC Agent partner programme. Submitting an enquiry is not a loan offer or approval.</p>
+    <p>Bharat Financial Services provides loan enquiry assistance for home loans, personal loans, loans against property, new car loans and used car loans. We also accept applications for our Digital Seva Partner (CSC VLE) and Banking Sales Representative programmes. Submitting an enquiry is not a loan offer or approval.</p>
     <h2>2. Loan decisions and charges</h2>
     <p>Where a bank, NBFC or other lending institution is involved, that institution independently decides eligibility, approval, interest rate, loan amount, tenure, repayment terms and applicable charges. Review the lender's written terms before accepting any offer. Do not treat website information as a guarantee of credit.</p>
-    <h2>3. CSC Agent application fee</h2>
-    <p>The current CSC Agent application fee is displayed in INR before payment. The default fee is ₹499 and the applicable fee may be changed by the administrator. Payment covers application processing and review; it does not guarantee approval, an Agent ID or access to the platform.</p>
+    <h2>3. Agent programme application fees</h2>
+    <p>The current Digital Seva Partner (CSC VLE) and Banking Sales Representative application fees are displayed separately in INR before payment. The Digital Seva Partner default fee is ₹499 and the Banking Sales Representative default fee is ₹0; the administrator may change either amount. Where a fee applies, payment covers application processing and review only. It does not guarantee approval, an Agent ID or access to the platform.</p>
     <h2>4. Your responsibilities</h2>
     <p>Provide accurate, current information and submit only information you are authorised to share. Do not misuse the website, submit false applications or attempt unauthorised access.</p>
     <h2>5. Payments and third-party services</h2>
-    <p>CSC Agent application payments are processed through Cashfree. Payment confirmation is subject to gateway and server verification. Banks, lenders and payment providers may have separate terms that apply to their services.</p>
+    <p>Application payments, when applicable, are processed through Cashfree. Payment confirmation is subject to gateway and server verification. Banks, lenders and payment providers may have separate terms that apply to their services.</p>
     <h2>6. Changes and contact</h2>
     <p>We may update these terms when our services or legal requirements change. Continued use after an update means you accept the updated terms. For questions, use the contact details on our <a href="/contact-us">Contact Us</a> page.</p>
   </article>;
@@ -86,8 +86,8 @@ function PolicyContent({ page }) {
     <p className="policy-date">Last updated: {LAST_UPDATED}</p>
     <h2>Loan enquiries</h2>
     <p>Submitting a loan enquiry on this website does not require a payment. Any lender processing fee, interest, insurance premium or other charge will be determined and disclosed by the relevant institution separately.</p>
-    <h2>CSC Agent application fee</h2>
-    <p>The CSC Agent application fee is charged for application processing and manual review. Once an application has been created and submitted for review, the fee is non-refundable, including where an application is not approved or the applicant later withdraws it.</p>
+    <h2>Agent programme application fees</h2>
+    <p>Where a Digital Seva Partner (CSC VLE) or Banking Sales Representative application fee is displayed and paid, it covers application processing and manual review. Once an application has been created and submitted for review, that fee is non-refundable, including where an application is not approved or the applicant later withdraws it. A programme with a displayed fee of ₹0 has no application payment to refund.</p>
     <h2>Duplicate, failed or unlinked payments</h2>
     <p>Contact us if you were debited more than once, the payment failed but money was deducted, or a successful payment was not linked to your application. We will check the Cashfree transaction and application records. Where a duplicate or erroneous charge is confirmed, the eligible amount will be returned to the original payment method.</p>
     <h2>How to request help</h2>
@@ -101,11 +101,11 @@ function PolicyContent({ page }) {
     <h2>Information we collect</h2>
     <p>Depending on the service, we may collect your name, email, phone number, address, city, loan enquiry details, employment and income information, CSC/business details, application status and documents you choose to upload. Basic device and usage information may also be collected for security and operation.</p>
     <h2>How we use information</h2>
-    <p>We use information to respond to enquiries, assess and process CSC Agent applications, verify payments, review applications, provide account access, maintain records and protect the website.</p>
+    <p>We use information to respond to enquiries, assess and process Digital Seva Partner (CSC VLE) and Banking Sales Representative applications, verify payments when applicable, review applications, provide account access, maintain records and protect the website.</p>
     <h2>Sharing</h2>
     <p>Information may be accessed by authorised BFS personnel and service providers who help operate the website, store documents, send verification messages or process payments. Loan enquiry details may be shared with a relevant lending institution only when you ask us to proceed with an application or otherwise authorise that sharing. We may disclose information when required by law or a lawful authority.</p>
     <h2>Payments and document security</h2>
-    <p>Cashfree processes CSC application payments. We use transaction references and payment status to reconcile payments; payment credentials should be entered only on the authorised checkout. Documents submitted through the applicant portal are intended to be stored privately and linked to the relevant application. Do not send passwords, OTPs, UPI PINs or unnecessary identity details through free-text fields.</p>
+    <p>Cashfree processes agent programme application payments when a fee applies. We use transaction references and payment status to reconcile payments; payment credentials should be entered only on the authorised checkout. Documents submitted through the applicant portal are intended to be stored privately and linked to the relevant application. Do not send passwords, OTPs, UPI PINs or unnecessary identity details through free-text fields.</p>
     <h2>Retention and your choices</h2>
     <p>We retain information for as long as needed for the stated purposes, account administration, dispute handling and applicable legal obligations. You may request access, correction or deletion of information, subject to records we are required to retain.</p>
     <h2>Privacy questions</h2>
@@ -119,7 +119,7 @@ function PolicyContent({ page }) {
     <h2>Digital service delivery</h2>
     <p>Loan enquiries and CSC Agent applications are submitted online. Application acknowledgements, verification steps and status updates are provided through the website or the communication channel associated with your account, where available.</p>
     <h2>Application review</h2>
-    <p>CSC Agent applications require payment verification and manual review. An Agent ID and platform access are provided only after approval. Payment alone does not mean that an application is approved. Review time may vary depending on the information and checks required.</p>
+    <p>Agent applications are subject to the payment requirement shown for the selected programme and manual review. An Agent ID and platform access are provided only after approval. Payment alone does not mean that an application is approved. Review time may vary depending on the information and checks required.</p>
     <h2>Loan services</h2>
     <p>Loan decisions, document requirements, disbursement and any physical or digital delivery of lender documents are controlled by the relevant lending institution. Please follow that institution's instructions for delivery or collection.</p>
     <h2>Help</h2>
@@ -137,7 +137,7 @@ function PolicyContent({ page }) {
 }
 
 export default function PublicSite() {
-  const [fee, setFee] = useState(499);
+  const [fees, setFees] = useState({ csc: 499, sales: 0 });
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const page = policyPages[path] || 'home';
 
@@ -145,12 +145,13 @@ export default function PublicSite() {
     let active = true;
     fetch('/.netlify/functions/registration-fee', { headers: { accept: 'application/json' } })
       .then(response => response.ok ? response.json() : Promise.reject(new Error('Fee unavailable')))
-      .then(data => { if (active && Number.isFinite(Number(data.fee)) && Number(data.fee) > 0) setFee(Number(data.fee)); })
+      .then(data => { if (active) setFees({ csc: Number(data.fees?.csc ?? data.fee ?? 499), sales: Number(data.fees?.sales ?? 0) }); })
       .catch(() => {});
     return () => { active = false; };
   }, []);
 
-  const feeText = '₹' + fee.toLocaleString('en-IN');
+  const feeText = Number(fees.csc)>0 ? '₹' + Number(fees.csc).toLocaleString('en-IN') : 'No fee';
+  const salesFeeText = Number(fees.sales)>0 ? '₹' + Number(fees.sales).toLocaleString('en-IN') : 'No fee';
 
   return <div className="public-site">
     <SiteHeader />
@@ -160,7 +161,7 @@ export default function PublicSite() {
           <div className="public-hero-copy">
             <span className="public-eyebrow"><i /> FINANCIAL SERVICES · INDIA</span>
             <h1>Loan enquiries, with <em>clear next steps.</em></h1>
-            <p>Explore loan enquiry assistance for your requirements and apply to join the Bharat Financial Services CSC Agent partner programme.</p>
+            <p>Explore loan enquiry assistance and apply to join as a Digital Seva Partner (CSC VLE) or Banking Sales Representative.</p>
             <div className="public-hero-actions"><a className="public-button" href="/contact-us">Contact our team <ArrowUpRight size={17} /></a><a className="public-text-link" href="/workspace">Agent / Admin login <ChevronRight size={16} /></a></div>
             <div className="public-trust-note"><ShieldCheck size={16} /> Clear information · Secure application workflow · INR payments</div>
           </div>
@@ -168,7 +169,7 @@ export default function PublicSite() {
             <span className="public-panel-kicker">OUR SERVICES</span>
             <b>Support across five loan enquiry categories</b>
             <div className="public-panel-rows"><span>Home Loan</span><span>Personal Loan</span><span>Loan Against Property</span><span>New & Used Car Loans</span></div>
-            <div className="public-panel-price"><span>CSC Agent application fee</span><strong>{feeText}</strong><small>INR · final amount shown before payment</small></div>
+            <div className="public-panel-price"><span>Digital Seva Partner application fee</span><strong>{feeText}</strong><small>INR · final amount shown before payment</small></div>
           </div>
         </section>
 
