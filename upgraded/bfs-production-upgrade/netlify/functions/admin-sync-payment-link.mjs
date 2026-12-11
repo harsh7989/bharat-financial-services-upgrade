@@ -139,21 +139,42 @@ export default async (request) => {
       console.error('Cashfree payment-link orders lookup failed', ordersResponse.status);
       return json(502, { error: 'Cashfree could not verify the transactions behind this link. No payment record was changed.' });
     }
-    if (paidOrders.length > 1) {
-      return json(409, { error: 'This link has more than one successful payment. It may be shared or reused, so it cannot be assigned safely to one person.' });
+    if (amountPaid > 0 && paidOrders.length === 0) {
+      return json(502, { error: 'Cashfree reports money received but returned no successful orders. Ask the administrator to check the Cashfree dashboard.' });
     }
-    if (amountPaid > 0 && paidOrders.length !== 1) {
-      return json(502, { error: 'Cashfree reports money received but did not return exactly one successful order. Ask the administrator to check the Cashfree dashboard.' });
+    let paidOrderTotal = 0;
+    const paidOrderMatches = [];
+    for (const paidOrder of paidOrders) {
+      if (String(paidOrder.order_status || '').toUpperCase() !== 'PAID') {
+        return json(502, { error: 'Cashfree returned a non-paid order in its paid-order list.' });
+      }
+      if (paidOrder.order_currency && String(paidOrder.order_currency).toUpperCase() !== 'INR') {
+        return badRequest('Only INR Cashfree transactions can be reconciled here.', 422);
+      }
+      const orderAmount = Number(paidOrder.order_amount);
+      if (!Number.isFinite(orderAmount) || orderAmount <= 0) {
+        return json(502, { error: 'Cashfree returned an invalid paid-order amount.' });
+      }
+      paidOrderTotal += orderAmount;
+      const customerMatch = validateCustomer(paidOrder.customer_details || link.customer_details, target);
+      if ((target.email || target.mobile) && !customerMatch.emailMatched && !customerMatch.phoneMatched) {
+        return json(409, { error: 'A successful payment on this link does not match the selected person’s email or mobile number. It may be a shared link.' });
+      }
+      paidOrderMatches.push(customerMatch);
+    }
+    if (amountPaid > 0 && Math.abs(paidOrderTotal - amountPaid) >= 0.02) {
+      return json(502, { error: 'Cashfree link total does not match the sum of its successful orders. No payment record was changed.' });
     }
     const paidOrder = paidOrders[0] || null;
-    const actualCustomer = paidOrder?.customer_details || link.customer_details;
-    const match = validateCustomer(actualCustomer, target);
-    if (paidOrder && String(paidOrder.order_status || '').toUpperCase() !== 'PAID') {
-      return json(502, { error: 'Cashfree returned a non-paid order in its paid-order list.' });
-    }
-    if (paidOrder && paidOrder.order_currency && String(paidOrder.order_currency).toUpperCase() !== 'INR') {
-      return badRequest('Only INR Cashfree transactions can be reconciled here.', 422);
-    }
+    const match = paidOrderMatches.length
+      ? {
+          emailMatched: paidOrderMatches.some(x=>x.emailMatched),
+          phoneMatched: paidOrderMatches.some(x=>x.phoneMatched),
+          providerEmailPresent: paidOrderMatches.some(x=>x.providerEmailPresent),
+          providerPhonePresent: paidOrderMatches.some(x=>x.providerPhonePresent),
+          paidOrderCount: paidOrderMatches.length,
+        }
+      : validateCustomer(link.customer_details, target);
     const linkStatus = String(link.link_status || 'UNKNOWN').toUpperCase();
     const fullyPaid = linkStatus === 'PAID' || amountPaid >= linkAmount - 0.01;
     const status = fullyPaid
