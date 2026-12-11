@@ -87,6 +87,12 @@ export async function reconcileCashfreePaymentLink({
   if (!targetSnap.exists) throw httpError(targetType === 'application' ? 'CSC application not found.' : 'Customer lead not found.', 404);
 
   const target = targetSnap.data();
+  if (targetType === 'application' && (
+    target.paymentRequired === false ||
+    (target.paymentRequired === undefined && Number(target.registrationFee ?? 499) <= 0)
+  )) {
+    throw httpError('This agent application has no registration fee configured. A Cashfree payment link cannot be attached.', 409);
+  }
   if (!Number.isFinite(Number(expectedAmount)) || Number(expectedAmount) < 1 || Number(expectedAmount) > 10000) {
     throw httpError('Expected amount must be between ₹1 and ₹10,000.');
   }
