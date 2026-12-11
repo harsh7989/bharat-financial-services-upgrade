@@ -12,9 +12,6 @@ function cleanPhone(value) {
   const digits = String(value || '').replace(/\\D/g, '');
   return digits.length >= 10 ? digits.slice(-10) : '';
 }
-function closeMoney(a, b) {
-  return Math.abs(Number(a) - Number(b)) < 0.01;
-}
 function validateCustomer(linkCustomer, target) {
   const providerEmail = String(linkCustomer?.customer_email || '').trim().toLowerCase();
   const providerPhone = cleanPhone(linkCustomer?.customer_phone);
@@ -123,6 +120,12 @@ export default async (request) => {
     const amountPaid = Number(link.link_amount_paid || 0);
     if (!Number.isFinite(linkAmount) || linkAmount <= 0 || !Number.isFinite(amountPaid) || amountPaid < 0 || amountPaid > 100000000) {
       return json(502, { error: 'Cashfree returned invalid payment-link amounts.' });
+    }
+    if (linkAmount + 0.01 < expectedAmount) {
+      return badRequest('The Cashfree link amount is below the expected amount for this record. Create a link for at least ₹' + expectedAmount + '.', 422);
+    }
+    if (targetType === 'application' && link.link_partial_payments === true) {
+      return badRequest('CSC registration links must require one full payment. Disable partial payments in Cashfree before attaching this link.', 422);
     }
 
     // Fetch the paid orders as well as the link summary. A reusable link with
