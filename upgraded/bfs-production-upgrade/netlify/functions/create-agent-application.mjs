@@ -82,6 +82,8 @@ export default async request => {
         agentTypeLabel: agentTypeLabel(agentType),
         registrationFee: Number(existingApplication.registrationFee || 0),
         paymentRequired: existingApplication.paymentRequired !== false,
+        paymentHandledExternally: Boolean(existingApplication.externalPaymentLinkId),
+        externalPaymentLinkId: existingApplication.externalPaymentLinkId || null,
         existing: true,
       });
     }
@@ -94,6 +96,7 @@ export default async request => {
     let applicationStatus = '';
     let registrationFee = 0;
     let paymentRequired = false;
+    let paymentHandledExternally = false;
     let claimedManualRecord = false;
 
     const [emailKeySnap, mobileKeySnap] = await Promise.all([emailRef.get(), mobileRef.get()]);
@@ -149,6 +152,7 @@ export default async request => {
         };
         const fee = Number(existing.registrationFee || 0);
         const required = existing.paymentRequired !== false && fee > 0;
+        paymentHandledExternally = Boolean(existing.externalPaymentLinkId);
         const paymentVerified = !required || existing.automaticVerification?.paymentVerified === true;
         applicationStatus = paymentVerified ? 'manual_verification_pending' : 'payment_pending';
         registrationFee = fee;
@@ -256,6 +260,7 @@ export default async request => {
       agentTypeLabel: agentTypeLabel(agentType),
       registrationFee,
       paymentRequired,
+      paymentHandledExternally,
       claimedManualRecord,
     });
   } catch (error) {
