@@ -78,6 +78,8 @@ export async function reconcileCashfreePaymentLink({
     }
   }
 
+  if (!['application', 'lead'].includes(targetType)) throw httpError('Invalid payment target type.');
+
   const targetRef = targetType === 'application'
     ? db.collection('agentApplications').doc(targetId)
     : db.collection('leads').doc(targetId);
@@ -85,7 +87,6 @@ export async function reconcileCashfreePaymentLink({
   if (!targetSnap.exists) throw httpError(targetType === 'application' ? 'CSC application not found.' : 'Customer lead not found.', 404);
 
   const target = targetSnap.data();
-  if (!['application', 'lead'].includes(targetType)) throw httpError('Invalid payment target type.');
   if (!Number.isFinite(Number(expectedAmount)) || Number(expectedAmount) < 1 || Number(expectedAmount) > 10000) {
     throw httpError('Expected amount must be between ₹1 and ₹10,000.');
   }
