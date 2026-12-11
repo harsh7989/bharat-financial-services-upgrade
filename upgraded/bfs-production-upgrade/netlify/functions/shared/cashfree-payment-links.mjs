@@ -260,6 +260,7 @@ export async function reconcileCashfreePaymentLink({
     if (targetType === 'application') {
       if (!duplicatePayment) {
         const next = {
+          registrationFee: expectedAmount,
           externalPaymentLinkId: linkId,
           externalPaymentStatus: finalStatus,
           externalPaymentAmountPaid: amountPaid,
