@@ -14,6 +14,7 @@ export default async (request)=>{
    fullName:safeString(body.fullName,100),fatherName:safeString(body.fatherName,100),mobile:safeString(body.mobile,10),
    address:safeString(body.address,300),state:safeString(body.state,80),district:safeString(body.district,80),city:safeString(body.city,80),pinCode:safeString(body.pinCode,6),
    shopName:safeString(body.shopName,120),businessAddress:safeString(body.businessAddress,300),cscId:safeString(body.cscId,60),
+   bankName:safeString(body.bankName,120),preferredTerritory:safeString(body.preferredTerritory,120),salesExperience:safeString(body.salesExperience,500),
   };
   if(patch.fullName.length<2||patch.fatherName.length<2||!/^[6-9]\d{9}$/.test(patch.mobile)||!patch.address||!patch.state||!patch.district||!patch.city||!/^\d{6}$/.test(patch.pinCode))return badRequest('Complete all required application fields.');
   // Email and mobile identity keys are immutable after payment to avoid duplicate identity records.
