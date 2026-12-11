@@ -15,13 +15,7 @@ export default async (request) => {
         d.ref.collection('documents').orderBy('uploadedAt','desc').get(),
         d.ref.collection('reviewHistory').orderBy('createdAt','desc').limit(20).get(),
       ]);
-      const payment = paymentSnap?.exists ? {
-        orderId: paymentSnap.id,
-        status: paymentSnap.data().status,
-        amount: paymentSnap.data().amount,
-        currency: paymentSnap.data().currency,
-        createdAt: paymentSnap.data().createdAt?.toMillis?.() || null,
-      } : externalSnap?.exists ? {
+      const payment = externalSnap?.exists ? {
         orderId: externalSnap.id,
         status: externalSnap.data().status,
         amount: externalSnap.data().amountPaid,
@@ -31,6 +25,12 @@ export default async (request) => {
         amountComparison: externalSnap.data().amountComparison,
         source: 'cashfree_payment_link',
         createdAt: externalSnap.data().createdAt?.toMillis?.() || null,
+      } : paymentSnap?.exists ? {
+        orderId: paymentSnap.id,
+        status: paymentSnap.data().status,
+        amount: paymentSnap.data().amount,
+        currency: paymentSnap.data().currency,
+        createdAt: paymentSnap.data().createdAt?.toMillis?.() || null,
       } : null;
       return {
         id: d.id,
