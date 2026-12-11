@@ -148,13 +148,13 @@ export default function AdminPayments({onToast}) {
     <div className="bfs-programme-fee-settings">
       <form className="bfs-fee-settings" onSubmit={e=>saveFee(e,'csc',cscFee)}>
         <label>Digital Seva Partner (CSC VLE) fee (₹)
-          <input type="number" min="0" max="10000" value={cscFee} onChange={e=>setCscFee(e.target.value)}/>
+          <input type="number" min="0" max="10000" required value={cscFee} onChange={e=>setCscFee(e.target.value)}/>
         </label>
         <button className="primary-btn" disabled={saving}>{saving?'Saving…':'Save Digital Seva fee'}</button>
       </form>
       <form className="bfs-fee-settings" onSubmit={e=>saveFee(e,'sales',salesFee)}>
         <label>Banking Sales Representative fee (₹)
-          <input type="number" min="0" max="10000" value={salesFee} onChange={e=>setSalesFee(e.target.value)}/>
+          <input type="number" min="0" max="10000" required value={salesFee} onChange={e=>setSalesFee(e.target.value)}/>
         </label>
         <button className="primary-btn" disabled={saving}>{saving?'Saving…':'Save Banking Sales fee'}</button>
       </form>
