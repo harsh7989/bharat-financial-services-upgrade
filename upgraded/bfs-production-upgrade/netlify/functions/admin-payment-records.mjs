@@ -15,7 +15,7 @@ export default async (request) => {
       .aggregate({ totalRevenue: AggregateField.sum('amount') })
       .get();
 
-    const [paymentsSnap, externalSnap] = await Promise.all([
+    const [paymentsSnap, externalSnap, externalRevenueSnap] = await Promise.all([
       db.collection('payments')
         .where('environment', '==', currentEnvironment)
         .orderBy('createdAt', 'desc')
@@ -24,6 +24,10 @@ export default async (request) => {
       db.collection('externalPaymentLinks')
         .where('environment', '==', currentEnvironment)
         .limit(200)
+        .get(),
+      db.collection('externalPaymentLinks')
+        .where('environment', '==', currentEnvironment)
+        .aggregate({ totalExternalRevenue: AggregateField.sum('amountPaid') })
         .get(),
     ]);
 
@@ -68,7 +72,7 @@ export default async (request) => {
     }).sort((a,b) => Number(b.lastSyncedAt || 0) - Number(a.lastSyncedAt || 0));
 
     const internalRevenue = Number(revenueSnap.data().totalRevenue || 0);
-    const externalRevenue = externalLinks.reduce((sum, link) => sum + Math.max(0, Number(link.amountPaid || 0)), 0);
+    const externalRevenue = Number(externalRevenueSnap.data().totalExternalRevenue || 0);
     return json(200, {
       environment: currentEnvironment,
       totalRevenue: internalRevenue + externalRevenue,
