@@ -30,7 +30,7 @@ function App(){
  const [showForm,setShowForm]=useState(false); const [noticeOpen,setNoticeOpen]=useState(false); const [unread,setUnread]=useState(0); const [mobileNav,setMobileNav]=useState(false); const [applyOpen,setApplyOpen]=useState(()=>{const p=new URLSearchParams(window.location.search);return p.get('apply')==='1'?(p.get('agentType')==='sales'?'sales':'csc'):'';}); const [startApplicantFlow,setStartApplicantFlow]=useState(false);
  const [form,setForm]=useState({name:'',mobile:'',alt:'',loan:LOANS[0],amount:'',city:'',state:'Uttar Pradesh',employment:'Salaried',income:'',remarks:''});
  const [saving,setSaving]=useState(false); const [toast,setToast]=useState('');
- useEffect(()=>watchAuth(next=>{setUser(next);setAuthLoading(false);if(!next){setSelected(null);setLeads([]);setEvents([]);}else if(next.rawRole==='applicant'||next.rawRole==='unassigned'){setView('applicant');}},e=>{console.error('Authentication error',e);setError(e.message);setAuthLoading(false);}),[]);
+ useEffect(()=>watchAuth(next=>{setUser(next);setAuthLoading(false);if(!next){setSelected(null);setLeads([]);setEvents([]);setStartApplicantFlow(false);setApplyOpen('');}else if(next.rawRole==='applicant'||next.rawRole==='unassigned'){setView('applicant');}},e=>{console.error('Authentication error',e);setError(e.message);setAuthLoading(false);}),[]);
  useEffect(()=>{
   if(!selected?.id||user?.role!=='admin'){
    setInternalNotes('');
@@ -99,7 +99,7 @@ function App(){
  }
  if(user.rawRole==='applicant'&&startApplicantFlow)return <AgentApplication user={user} initialAgentType={user.role==='sales'?'sales':'csc'} onBack={()=>setStartApplicantFlow(false)} onLogout={logout}/>;
  if(user.rawRole==='applicant')return <ApplicantPortal user={user} onLogout={logout} onStartApplication={()=>setStartApplicantFlow(true)}/>;
- if(user.rawRole!=='admin'&&user.rawRole!=='agent')return <AgentApplication user={user} initialAgentType={user.role==='sales'?'sales':'csc'} onBack={()=>setView('overview')} onLogout={logout}/>;
+ if(user.rawRole!=='admin'&&user.rawRole!=='agent')return <AgentApplication user={user} initialAgentType={applyOpen||(user.role==='sales'?'sales':'csc')} onBack={()=>{setApplyOpen('');setView('overview');}} onLogout={logout}/>;
 
  return <div className="app-shell">
  <aside className={'sidebar '+(mobileNav?'mobile-open':'')}><div className="side-top"><Logo/><button className="close-nav" onClick={()=>setMobileNav(false)}><X/></button></div><div className="workspace-label">WORKSPACE</div><nav>{nav.map(n=><button key={n.id} className={view===n.id?'active':''} onClick={()=>{n.id==='submit'?openSubmit():(setView(n.id),setSelected(null));setMobileNav(false)}}><n.icon size={18}/>{n.label}{n.id==='leads'&&<span className="nav-count">{visible.length}</span>}</button>)}</nav><div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={18}/></div><b>Need a hand?</b><p>Lead access is controlled by your assigned account role.</p></div><div className="profile-mini"><div className="avatar">{user.name.split(' ').map(x=>x[0]).slice(0,2).join('')}</div><div><b>{user.name}</b><small>{user.label}</small></div><button onClick={logout} title="Logout"><LogOut size={17}/></button></div></div></aside>
