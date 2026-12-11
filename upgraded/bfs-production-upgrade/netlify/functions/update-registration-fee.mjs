@@ -25,7 +25,11 @@ export default async request => {
       updatedAt: FieldValue.serverTimestamp(),
       updatedByUid: user.uid,
     }, { merge: true });
-    await audit(user, 'registration-fee.updated', 'settings', 'registration', { agentType, fee });
+    try {
+      await audit(user, 'registration-fee.updated', 'settings', 'registration', { agentType, fee });
+    } catch (auditError) {
+      console.error('Registration fee updated but audit logging failed', auditError);
+    }
     return json(200, { agentType, fee });
   } catch (error) {
     console.error('update-registration-fee', error);
