@@ -206,7 +206,7 @@ export default function AdminPayments({onToast}) {
         : externalLinks.map(link=><article className="bfs-payment-row" key={link.id}>
           <div>
             <b>{link.targetName||link.targetId}</b>
-            <small>{link.targetType==='application'?'CSC application':'Customer lead'} · {link.targetId}</small>
+            <small>{link.targetType==='application'?'Agent application':'Customer lead'} · {link.targetId}</small>
             <small>Cashfree Link ID: {link.linkId}</small>
             <small>Expected: {fmt(link.expectedAmount)} · Link amount: {fmt(link.linkAmount)}</small>
             <small>{link.lastSyncedAt?'Last checked '+new Date(link.lastSyncedAt).toLocaleString('en-IN'):'Not synced yet'}</small>
