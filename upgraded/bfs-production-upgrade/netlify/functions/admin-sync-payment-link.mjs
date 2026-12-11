@@ -73,20 +73,18 @@ export default async (request) => {
     if (!targetSnap.exists) return badRequest(targetType === 'application' ? 'CSC application not found.' : 'Customer lead not found.', 404);
     const target = targetSnap.data();
 
+    let internalPaymentStatus = '';
     if (targetType === 'application') {
       if (target.externalPaymentLinkId && target.externalPaymentLinkId !== linkId &&
           ['PENDING', 'PARTIAL', 'PAID', 'DUPLICATE_PAID'].includes(String(target.externalPaymentStatus || ''))) {
         return json(409, { error: 'Another Cashfree payment link is already active or paid for this application.' });
       }
-      if (target.status !== 'payment_pending' && target.externalPaymentLinkId !== linkId) {
-        return json(409, { error: 'This application is already paid or has been reviewed. A new payment link cannot be attached.' });
-      }
       const internalOrderId = target.paymentOrderId || target.currentOrderId;
       if (internalOrderId) {
         const internalPaymentSnap = await db.collection('payments').doc(String(internalOrderId)).get();
-        const internalStatus = internalPaymentSnap.exists ? String(internalPaymentSnap.data().status || '') : '';
-        if (['CREATING', 'CREATE_UNKNOWN', 'PENDING', 'SUCCESS', 'DUPLICATE_PAID'].includes(internalStatus)) {
-          return json(409, { error: 'An existing Cashfree checkout is already pending or paid for this application. Do not attach a second payment link.' });
+        internalPaymentStatus = internalPaymentSnap.exists ? String(internalPaymentSnap.data().status || '') : '';
+        if (['CREATING', 'CREATE_UNKNOWN', 'PENDING'].includes(internalPaymentStatus)) {
+          return json(409, { error: 'An existing Cashfree checkout is still pending for this application. Resolve it before attaching another payment link.' });
         }
       }
     }
@@ -158,7 +156,13 @@ export default async (request) => {
 
       if (targetType === 'application') {
         const existingExternalLinkId = String(freshTarget.externalPaymentLinkId || '');
-        const alreadyPaid = [
+        const internalOrderId = freshTarget.paymentOrderId || freshTarget.currentOrderId;
+        const internalPaymentSnap = internalOrderId
+          ? await tx.get(db.collection('payments').doc(String(internalOrderId)))
+          : null;
+        const internalAlreadyPaid = Boolean(internalPaymentSnap?.exists &&
+          ['SUCCESS', 'DUPLICATE_PAID'].includes(String(internalPaymentSnap.data().status || '')));
+        const alreadyPaid = internalAlreadyPaid || [
           'manual_verification_pending',
           'additional_information_requested',
           'payment_completed',
@@ -184,6 +188,8 @@ export default async (request) => {
           amountComparison,
           status: finalStatus,
           partialPaymentsEnabled: Boolean(link.link_partial_payments),
+          targetName: String(freshTarget.fullName || freshTarget.name || '').slice(0, 100),
+          targetName: String(freshTarget.fullName || freshTarget.name || '').slice(0, 100),
           purpose: String(link.link_purpose || '').slice(0, 200),
           paymentUrl: String(link.link_url || '').slice(0, 500),
           customerName: String(link.customer_details?.customer_name || '').slice(0, 100),
