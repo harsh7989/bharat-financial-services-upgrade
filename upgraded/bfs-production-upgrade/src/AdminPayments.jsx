@@ -185,7 +185,7 @@ export default function AdminPayments({onToast}) {
     </div>
 
     <section className="bfs-external-payments">
-      <div className="bfs-external-link-heading"><div><b>External Cashfree links</b><p>Pending or partial links are checked automatically when this page opens or is refreshed (up to 10 per refresh).</p></div></div>
+      <div className="bfs-external-link-heading"><div><b>External Cashfree links</b><p>Cashfree webhooks update attached links when their status changes. Opening or refreshing this page also checks up to 10 oldest pending/partial links as a fallback.</p></div></div>
       {!externalLinks.length
         ? <div className="empty-state"><Link2 size={24}/><b>No external links attached</b><span>Attach a Cashfree Link ID above to start tracking it.</span></div>
         : externalLinks.map(link=><article className="bfs-payment-row" key={link.id}>
@@ -195,6 +195,7 @@ export default function AdminPayments({onToast}) {
             <small>Cashfree Link ID: {link.linkId}</small>
             <small>Expected: {fmt(link.expectedAmount)} · Link amount: {fmt(link.linkAmount)}</small>
             <small>{link.lastSyncedAt?'Last checked '+new Date(link.lastSyncedAt).toLocaleString('en-IN'):'Not synced yet'}</small>
+            {link.lastWebhookError&&<small className="bfs-payment-link-error">Webhook needs review: {link.lastWebhookError}</small>}
           </div>
           <div>
             <strong>{fmt(link.amountPaid)}</strong>
