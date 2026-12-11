@@ -63,6 +63,16 @@ function App(){
  useEffect(()=>{if(!user||!['admin','agent'].includes(user.rawRole))return;return subscribeLeads(user,setLeads,e=>{console.error('Lead subscription error',e);setToast('Could not load leads. Check the Firestore rules and role.');});},[user?.uid,user?.rawRole]);
  useEffect(()=>{if(!user||!['admin','agent'].includes(user.rawRole))return;return subscribeNotifications(user,data=>{setEvents(data);setUnread(data.filter(x=>!x.read).length);},e=>console.error('Notification subscription error',e));},[user?.uid,user?.rawRole]);
  useEffect(()=>{if(!selected&&leads.length){const match=window.location.hash.match(/^#lead=(.+)$/);if(match){const lead=leads.find(x=>x.id===decodeURIComponent(match[1]));if(lead)setSelected(lead);}}},[leads,selected]);
+ useEffect(()=>{
+  if(!selected?.id)return;
+  const latest=leads.find(x=>x.id===selected.id);
+  if(!latest)return;
+  const oldPayment=selected.externalPayment||null;
+  const newPayment=latest.externalPayment||null;
+  if(oldPayment?.linkId!==newPayment?.linkId||oldPayment?.status!==newPayment?.status||oldPayment?.amountPaid!==newPayment?.amountPaid){
+   setSelected(prev=>prev?.id===latest.id?{...prev,...latest}:prev);
+  }
+ },[leads,selected?.id,selected?.externalPayment?.linkId,selected?.externalPayment?.status,selected?.externalPayment?.amountPaid]);
  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),3200);return()=>clearTimeout(t)}},[toast]);
  const logIn=async e=>{e.preventDefault();setError('');try{await loginWithEmail(login.username,login.password);setView('overview');}catch(e){setError(e.code==='auth/invalid-credential'?'Email or password is incorrect.':e.message||'Unable to sign in.');}};
  const logout=async()=>{try{await logoutUser();setUser(null);setSelected(null);setView('overview');}catch(e){setToast(e.message);}};
