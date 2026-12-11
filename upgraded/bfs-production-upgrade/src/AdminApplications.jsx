@@ -44,6 +44,16 @@ export default function AdminApplications({onToast}){
   catch{onToast('Copy is unavailable here. Select and copy the invitation code shown on screen.');}
  }
 
+ async function reissueInvitation(item){
+  if(!window.confirm('Issue a new invitation code for '+item.fullName+'? The previous code will stop working.'))return;
+  try{
+   const result=await apiRequest('admin-reset-agent-claim-code',{method:'POST',body:{applicationId:item.id}});
+   setInvitation(result);setShowCreate(true);
+   onToast('A new one-time invitation code has been issued. Share it securely with the candidate.');
+   window.scrollTo({top:0,behavior:'smooth'});
+  }catch(e){onToast(e.message);}
+ }
+
  async function downloadDocument(item,file,preview=false){
   try{
    const result=await apiRequest('create-download-url',{query:{applicationId:item.id,fileId:file.fileId,preview:preview?'1':'0'}});
@@ -170,6 +180,7 @@ export default function AdminApplications({onToast}){
     </div>
 
     {!item.accountClaimed&&<div className="bfs-app-note">Waiting for the candidate to create an account using the invited email, verify it and claim this record with the one-time invitation code. They cannot access the portal or upload documents until this step is complete.</div>}
+    {!item.accountClaimed&&item.source==='admin_manual'&&<button className="secondary-btn bfs-reissue-invite" onClick={()=>reissueInvitation(item)}><KeyRound size={14}/> Issue new invitation code</button>}
 
     <details className="bfs-app-review-history bfs-applicant-full-details">
      <summary>Full application details</summary>
