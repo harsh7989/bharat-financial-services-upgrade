@@ -246,6 +246,9 @@ export async function reconcileCashfreePaymentLink({
       uniqueLinkConfirmedByUid: freshLinkSnap.data()?.uniqueLinkConfirmedByUid || confirmedByUid || null,
       lastSyncedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
+      lastWebhookError: FieldValue.delete(),
+      lastWebhookErrorAt: FieldValue.delete(),
+      ...(eventKey ? { lastWebhookEventAt: FieldValue.serverTimestamp() } : {}),
       ...(freshLinkSnap.exists
         ? {}
         : { createdAt: FieldValue.serverTimestamp(), uniqueLinkConfirmedAt: FieldValue.serverTimestamp() }),
