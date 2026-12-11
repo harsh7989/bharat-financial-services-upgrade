@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {apiRequest} from './firebase';
-import {RefreshCw,IndianRupee,Receipt,Link2,RefreshCw as SyncIcon,AlertTriangle} from 'lucide-react';
+import {RefreshCw,IndianRupee,Receipt,Link2,AlertTriangle} from 'lucide-react';
 
 export default function AdminPayments({onToast}) {
   const [items,setItems] = useState([]);
@@ -199,7 +199,7 @@ export default function AdminPayments({onToast}) {
             <strong>{fmt(link.amountPaid)}</strong>
             <span className={'bfs-app-status '+(link.status==='PAID'?'approved':link.status==='DUPLICATE_PAID'?'rejected':'manual_verification_pending')}>{String(link.status||'PENDING').replaceAll('_',' ')}</span>
             <small>{comparisonLabel(link.amountComparison)}</small>
-            <button className="secondary-btn bfs-sync-one" onClick={()=>syncOne(link)} disabled={saving}><SyncIcon size={13}/> Sync now</button>
+            <button className="secondary-btn bfs-sync-one" onClick={()=>syncOne(link)} disabled={saving}><RefreshCw size={13}/> Sync now</button>
           </div>
         </article>)
       }
