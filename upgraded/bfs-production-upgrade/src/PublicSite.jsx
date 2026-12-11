@@ -169,7 +169,7 @@ export default function PublicSite() {
             <span className="public-panel-kicker">OUR SERVICES</span>
             <b>Support across five loan enquiry categories</b>
             <div className="public-panel-rows"><span>Home Loan</span><span>Personal Loan</span><span>Loan Against Property</span><span>New & Used Car Loans</span></div>
-            <div className="public-panel-price"><span>Digital Seva Partner application fee</span><strong>{feeText}</strong><small>INR · final amount shown before payment</small></div>
+            <div className="public-panel-price"><span>Digital Seva Partner (CSC VLE)</span><strong>{feeText}</strong><small>Banking Sales Representative: {salesFeeText}</small><small>Application fees in INR · final amount shown before payment</small></div>
           </div>
         </section>
 
@@ -179,8 +179,12 @@ export default function PublicSite() {
         </section>
 
         <section className="public-price-section">
-          <div><span className="public-eyebrow">CSC PARTNER PROGRAMME</span><h2>Apply to become a CSC Agent</h2><p>Complete email verification, submit your details and pay the application fee online. Applications are reviewed manually; payment does not guarantee approval.</p></div>
-          <div className="public-price-card"><span>Current application fee</span><strong>{feeText}</strong><small>Indian Rupees (INR)</small><a className="public-button" href="/workspace?apply=1">Apply & continue <ArrowUpRight size={16} /></a></div>
+          <div><span className="public-eyebrow">DIGITAL SEVA PARTNER PROGRAMME</span><h2>Apply as a Digital Seva Partner (CSC VLE)</h2><p>Complete email verification, submit your details and follow the application review process. Where a fee applies, the amount is shown before payment. Payment does not guarantee approval.</p></div>
+          <div className="public-price-card"><span>Current application fee</span><strong>{feeText}</strong><small>Indian Rupees (INR)</small><a className="public-button" href="/workspace?apply=1&amp;agentType=csc">Apply & continue <ArrowUpRight size={16} /></a></div>
+        </section>
+        <section className="public-price-section">
+          <div><span className="public-eyebrow">BANKING SALES PROGRAMME</span><h2>Apply as a Banking Sales Representative</h2><p>Submit your details for review by the BFS team. This is a separate programme from the Digital Seva Partner (CSC VLE) role.</p></div>
+          <div className="public-price-card"><span>Current application fee</span><strong>{salesFeeText}</strong><small>Indian Rupees (INR)</small><a className="public-button" href="/workspace?apply=1&amp;agentType=sales">Apply & continue <ArrowUpRight size={16} /></a></div>
         </section>
 
         <section className="public-disclaimer"><b>Important information</b><p>Submitting a loan enquiry is not a credit offer or approval. The lending institution makes the final decision and sets the interest rate, loan amount, repayment schedule and applicable charges. Review the lender's written terms before proceeding.</p></section>
