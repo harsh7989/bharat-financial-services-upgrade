@@ -10,12 +10,21 @@ export default async (request) => {
     const d = snap.docs[0];
     const data = d.data();
     const historySnap=await d.ref.collection('reviewHistory').orderBy('createdAt','desc').limit(20).get();
+    const agentType = data.agentType === 'sales' ? 'sales' : 'csc';
+    const agentTypeLabel = agentType === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)';
     return json(200, {
+      agentType,
+      agentTypeLabel,
+      source: data.source || 'online',
+      accountClaimStatus: data.accountClaimStatus || (data.uid ? 'claimed' : 'pending'),
+      paymentRequired: data.paymentRequired !== undefined ? Boolean(data.paymentRequired) : Number(data.registrationFee ?? 499) > 0,
       reviewHistory:historySnap.docs.map(h=>({...h.data(),createdAt:h.data().createdAt?.toMillis?.()||null})),
       applicationId: d.id, status: data.status, fullName: data.fullName, fatherName:data.fatherName, mobile:data.mobile, address:data.address, state:data.state, district:data.district, city:data.city, pinCode:data.pinCode, shopName:data.shopName, businessAddress:data.businessAddress, cscId:data.cscId,
-      registrationFee: data.registrationFee || 499, rejectionReason: data.rejectionReason || '',
+      registrationFee: Number(data.registrationFee ?? (agentType === 'sales' ? 0 : 499)), rejectionReason: data.rejectionReason || '',
       additionalInformationRequest: data.additionalInformationRequest || '',
       automaticVerification: data.automaticVerification || {}, agentId: data.agentId || null,
+      bankName: data.bankName || '', preferredTerritory: data.preferredTerritory || '',
+      salesExperience: data.salesExperience || '',
       createdAt: data.createdAt?.toMillis?.() || null,
     });
   } catch (error) {
