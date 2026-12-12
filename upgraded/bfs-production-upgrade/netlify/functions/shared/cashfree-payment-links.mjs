@@ -303,7 +303,18 @@ export async function reconcileCashfreePaymentLink({
     } else {
       const currentPayment = freshTarget.externalPayment || null;
       if (currentPayment?.linkId && currentPayment.linkId !== linkId) {
-        throw httpError('This lead already has a different external payment link recorded.', 409);
+        const previousStatus = String(currentPayment.status || '').toUpperCase();
+        const previousAmountPaid = Number(currentPayment.amountPaid ?? 0);
+        const previousLinkIsReplaceable =
+          ['CANCELLED', 'EXPIRED'].includes(previousStatus) &&
+          Number.isFinite(previousAmountPaid) &&
+          previousAmountPaid === 0;
+        if (!previousLinkIsReplaceable) {
+          throw httpError(
+            'This lead already has a different external payment link recorded. Only a cancelled or expired link with ₹0 received can be replaced.',
+            409
+          );
+        }
       }
       tx.update(targetRef, {
         externalPayment: {
