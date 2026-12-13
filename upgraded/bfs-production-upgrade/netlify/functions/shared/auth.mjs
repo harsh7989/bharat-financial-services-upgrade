@@ -57,7 +57,7 @@ export async function requireUser(request, allowedRoles = []) {
     const access = accessSnap.exists ? accessSnap.data() : null;
     const tokenAuthTime = Number(decoded.auth_time || 0);
     if (!access || access.active !== true || access.roleId !== roleId ||
-        !Number.isFinite(Number(access.validAfter)) || tokenAuthTime < Number(access.validAfter)) {
+        !Number.isFinite(Number(access.validAfter)) || tokenAuthTime <= Number(access.validAfter)) {
       throw denied('Your staff access has changed or been suspended. Sign in again or contact the Business Administrator.');
     }
     const staffRole = await getStaffRole(roleId);
