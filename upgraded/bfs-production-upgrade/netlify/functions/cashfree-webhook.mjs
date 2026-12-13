@@ -109,17 +109,34 @@ function duplicatePaymentNotification(applicationId, orderId, amount, paidOrderI
 }
 
 export default async (request) => {
+  const timestamp = request.headers.get('x-webhook-timestamp') || '';
+  const signature = request.headers.get('x-webhook-signature') || '';
+  const hasSecret = Boolean(process.env.CASHFREE_CLIENT_SECRET);
+
+  // Log only diagnostic booleans and request metadata. Never log credentials,
+  // signature values, timestamps, or the webhook payload.
+  console.info('[cashfree-webhook] request received', {
+    method: request.method,
+    hasWebhookTimestamp: Boolean(timestamp),
+    hasWebhookSignature: Boolean(signature),
+    hasClientSecret: hasSecret,
+  });
+
   if (request.method !== 'POST') return methodNotAllowed('POST');
   const raw = await request.text();
+  console.info('[cashfree-webhook] POST body received', { bodyLength: raw.length });
 
   try {
-    const timestamp = request.headers.get('x-webhook-timestamp') || '';
-    const signature = request.headers.get('x-webhook-signature') || '';
-    if (
-      !process.env.CASHFREE_CLIENT_SECRET ||
-      !timestamp ||
-      !validSignature(raw, timestamp, signature, process.env.CASHFREE_CLIENT_SECRET)
-    ) {
+    if (!hasSecret || !timestamp || !signature) {
+      console.warn('[cashfree-webhook] rejected: missing signature configuration or headers', {
+        hasWebhookTimestamp: Boolean(timestamp),
+        hasWebhookSignature: Boolean(signature),
+        hasClientSecret: hasSecret,
+      });
+      return json(401, { error: 'Invalid webhook signature.' });
+    }
+    if (!validSignature(raw, timestamp, signature, process.env.CASHFREE_CLIENT_SECRET)) {
+      console.warn('[cashfree-webhook] rejected: signature verification failed');
       return json(401, { error: 'Invalid webhook signature.' });
     }
 
