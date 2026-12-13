@@ -81,3 +81,52 @@
 .bfs-visit-replace input,.bfs-replace-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .bfs-replace-file{position:relative;display:inline-flex;overflow:hidden;cursor:pointer}
 @media(max-width:600px){.bfs-visit-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.bfs-visit-thumb{height:112px}}
+
+
+/* Admin reconciliation of Cashfree dashboard payment links */
+.bfs-external-link-panel,.bfs-external-payments,.bfs-internal-payments{background:#fff;border:1px solid #e7ecf1;border-radius:12px;padding:16px;margin:16px 0}
+.bfs-external-link-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:13px}
+.bfs-external-link-heading b{display:flex;align-items:center;gap:7px;color:#29425e;font-size:13px}
+.bfs-external-link-heading p{margin:5px 0 0;color:#8491a0;font-size:11px;line-height:1.5}
+.bfs-external-link-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end}
+.bfs-external-link-form>label:not(.bfs-link-confirm){display:grid;gap:6px;color:#53647a;font-size:11px;font-weight:700}
+.bfs-external-link-form input:not([type=checkbox]),.bfs-external-link-form select{width:100%;min-width:0;border:1px solid #dfe5ec;border-radius:7px;padding:10px;background:#fff;color:#29425e;font:inherit}
+.bfs-external-link-form .bfs-link-confirm{grid-column:1/-1;display:flex;align-items:flex-start;gap:8px;color:#53647a;font-size:11px;line-height:1.5}
+.bfs-external-link-form .bfs-link-confirm input{margin-top:2px}
+.bfs-external-fee-note{align-self:center;margin:0;color:#617085;font-size:11px;line-height:1.5}
+.bfs-link-security-note{display:flex;align-items:flex-start;gap:6px;margin-top:12px;color:#788797;font-size:10px;line-height:1.5}
+.bfs-link-security-note svg{flex:none;margin-top:1px}
+.bfs-sync-one{padding:7px 9px;font-size:10px}
+.bfs-external-payments,.bfs-internal-payments{padding:14px 16px}
+@media(max-width:520px){.bfs-external-link-panel,.bfs-external-payments,.bfs-internal-payments{padding:12px}.bfs-external-link-form{grid-template-columns:1fr}.bfs-external-link-form .bfs-link-confirm{grid-column:1}}
+
+.bfs-payment-link-error{display:block;color:#ad4f34;font-size:10px;line-height:1.45;max-width:320px;white-space:normal}
+
+
+/* Dual agent programme onboarding */
+.bfs-app-page-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bfs-programme-fee-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bfs-programme-fee-settings .bfs-fee-settings{margin:15px 0 5px}
+.bfs-fee-zero-note{grid-column:1/-1;color:#788797;font-size:10px;margin:0 2px 8px}
+.bfs-manual-candidate-panel{background:#fff;border:1px solid #dfe7ef;border-radius:12px;padding:17px;margin:16px 0}
+.bfs-manual-candidate-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end}
+.bfs-manual-candidate-form>label{display:grid;gap:6px;color:#53647a;font-size:11px;font-weight:700}
+.bfs-manual-candidate-form input,.bfs-manual-candidate-form select{width:100%;min-width:0;border:1px solid #dfe5ec;border-radius:7px;padding:10px;background:#fff;color:#29425e;font:inherit}
+.bfs-manual-candidate-form .bfs-manual-candidate-note{grid-column:1/-1;color:#788797;font-size:10px;line-height:1.55;margin:3px 0}
+.bfs-invitation-result{background:#f4f8fc;border:1px solid #dce7f1;border-radius:9px;padding:13px;margin:12px 0 15px}
+.bfs-invitation-result>div b{color:#23425e;font-size:13px}
+.bfs-invitation-result p{color:#66778a;font-size:11px;line-height:1.5;margin:6px 0}
+.bfs-invitation-result>label{display:grid;gap:6px;color:#53647a;font-size:11px;font-weight:700;margin:10px 0}
+.bfs-invitation-code{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bfs-invitation-code code{font-size:16px;letter-spacing:2px;color:#1e3e5c;background:#fff;border:1px dashed #aec2d5;border-radius:7px;padding:9px 12px;user-select:all}
+.bfs-invitation-result small{font-size:10px;color:#788797}
+.bfs-reissue-invite{margin:2px 0 12px}
+.bfs-applicant-row .bfs-app-note{margin:9px 0;color:#8b5a1b;background:#fff8e9;border:1px solid #f1dfb8;border-radius:8px;padding:10px;font-size:11px;line-height:1.5}
+@media(max-width:700px){
+ .bfs-programme-fee-settings{grid-template-columns:1fr}
+ .bfs-programme-fee-settings .bfs-fee-settings{margin:5px 0}
+ .bfs-app-page-actions{width:100%}
+ .bfs-app-page-actions button{flex:1}
+ .bfs-manual-candidate-form{grid-template-columns:1fr}
+ .bfs-manual-candidate-form .bfs-manual-candidate-note{grid-column:1}
+}

@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const user = await requireUser(request, ['admin', 'agent']);
+    const user = await requireUser(request, ['admin','agent','staff']);
     await rateLimit(user, 'create-lead', 50, 60 * 60 * 1000);
     const body = await parseJson(request);
     if (!body) return badRequest('Invalid request body.');
@@ -24,6 +24,18 @@ export default async (request) => {
     const leadId = `BFS-${Date.now().toString(36).toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`;
     const profile = await db.collection('users').doc(user.uid).get();
     const displayName = safeString(profile.data()?.displayName || user.claims.name || user.email, 100);
+    const isAdminCreator = user.role === 'admin';
+    const isStaffCreator = user.role === 'staff';
+    const agentType = user.role === 'agent'
+      ? (user.claims.agentType === 'sales' ? 'sales' : 'csc')
+      : isStaffCreator && ['csc', 'sales'].includes(user.agentTypeScope)
+        ? user.agentTypeScope
+        : null;
+    const agentTypeLabel = isAdminCreator
+      ? 'Administrator'
+      : isStaffCreator
+        ? 'BFS Staff'
+        : agentType === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)';
     const data = {
       id: leadId, name, mobile,
       alt: safeString(body.alt, 10), loan, amount,
@@ -31,8 +43,11 @@ export default async (request) => {
       income: Math.max(0, Number(body.income) || 0),
       remarks: safeString(body.remarks, 1500),
       submittedBy: displayName, ownerUid: user.uid,
-      agentType: user.claims.agentType || 'csc',
-      agent: user.claims.agentType === 'sales' ? 'Sales' : 'CSC',
+      submittedByRole: user.role,
+      ...(isStaffCreator ? { assignedStaffUids: [user.uid] } : {}),
+      agentType,
+      agentTypeLabel,
+      agent: agentTypeLabel,
       username: user.email, status: 'New',
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     };

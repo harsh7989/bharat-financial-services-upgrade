@@ -9,11 +9,21 @@ export default async (request) => {
   if (request.method !== 'PATCH') return methodNotAllowed('PATCH');
 
   try {
-    const user = await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin', 'staff']);
     const body = await parseJson(request);
     if (!body) return badRequest('Invalid request body.');
+    if (body.status === undefined && body.internal === undefined) return badRequest('No supported fields were supplied.');
 
-    const { ref, lead } = await getLeadForUser(user, body.leadId);
+    const staffPermissions = user.role === 'staff' ? (user.staffRole?.permissions || {}) : null;
+    if (user.role === 'staff' && body.internal !== undefined && staffPermissions['leads.internal_notes'] !== true) {
+      return badRequest('You do not have permission to view or edit private lead notes.', 403);
+    }
+    const requiredLeadPermission = body.internal !== undefined && body.status === undefined
+      ? 'leads.internal_notes'
+      : user.role === 'staff' && staffPermissions['leads.update_all'] === true
+        ? 'leads.update_all'
+        : 'leads.update_assigned';
+    const { ref, lead } = await getLeadForUser(user, body.leadId, requiredLeadPermission);
 
     const leadPatch = {
       // Remove any legacy copy from the agent-readable lead document.
