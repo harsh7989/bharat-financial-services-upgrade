@@ -25,25 +25,37 @@ export const db = app ? getFirestore(app) : null;
 
 export function watchAuth(callback, onError = console.error) {
   if (!auth) { callback(null); return () => {}; }
+  let revision = 0;
   return onIdTokenChanged(auth, async firebaseUser => {
+    const currentRevision = ++revision;
     if (!firebaseUser) { callback(null); return; }
     try {
-      const token = await firebaseUser.getIdTokenResult(true);
-      const rawRole = token.claims.role || 'unassigned';
+      // Never force-refresh inside onIdTokenChanged. A forced refresh can
+      // trigger this listener again; callers refresh claims explicitly.
+      const token = await firebaseUser.getIdTokenResult();
+      const rawRole = typeof token.claims.role === 'string' ? token.claims.role : 'unassigned';
       const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
       const profile = profileSnap.exists() ? profileSnap.data() : {};
-      const role = rawRole === 'admin' ? 'admin' : rawRole === 'agent' ? (token.claims.agentType || profile.agentType || 'csc') : rawRole;
+      // Custom claims are authoritative. Profile metadata may label an agent
+      // programme only after the token itself confirms role === "agent".
+      const role = rawRole === 'admin' ? 'admin' : rawRole === 'agent'
+        ? (token.claims.agentType || profile.agentType || 'csc')
+        : rawRole;
+      if (currentRevision !== revision || auth.currentUser?.uid !== firebaseUser.uid) return;
       callback({
         uid: firebaseUser.uid, email: firebaseUser.email || '', username: firebaseUser.email || '',
         name: profile.displayName || firebaseUser.displayName || firebaseUser.email || 'User',
         role, rawRole, agentId: token.claims.agentId || profile.agentId || null,
-        label: rawRole === 'admin' ? 'Main Admin' : rawRole === 'agent' ? (role === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)') : 'Applicant',
+        label: rawRole === 'admin' ? 'Main Admin'
+          : rawRole === 'agent' ? (role === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)')
+            : rawRole === 'applicant' ? 'Applicant' : 'Account not assigned',
         emailVerified: firebaseUser.emailVerified,
       });
-    } catch (error) { onError(error); callback(null); }
+    } catch (error) {
+      if (currentRevision === revision) { onError(error); callback(null); }
+    }
   }, onError);
 }
-
 export async function loginWithEmail(email, password) {
   if (!auth) throw new Error('Firebase is not configured.');
   const result = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);

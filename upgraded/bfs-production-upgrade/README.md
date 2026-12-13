@@ -44,13 +44,11 @@ No paid application subscription is required by this source code. This does **no
 5. Deploy indexes with `firebase deploy --only firestore:rules,firestore:indexes` if using Firebase CLI. There are no required composite indexes in this revision; the index file is included for consistency.
 6. Create the first admin user in **Authentication → Users** (or register through the application after the first staging deployment). Copy that user's Firebase UID.
 7. Create a Firebase service-account private key from **Project settings → Service accounts**. Store the entire JSON securely as the Netlify variable `FIREBASE_SERVICE_ACCOUNT_JSON`; never put it in `VITE_` variables, the source repository, or this chat.
-8. Assign the initial `admin` role only from a trusted local shell/Cloud Shell using `scripts/set-user-role.mjs`. This is a **break-glass procedure for initial setup or account recovery only**; do not expose role assignment through a public endpoint or browser UI. Set `FIREBASE_SERVICE_ACCOUNT_JSON` in that trusted shell, then run:
+8. Activate the primary administrator through the dashboard's one-time **Administrator account setup** screen after the first deployment. The only eligible email is the fixed owner mailbox `harsh.sharma@bharatfinance.capital`. The server checks the current Firebase Authentication user record, email verification and enabled state; an atomic Firestore marker prevents another UID from claiming initial setup. No `ADMIN_BOOTSTRAP_EMAIL` environment variable is required. Do not widen the allowlist or grant the primary-admin bootstrap to another account.
 
-```bash
-node scripts/set-user-role.mjs FIREBASE_AUTH_UID admin "Admin Name"
-```
+The additional administrator `neerajsaxena@bharatfinance.capital` is provisioned separately through **Admin Accounts** after the primary owner is active. That endpoint accepts only Neeraj's exact email, requires email verification, writes the profile before granting the Firebase custom claim, and does not create accounts or change passwords. Do not add arbitrary addresses to that allowlist.
 
-The user must sign out and sign back in to refresh the custom claim. Never allow a browser user to set their own role.
+For emergency recovery only, a trusted operator may use `scripts/set-user-role.mjs` from Cloud Shell/local shell with `FIREBASE_SERVICE_ACCOUNT_JSON` stored securely in that shell. Never expose general role assignment through a public endpoint or browser UI.
 
 Seed the editable telephone verification questionnaire once:
 
@@ -113,7 +111,13 @@ File constraints: PDF/JPG/PNG/DOC/DOCX, max 15 MB per file. PDFs and JPG/PNG ima
 https://YOUR-SITE.netlify.app/.netlify/functions/cashfree-webhook
 ```
 
-3. Configure the webhook signing secret to match the Cashfree client secret used by the corresponding environment. Subscribe to payment success and failure notifications.
+3. Add a separate Cashfree **Payment Link** webhook for:
+```text
+https://YOUR-SITE.netlify.app/.netlify/functions/cashfree-payment-link-webhook
+```
+Subscribe to `PAYMENT_LINK_EVENT`. Keep both webhook URLs: `cashfree-webhook` handles website-created PG orders, while `cashfree-payment-link-webhook` handles dashboard-created Payment Links. Configure each webhook in the matching Sandbox or Production merchant environment.
+
+4. Configure the webhook signing secret to match the Cashfree client secret used by the corresponding environment.
 4. The registration form reads the current fee from a read-only endpoint; the backend still decides the payable amount. The backend verifies the Cashfree webhook signature from the raw request body and independently fetches the Cashfree order before marking it successful. Never mark a payment successful from the browser redirect.
 5. Test successful, failed and pending payment paths in Sandbox. Only after these tests should production keys be installed.
 6. Set the admin registration fee through the admin Payments area; default is ₹499.
@@ -156,7 +160,8 @@ Optional `VITE_PUBLIC_SUPPORT_EMAIL`, `VITE_PUBLIC_SUPPORT_PHONE`, `VITE_PUBLIC_
 - `CASHFREE_ENV` — `sandbox` initially; use `production` only after tests.
 - `CASHFREE_CLIENT_ID`
 - `CASHFREE_CLIENT_SECRET`
-- `CASHFREE_API_VERSION` — `2023-08-01`
+- `CASHFREE_API_VERSION` — website PG-order API version; `2023-08-01` remains the existing default.
+- `CASHFREE_PAYMENT_LINK_API_VERSION` — optional Payment Links API version; defaults independently to `2026-01-01` so the two API families do not override each other.
 
 ### Optional email variables
 
@@ -212,3 +217,8 @@ Deploy to a **separate staging site** first. Do not overwrite the currently live
 - SMS and WhatsApp Business API notifications are not included because they are not reliably free. In-app notifications are built in; email is optional.
 - Firestore Spark does not include paid backup/PITR features. Use the manual JSON export script and separately back up Filebase objects.
 - If a provider's free quota is exceeded, a service can stop or charges may apply under its terms. No application can guarantee permanent zero cost while processing real payments and storing unlimited files.
+
+
+## Cashfree dashboard Payment Links
+
+Follow [`docs/CASHFREE-PAYMENT-LINKS.md`](docs/CASHFREE-PAYMENT-LINKS.md) to attach a unique external Cashfree Link ID to an application or customer lead, configure the signed Payment Link webhook, and test Sandbox reconciliation. UPI is available as a payment method through the Cashfree link where enabled by the merchant account. This source does not implement a separate raw UPI VPA/QR/UTR reconciliation flow.
