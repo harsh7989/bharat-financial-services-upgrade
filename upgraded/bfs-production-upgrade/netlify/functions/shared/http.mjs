@@ -25,9 +25,15 @@ export function originAllowed(request) {
     process.env.APP_ORIGIN || '',
   ].map(normalise).filter(Boolean);
 
-  if (!allowedOrigins.length) return false;
+  const normalizedOrigin = normalise(origin);
+  // Netlify assigns a unique deploy-preview-N hostname to each PR. Permit
+  // only HTTPS previews for this exact BFS site; Firebase bearer-token
+  // verification is still required by requireUser for every protected call.
+  const isApprovedDeployPreview = /^https:\/\/deploy-preview-\d+--bharatfinservadmin\.netlify\.app$/i.test(normalizedOrigin);
+
+  if (!allowedOrigins.length) return Boolean(origin) && isApprovedDeployPreview;
   if (!origin) return true; // Non-browser callers still need a valid Firebase bearer token.
-  return allowedOrigins.includes(normalise(origin));
+  return allowedOrigins.includes(normalizedOrigin) || isApprovedDeployPreview;
 }
 
 export function methodNotAllowed(allowed) {
