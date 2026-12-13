@@ -8,6 +8,8 @@ const emptyRole = {
 };
 const statusLabel = account => {
   if (account.isSystemOwner) return 'System Owner';
+  if (account.role === 'admin') return 'Legacy administrator — assign a staff role';
+  if (account.staffStatus === 'needs_reactivation') return 'Access needs reactivation';
   if (account.disabled || account.staffStatus === 'suspended') return 'Suspended';
   if (account.role === 'staff_pending') return account.emailVerified ? 'Ready to activate' : 'Email verification pending';
   if (account.role === 'staff') return 'Active';
@@ -257,7 +259,9 @@ export default function StaffAccess({ onToast }) {
                           ? <button type="button" className="secondary-btn" disabled={saving} onClick={() => accountAction(account, 'resend-verification')}><RefreshCw size={14}/> Resend verification</button>
                           : account.disabled
                             ? <button type="button" className="secondary-btn" disabled={saving} onClick={() => accountAction(account, 'resume')}><RefreshCw size={14}/> Resume</button>
-                            : <button type="button" className="secondary-btn" disabled={saving || !roleId || roleId === account.staffRoleId} onClick={() => accountAction(account, 'create-or-assign')}><Save size={14}/> Save role</button>}
+                            : account.staffStatus === 'needs_reactivation'
+                              ? <button type="button" className="primary-btn" disabled={saving || !roleId} onClick={() => accountAction(account, 'activate-role')}><ShieldCheck size={14}/> Reactivate access</button>
+                              : <button type="button" className="secondary-btn" disabled={saving || !roleId || roleId === account.staffRoleId} onClick={() => accountAction(account, 'create-or-assign')}><Save size={14}/> Save role</button>}
                       {account.role === 'staff' && !account.disabled && <button type="button" className="secondary-btn" disabled={saving} onClick={() => accountAction(account, 'suspend')}>Suspend</button>}
                       {['staff','staff_pending'].includes(account.role) && <button type="button" className="bfs-staff-revoke" disabled={saving} onClick={() => accountAction(account, 'revoke')}>Revoke</button>}
                     </div>

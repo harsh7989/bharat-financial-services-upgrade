@@ -4,7 +4,7 @@ import { json,methodNotAllowed } from './shared/http.mjs';
 export default async(request)=>{
  if(request.method!=='GET')return methodNotAllowed('GET');
  try{
-  const user=await requireUser(request,['admin','applicant']);const url=new URL(request.url);const applicationId=url.searchParams.get('applicationId');
+  const user=await requireUser(request, ['admin','applicant','staff']);const url=new URL(request.url);const applicationId=url.searchParams.get('applicationId');
   let ref;
   if(user.role==='admin'){
    ref=db.collection('agentApplications').doc(String(applicationId||''));

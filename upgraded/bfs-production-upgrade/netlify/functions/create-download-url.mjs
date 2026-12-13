@@ -8,7 +8,7 @@ import { rateLimit } from './shared/rate-limit.mjs';
 export default async (request) => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    const user = await requireUser(request, ['admin','agent','applicant']);
+    const user = await requireUser(request, ['admin','agent','applicant','staff']);
     await rateLimit(user, 'download-url', 80, 15 * 60 * 1000);
     const url = new URL(request.url);
     const leadId = url.searchParams.get('leadId');
@@ -29,7 +29,7 @@ export default async (request) => {
         const scoped=await getApplicationForUser(user,applicationId,'files.read');
         parentRef=scoped.ref;
       }else return json(403,{error:'Application access denied.'});
-    } else {const result=await getLeadForUser(user,leadId);parentRef=result.ref;}
+    } else {const result=await getLeadForUser(user,leadId,'files.read');parentRef=result.ref;}
     let fileSnap = await parentRef.collection(kind).doc(String(fileId || '')).get();
     if (!fileSnap.exists && user.role === 'admin' && !applicationId) fileSnap = await parentRef.collection('generatedFiles').doc(String(fileId || '')).get();
     if (!fileSnap.exists) return json(404, { error: 'File not found.' });

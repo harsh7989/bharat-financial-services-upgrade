@@ -29,6 +29,9 @@ export default async request => {
       return badRequest('The candidate must create an account, verify the invited email and claim this application before it can be reviewed or approved.', 409);
     }
 
+    if (admin.role === 'staff' && action === 'approve' && admin.staffRole?.permissions?.['files.read'] !== true) {
+      return badRequest('Viewing supporting documents is required before approving an application.', 403);
+    }
     const agentType = normalizeAgentType(initialApp.agentType);
     await assertApplicationTypeAccess(admin, agentType);
     const typeLabel = agentTypeLabel(agentType);

@@ -12,7 +12,7 @@ const CATEGORIES = new Set(['PAN Card','Aadhaar Card','Photograph','Bank Stateme
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const user = await requireUser(request, ['admin','agent','applicant']);
+    const user = await requireUser(request, ['admin','agent','applicant','staff']);
     await cleanupExpiredUploadReservations().catch(error=>console.error('upload reservation cleanup',error));
     await rateLimit(user,'upload-url',20,15*60*1000);
     const body = await parseJson(request);
@@ -39,7 +39,7 @@ export default async (request) => {
       if(user.role==='applicant' && !['payment_pending','manual_verification_pending','additional_information_requested'].includes(application.data.status)) return badRequest('Documents cannot be uploaded in the current application state.',409);
     } else {
       if(user.role==='applicant') return badRequest('Applicants can upload files only to their own application.');
-      const result=await getLeadForUser(user,body.leadId); lead=result.lead;
+      const result=await getLeadForUser(user,body.leadId,'files.upload'); lead=result.lead;
     }
     const name = safeString(body.fileName, 160);
     const contentType = safeString(body.contentType, 120).toLowerCase();

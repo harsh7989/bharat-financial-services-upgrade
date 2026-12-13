@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const user = await requireUser(request, ['admin', 'agent']);
+    const user = await requireUser(request, ['admin','agent','staff']);
     await rateLimit(user, 'create-lead', 50, 60 * 60 * 1000);
     const body = await parseJson(request);
     if (!body) return badRequest('Invalid request body.');

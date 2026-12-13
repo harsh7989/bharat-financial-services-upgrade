@@ -8,7 +8,7 @@ import { json, parseJson, methodNotAllowed } from './shared/http.mjs';
 export default async request => {
   if (request.method !== 'DELETE') return methodNotAllowed('DELETE');
   try {
-    const user = await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin','staff']);
     const body = await parseJson(request);
     if (!body?.fileId) return json(400, { error: 'File ID is required.' });
     let parentRef;
@@ -28,7 +28,7 @@ export default async request => {
       }
       targetType = 'agentApplication';
     } else {
-      const result = await getLeadForUser(user, body.leadId);
+      const result = await getLeadForUser(user, body.leadId, 'files.delete');
       parentRef = result.ref;
       targetType = 'lead';
     }

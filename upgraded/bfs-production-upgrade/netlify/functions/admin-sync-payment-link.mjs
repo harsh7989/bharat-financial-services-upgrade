@@ -8,7 +8,7 @@ import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const admin = await requireUser(request, ['admin']);
+    const admin = await requireUser(request, ['admin','staff']);
     await rateLimit(admin, 'cashfree-payment-link-sync', 30, 10 * 60 * 1000);
     const body = await parseJson(request);
     const targetType = String(body?.targetType || '');
@@ -26,7 +26,7 @@ export default async (request) => {
       const settingSnap = await db.collection('settings').doc('registration').get();
       expectedAmount = Number(application.registrationFee ?? settingSnap.data()?.fee ?? 499);
     } else {
-      await getLeadForUser(admin, targetId);
+      await getLeadForUser(admin, targetId, 'payments.attach_external');
       expectedAmount = Number(body?.expectedAmount);
     }
     if (!Number.isFinite(expectedAmount) || expectedAmount < 1 || expectedAmount > 10000) {

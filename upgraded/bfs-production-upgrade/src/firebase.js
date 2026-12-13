@@ -34,16 +34,43 @@ export function watchAuth(callback, onError = console.error) {
       // trigger this listener again; callers refresh claims explicitly.
       const token = await firebaseUser.getIdTokenResult();
       let rawRole = typeof token.claims.role === 'string' ? token.claims.role : 'unassigned';
+      let accessIssue = null;
+      if (rawRole === 'admin') {
+        try {
+          const ownerStatus = await apiRequest('bootstrap-admin');
+          if (!ownerStatus.isBootstrapEmail || !ownerStatus.alreadyAdmin || ownerStatus.locked || !ownerStatus.emailVerified) {
+            rawRole = 'unassigned';
+            accessIssue = 'sign_in_again';
+          }
+        } catch {
+          rawRole = 'unassigned';
+          accessIssue = 'suspended';
+        }
+      }
       const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
       const profile = profileSnap.exists() ? profileSnap.data() : {};
 
       let staffRole = null;
       if (rawRole === 'staff' && typeof token.claims.staffRoleId === 'string') {
-        const roleSnap = await getDoc(doc(db, 'staffRoles', token.claims.staffRoleId));
-        if (roleSnap.exists() && roleSnap.data().active !== false) {
-          staffRole = { id: roleSnap.id, ...roleSnap.data() };
+        const accessSnap = await getDoc(doc(db, 'staffAccess', firebaseUser.uid));
+        const access = accessSnap.exists() ? accessSnap.data() : null;
+        const authTime = Number(token.claims.auth_time || 0);
+        const accessIsCurrent = access?.active === true &&
+          access.roleId === token.claims.staffRoleId &&
+          Number.isFinite(Number(access.validAfter)) &&
+          authTime >= Number(access.validAfter);
+        if (accessIsCurrent) {
+          const roleSnap = await getDoc(doc(db, 'staffRoles', token.claims.staffRoleId));
+          if (roleSnap.exists() && roleSnap.data().active === true) {
+            staffRole = { id: roleSnap.id, ...roleSnap.data() };
+          } else {
+            rawRole = 'unassigned';
+          }
         } else {
-          // A deleted/disabled role fails closed; profile fields cannot restore access.
+          // User-level access records invalidate stale sessions immediately.
+          accessIssue = access?.active === true && access.roleId === token.claims.staffRoleId
+            ? 'sign_in_again'
+            : 'suspended';
           rawRole = 'unassigned';
         }
       } else if (rawRole === 'staff') {
@@ -76,6 +103,7 @@ export function watchAuth(callback, onError = console.error) {
             : rawRole === 'agent' ? (role === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)')
               : rawRole === 'applicant' ? 'Applicant' : 'Account not assigned',
         emailVerified: firebaseUser.emailVerified,
+        accessIssue,
       });
     } catch (error) {
       if (currentRevision === revision) { onError(error); callback(null); }
@@ -122,12 +150,13 @@ export function subscribeLeads(user, onData, onError) {
   if (!db || !user?.uid) return () => {};
   const ref = collection(db, 'leads');
   let q;
-  if (user.rawRole === 'admin' || user.permissions?.includes('leads.read_all')) {
+  if (user.rawRole === 'admin') {
     q = query(ref);
   } else if (user.rawRole === 'staff') {
     const scope = user.agentTypeScope || 'all';
     const scopeFilters = scope === 'all' ? [] : [where('agentType', '==', scope)];
     if (user.permissions?.includes('leads.read_all')) {
+      // Apply programme scope before broad-read permission.
       q = query(ref, ...scopeFilters);
     } else if (user.permissions?.includes('leads.read_assigned')) {
       q = query(ref, ...scopeFilters, or(

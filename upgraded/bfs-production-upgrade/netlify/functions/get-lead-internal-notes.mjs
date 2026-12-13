@@ -5,10 +5,10 @@ export default async request => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
 
   try {
-    const user = await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin','staff']);
     const leadId = new URL(request.url).searchParams.get('leadId');
 
-    const { ref } = await getLeadForUser(user, leadId);
+    const { ref } = await getLeadForUser(user, leadId, 'leads.internal_notes');
     const notesSnap = await ref.collection('adminNotes').doc('current').get();
 
     const internal = notesSnap.exists && typeof notesSnap.data().internal === 'string'

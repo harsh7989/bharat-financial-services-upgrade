@@ -7,7 +7,7 @@ const currentEnvironment = process.env.CASHFREE_ENV === 'production' ? 'producti
 export default async (request) => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    const user = await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin','staff']);
 
     const [paymentsSnap, externalSnap] = await Promise.all([
       db.collection('payments')

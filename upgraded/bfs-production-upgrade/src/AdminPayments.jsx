@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {apiRequest} from './firebase';
 import {RefreshCw,IndianRupee,Receipt,Link2,AlertTriangle} from 'lucide-react';
 
-export default function AdminPayments({onToast}) {
+export default function AdminPayments({onToast,canManageFees=false,canAttachExternal=false}) {
   const [items,setItems] = useState([]);
   const [externalLinks,setExternalLinks] = useState([]);
   const [totalRevenue,setTotalRevenue] = useState(0);
@@ -41,7 +41,7 @@ export default function AdminPayments({onToast}) {
     try {
       const result = await apiRequest('admin-payment-records');
       applyRecords(result);
-      if (autoSync && Date.now()-lastAutoSyncAt.current >= 60_000) {
+      if (canAttachExternal && autoSync && Date.now()-lastAutoSyncAt.current >= 60_000) {
         const pending = (result.externalLinks || [])
           .filter(x=>['PENDING','PARTIAL'].includes(String(x.status||'')))
           .sort((a,b)=>Number(a.lastSyncedAt||0)-Number(b.lastSyncedAt||0))
@@ -145,7 +145,7 @@ export default function AdminPayments({onToast}) {
       </button>
     </div>
 
-    <div className="bfs-programme-fee-settings">
+    {canManageFees && <div className="bfs-programme-fee-settings">
       <form className="bfs-fee-settings" onSubmit={e=>saveFee(e,'csc',cscFee)}>
         <label>Digital Seva Partner (CSC VLE) fee (₹)
           <input type="number" min="0" max="10000" required value={cscFee} onChange={e=>setCscFee(e.target.value)}/>
@@ -159,11 +159,11 @@ export default function AdminPayments({onToast}) {
         <button className="primary-btn" disabled={saving}>{saving?'Saving…':'Save Banking Sales fee'}</button>
       </form>
       <p className="bfs-fee-zero-note">Set a fee to ₹0 when no application payment is required. Banking Sales Representative applications default to no fee.</p>
-    </div>
+    </div>}
 
-    <section className="bfs-external-link-panel">
+    {canAttachExternal && <section className="bfs-external-link-panel">
       <div className="bfs-external-link-heading">
-        <div><b><Link2 size={16}/> Add an external Cashfree payment link</b><p>Attach a unique Cashfree dashboard link to an existing agent application or customer loan lead. An agent application must have a configured fee.</p></div>
+        <div><b><Link2 size={16}/> Add an external Cashfree payment link</b><p>Attach a unique Cashfree dashboard link to an existing agent application or customer loan lead. Customers can pay using methods enabled on that Cashfree link, including UPI where enabled. An agent application must have a configured fee.</p></div>
       </div>
       <form className="bfs-external-link-form" onSubmit={addPaymentLink}>
         <label>Record type
@@ -189,7 +189,7 @@ export default function AdminPayments({onToast}) {
         <button className="primary-btn" disabled={saving||!linkForm.confirmUniqueLink}>{saving?'Verifying…':'Verify & attach link'}</button>
       </form>
       <small className="bfs-link-security-note"><AlertTriangle size={13}/> Enter the Cashfree merchant Link ID shown in link details, not just the public payments URL. Customer email/mobile returned by Cashfree must match the selected record when provided. Amount and status are fetched server-side; never mark payment paid manually.</small>
-    </section>
+    </section>}
 
     <div className="bfs-payment-total">
       <span>
@@ -216,7 +216,7 @@ export default function AdminPayments({onToast}) {
             <strong>{fmt(link.amountPaid)}</strong>
             <span className={'bfs-app-status '+(link.status==='PAID'?'approved':link.status==='DUPLICATE_PAID'?'rejected':'manual_verification_pending')}>{String(link.status||'PENDING').replaceAll('_',' ')}</span>
             <small>{comparisonLabel(link.amountComparison)}</small>
-            <button className="secondary-btn bfs-sync-one" onClick={()=>syncOne(link)} disabled={saving}><RefreshCw size={13}/> Sync now</button>
+            {canAttachExternal && <button className="secondary-btn bfs-sync-one" onClick={()=>syncOne(link)} disabled={saving}><RefreshCw size={13}/> Sync now</button>}
           </div>
         </article>)
       }

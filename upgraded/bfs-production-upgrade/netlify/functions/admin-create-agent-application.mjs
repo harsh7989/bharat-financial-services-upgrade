@@ -12,7 +12,7 @@ const hash = value => createHash('sha256').update(String(value).toLowerCase().tr
 export default async request => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const admin = await requireUser(request, ['admin']);
+    const admin = await requireUser(request, ['admin','staff']);
     await rateLimit(admin, 'admin-create-agent-application', 20, 60 * 60 * 1000);
     const body = await parseJson(request);
     if (!body) return badRequest('Enter the candidate details.');

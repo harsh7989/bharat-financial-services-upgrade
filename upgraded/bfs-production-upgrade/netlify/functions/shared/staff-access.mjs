@@ -31,7 +31,7 @@ const all = (...ids) => Object.fromEntries(ids.map(id => [id, true]));
 const DEFAULT_STAFF_ROLES = [
   {
     id: 'business_admin', name: 'Business Administrator',
-    description: 'Neeraj’s day-to-day main administrator role. Manages staff and business operations, but cannot claim or replace the separate System Owner account.',
+    description: 'The main day-to-day business administrator role. Manages staff and business operations, but cannot claim or replace the separate System Owner account.',
     agentTypeScope: 'all', leadScope: 'all', systemRole: true,
     permissions: all(...PERMISSION_IDS),
   },
@@ -60,10 +60,22 @@ const DEFAULT_STAFF_ROLES = [
     permissions: all('applications.read','applications.create','applications.review','applications.invitations','payments.read','payments.attach_external','files.read','files.upload','files.delete'),
   },
   {
+    id: 'csc_manager', name: 'Digital Seva / CSC Manager',
+    description: 'Oversees the Digital Seva Partner programme, CSC applications and the CSC customer lead pipeline.',
+    agentTypeScope: 'csc', leadScope: 'all',
+    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','applications.read','applications.create','applications.review','applications.invitations','payments.read','payments.attach_external','files.read','files.upload','files.delete','verification.read','verification.create'),
+  },
+  {
+    id: 'support_executive', name: 'Customer Support Executive',
+    description: 'Handles customer follow-ups on assigned leads and records verification outcomes without access to private notes or finance settings.',
+    agentTypeScope: 'all', leadScope: 'assigned',
+    permissions: all('leads.read_assigned','leads.create','leads.update_assigned','files.read','files.upload','verification.read','verification.create'),
+  },
+  {
     id: 'sales_manager', name: 'Banking Sales Manager',
     description: 'Manages the Banking Sales Representative programme and its customer lead pipeline.',
     agentTypeScope: 'sales', leadScope: 'all',
-    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','applications.read','applications.create','applications.review','applications.invitations','files.read','files.upload','verification.read','verification.create'),
+    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','applications.read','applications.create','applications.review','applications.invitations','payments.read','payments.attach_external','files.read','files.upload','verification.read','verification.create'),
   },
   {
     id: 'finance_officer', name: 'Finance & Payments Officer',
@@ -134,7 +146,7 @@ export function canAssignStaffRole(actor, targetRole) {
   for (const [permission, enabled] of Object.entries(targetRole.permissions || {})) {
     if (enabled === true && actorPermissions[permission] !== true) return false;
   }
-  if (targetRole.agentTypeScope === 'all' && actor.staffRole?.agentTypeScope !== 'all') return false;
+  if (actor.staffRole?.agentTypeScope !== 'all' && targetRole.agentTypeScope !== actor.staffRole?.agentTypeScope) return false;
   if (targetRole.leadScope === 'all' && actor.staffRole?.leadScope !== 'all') return false;
   return targetRole.id !== 'system_owner';
 }
@@ -152,6 +164,15 @@ export function validateRoleDefinition(body, actor) {
   if (requested.some(permission => !PERMISSION_IDS.has(permission))) {
     throw Object.assign(new Error('The role includes an unknown permission.'), { status: 400 });
   }
+  if (requested.includes('leads.update_all') && !requested.includes('leads.read_all')) {
+    throw Object.assign(new Error('Updating all leads also requires permission to read all leads.'), { status: 400 });
+  }
+  if (requested.includes('leads.update_assigned') && !requested.includes('leads.read_assigned')) {
+    throw Object.assign(new Error('Updating assigned leads also requires permission to read assigned leads.'), { status: 400 });
+  }
+  if (requested.includes('leads.internal_notes') && !requested.includes('leads.read_all') && !requested.includes('leads.read_assigned')) {
+    throw Object.assign(new Error('Private lead notes require an explicit lead visibility permission.'), { status: 400 });
+  }
   if (requested.includes('system.manage')) {
     throw Object.assign(new Error('System Owner permissions cannot be assigned to staff roles.'), { status: 403 });
   }
@@ -163,7 +184,7 @@ export function validateRoleDefinition(body, actor) {
         throw Object.assign(new Error('You cannot create a role with permissions you do not have.'), { status: 403 });
       }
     }
-    if (agentTypeScope === 'all' && actor.staffRole?.agentTypeScope !== 'all') {
+    if (actor.staffRole?.agentTypeScope !== 'all' && agentTypeScope !== actor.staffRole?.agentTypeScope) {
       throw Object.assign(new Error('You cannot grant a wider agent-programme scope than your own.'), { status: 403 });
     }
     if (leadScope === 'all' && actor.staffRole?.leadScope !== 'all') {

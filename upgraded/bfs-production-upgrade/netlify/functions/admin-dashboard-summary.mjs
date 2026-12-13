@@ -12,7 +12,7 @@ const currentEnvironment = process.env.CASHFREE_ENV === 'production' ? 'producti
 export default async request => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    const user = await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin','staff']);
 
     const settings = await db.collection('settings').doc('registration').get();
     const configuration = settings.data() || {};

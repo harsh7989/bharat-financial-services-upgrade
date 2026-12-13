@@ -10,7 +10,7 @@ import { audit } from './shared/audit.mjs';
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const user = await requireUser(request, ['admin','agent','applicant']);
+    const user = await requireUser(request, ['admin','agent','applicant','staff']);
     await cleanupExpiredUploadReservations().catch(error=>console.error('upload reservation cleanup',error));
     const body = await parseJson(request);
     if (!body?.fileId) return badRequest('File ID is required.');
@@ -35,7 +35,7 @@ export default async (request) => {
         return badRequest('Application not found or access denied.',403);
       }
     } else {
-      const result=await getLeadForUser(user,pending.leadId); targetRef=result.ref;
+      const result=await getLeadForUser(user,pending.leadId,'files.upload'); targetRef=result.ref;
     }
     if (pending.ownerUid !== user.uid && user.role !== 'admin') return badRequest('You cannot confirm this upload.', 403);
     if (pending.status !== 'pending' || pending.expiresAt < Date.now()) return badRequest('Upload link expired or already used.', 409);

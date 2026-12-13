@@ -8,7 +8,7 @@ const blankCandidate={
  bankName:'',preferredTerritory:'',salesExperience:'',
 };
 
-export default function AdminApplications({onToast}){
+export default function AdminApplications({onToast,canCreate=true,canReview=true,canInvite=true,canReadFiles=true,canUploadFiles=true,canDeleteFiles=true}){
  const [items,setItems]=useState([]);
  const [loading,setLoading]=useState(false);
  const [filter,setFilter]=useState('all');
@@ -110,12 +110,12 @@ export default function AdminApplications({onToast}){
   <div className="page-heading">
    <div><div className="eyebrow dark">AGENT MANAGEMENT</div><h1>Agent applications & onboarding</h1><p>Review online applications or create a candidate record on the applicant’s behalf.</p></div>
    <div className="bfs-app-page-actions">
-    <button className="secondary-btn" onClick={()=>setShowCreate(v=>!v)}><Plus size={15}/>{showCreate?'Close form':'Add candidate manually'}</button>
+    {canCreate&&<button className="secondary-btn" onClick={()=>setShowCreate(v=>!v)}><Plus size={15}/>{showCreate?'Close form':'Add candidate manually'}</button>}
     <button className="secondary-btn" onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button>
    </div>
   </div>
 
-  {showCreate&&<section className="bfs-manual-candidate-panel">
+  {showCreate&&canCreate&&<section className="bfs-manual-candidate-panel">
    <div className="bfs-external-link-heading"><div><b><UserRound size={16}/> Create a candidate record</b><p>The candidate does not need to submit the website form first. This creates an invitation record only; it does not create an account or grant access.</p></div></div>
    {invitation&&<div className="bfs-invitation-result">
     <div><b>Candidate record created</b><p>{invitation.fullName} · {invitation.agentTypeLabel} · {invitation.email} · {invitation.mobile}</p></div>
@@ -180,7 +180,7 @@ export default function AdminApplications({onToast}){
     </div>
 
     {!item.accountClaimed&&<div className="bfs-app-note">Waiting for the candidate to create an account using the invited email, verify it and claim this record with the one-time invitation code. They cannot access the portal or upload documents until this step is complete.</div>}
-    {!item.accountClaimed&&item.source==='admin_manual'&&<button className="secondary-btn bfs-reissue-invite" onClick={()=>reissueInvitation(item)}><KeyRound size={14}/> Issue new invitation code</button>}
+    {!item.accountClaimed&&item.source==='admin_manual'&&canInvite&&<button className="secondary-btn bfs-reissue-invite" onClick={()=>reissueInvitation(item)}><KeyRound size={14}/> Issue new invitation code</button>}
 
     <details className="bfs-app-review-history bfs-applicant-full-details">
      <summary>Full application details</summary>
@@ -199,24 +199,24 @@ export default function AdminApplications({onToast}){
      <span>Fields: {item.automaticVerification?.requiredFields?'Pass':'Fail'}</span><span>Email: {item.automaticVerification?.emailVerified?'Verified':'Pending'}</span>
      <span>Mobile format: {item.automaticVerification?.mobileFormatValid?'Pass':'Fail'}</span><span>Duplicate: {item.automaticVerification?.duplicateCheck?'Clear':'Check'}</span>
      <span>Payment: {item.paymentRequired===false?'Not required':item.automaticVerification?.paymentVerified?'PAID':'PENDING'}</span>
-     <span>Supporting files: {item.documents?.length?'Uploaded':'Required before approval'}</span>
+     <span>Supporting files: {Number(item.documentCount ?? item.documents?.length ?? 0)>0?'Uploaded':'Required before approval'}{!canReadFiles?' · details restricted':''}</span>
     </div>
 
     <div className="bfs-app-documents admin">
-     <div className="bfs-app-doc-head"><div><h4>Applicant documents</h4><p>{item.documents?.length||0} files linked to this application</p></div><FileText size={18}/></div>
+     <div className="bfs-app-doc-head"><div><h4>Applicant documents</h4><p>{Number(item.documentCount ?? item.documents?.length ?? 0)} files linked to this application</p></div><FileText size={18}/></div>
      {item.documents?.length?item.documents.map(file=><div className="bfs-file-row" key={file.fileId}>
       <FileText size={16}/><div className="bfs-file-meta"><b>{file.fileName}</b><small>{file.category} · {file.uploadedAt?new Date(file.uploadedAt).toLocaleDateString('en-IN'):'Date unavailable'}</small></div>
-      {['application/pdf','image/jpeg','image/png'].includes(file.contentType)&&<button type="button" className="bfs-tool-icon" title="Preview" onClick={()=>downloadDocument(item,file,true)}><Eye size={16}/></button>}
-      <button type="button" className="bfs-tool-icon" title="Download" onClick={()=>downloadDocument(item,file)}><Download size={16}/></button>
-      <button type="button" className="bfs-tool-icon" title="Replace" onClick={()=>replaceDocument(item,file)}><Replace size={16}/></button>
-      <button type="button" className="bfs-tool-icon danger" title="Delete" onClick={()=>removeDocument(item,file)}><Trash2 size={16}/></button>
+      {canReadFiles&&['application/pdf','image/jpeg','image/png'].includes(file.contentType)&&<button type="button" className="bfs-tool-icon" title="Preview" onClick={()=>downloadDocument(item,file,true)}><Eye size={16}/></button>}
+      {canReadFiles&&<button type="button" className="bfs-tool-icon" title="Download" onClick={()=>downloadDocument(item,file)}><Download size={16}/></button>}
+      {canReadFiles&&canUploadFiles&&canDeleteFiles&&<button type="button" className="bfs-tool-icon" title="Replace" onClick={()=>replaceDocument(item,file)}><Replace size={16}/></button>}
+      {canDeleteFiles&&<button type="button" className="bfs-tool-icon danger" title="Delete" onClick={()=>removeDocument(item,file)}><Trash2 size={16}/></button>}
      </div>):<p className="bfs-empty">No supporting documents uploaded.</p>}
     </div>
 
     {item.accountClaimed&&['manual_verification_pending','additional_information_requested'].includes(item.status)&&<div className="bfs-review-actions">
-     <button className="bfs-approve" disabled={item.status!=='manual_verification_pending'||!item.documents?.length} title={item.status!=='manual_verification_pending'?'Applicant must submit the requested details first':!item.documents?.length?'Upload at least one supporting document first':''} onClick={()=>review(item,'approve')}><Check size={15}/> Approve</button>
-     <button onClick={()=>review(item,'request_info')}><MessageSquare size={15}/> Request info</button>
-     <button className="bfs-reject" onClick={()=>review(item,'reject')}><XCircle size={15}/> Reject</button>
+     {canReview&&canReadFiles&&<button className="bfs-approve" disabled={item.status!=='manual_verification_pending'||!Number(item.documentCount ?? item.documents?.length ?? 0)} title={item.status!=='manual_verification_pending'?'Applicant must submit the requested details first':!Number(item.documentCount ?? item.documents?.length ?? 0)?'Upload at least one supporting document first':''} onClick={()=>review(item,'approve')}><Check size={15}/> Approve</button>}
+     {canReview&&<button onClick={()=>review(item,'request_info')}><MessageSquare size={15}/> Request info</button>}
+     {canReview&&<button className="bfs-reject" onClick={()=>review(item,'reject')}><XCircle size={15}/> Reject</button>}
     </div>}
     {item.reviewHistory?.length>0&&<details className="bfs-app-review-history"><summary>Review history ({item.reviewHistory.length})</summary>{item.reviewHistory.map((entry,index)=><p key={index}><b>{entry.action?.replaceAll('_',' ')}</b> · {entry.createdAt?new Date(entry.createdAt).toLocaleString('en-IN'):'Date unavailable'} · {entry.reviewedByEmail||'Admin'}{entry.message?' — '+entry.message:''}{entry.reason?' — '+entry.reason:''}</p>)}</details>}
     {item.status==='approved'&&<div className="bfs-info"><Check size={15}/> Agent activated: <b>{item.agentId}</b></div>}

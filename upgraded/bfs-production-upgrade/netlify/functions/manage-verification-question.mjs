@@ -5,7 +5,7 @@ import { json, parseJson, safeString, badRequest, methodNotAllowed } from './sha
 export default async (request) => {
   if (!['POST','PATCH','DELETE'].includes(request.method)) return methodNotAllowed('POST, PATCH, DELETE');
   try {
-    const user=await requireUser(request,['admin']);
+    const user=await requireUser(request, ['admin','staff']);
     const body=await parseJson(request);
     if (!body) return badRequest('Invalid question data.');
     const id=safeString(body.id,60).replace(/[^a-zA-Z0-9_-]/g,'_');

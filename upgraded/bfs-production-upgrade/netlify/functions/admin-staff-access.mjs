@@ -12,7 +12,7 @@ import { audit } from './shared/audit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 const PRIMARY_OWNER_EMAIL = 'harsh.sharma@bharatfinance.capital';
-const ROOT_ROLES = new Set(['admin', 'system_owner']);
+const ROOT_ROLES = new Set(['system_owner']);
 
 function statusError(message, status = 400) {
   return Object.assign(new Error(message), { status });
@@ -35,10 +35,18 @@ async function writeStaffProfileAndClaims(target, role, actor) {
   const nextClaims = { ...previousClaims, role: 'staff', staffRoleId: role.id };
   delete nextClaims.agentType;
   delete nextClaims.agentId;
+  for (const key of ['admin','systemOwner','system_owner','superAdmin','super_admin','isAdmin']) delete nextClaims[key];
 
   const profileRef = db.collection('users').doc(target.uid);
+  const accessRef = db.collection('staffAccess').doc(target.uid);
   const profileSnapshot = await profileRef.get();
   const previousProfile = profileSnapshot.exists ? profileSnapshot.data() : null;
+
+  // Block the old permission snapshot before changing claims.
+  await accessRef.set({
+    active: false, roleId: role.id, validAfter: Math.floor(Date.now() / 1000),
+    status: 'updating', updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
 
   await profileRef.set({
     email: target.email || '',
@@ -62,9 +70,16 @@ async function writeStaffProfileAndClaims(target, role, actor) {
     } catch (revokeError) {
       await adminAuth.updateUser(target.uid, { disabled: true }).catch(() => {});
       await profileRef.set({ staffStatus: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
+      await accessRef.set({ active: false, status: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
       throw statusError('The role was changed but existing sessions could not be revoked. The account has been disabled for safety; resume it after checking Firebase.', 503);
     }
+    await accessRef.set({
+      active: true, roleId: role.id, validAfter: Math.floor(Date.now() / 1000),
+      status: 'active', updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
   } catch (error) {
+    await accessRef.set({ active: false, status: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
+    await adminAuth.updateUser(target.uid, { disabled: true }).catch(() => {});
     try {
       const fields = [
         'email','displayName','role','staffRoleId','staffStatus',
@@ -98,6 +113,13 @@ async function setPendingStaffRole(target, role, actor, newlyCreated) {
   delete nextClaims.staffRoleId;
   delete nextClaims.agentType;
   delete nextClaims.agentId;
+  for (const key of ['admin','systemOwner','system_owner','superAdmin','super_admin','isAdmin']) delete nextClaims[key];
+
+  const accessRef = db.collection('staffAccess').doc(target.uid);
+  await accessRef.set({
+    active: false, roleId: role.id, validAfter: Math.floor(Date.now() / 1000),
+    status: 'pending_verification', updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
 
   const profileRef = db.collection('users').doc(target.uid);
   await profileRef.set({
@@ -115,11 +137,14 @@ async function setPendingStaffRole(target, role, actor, newlyCreated) {
     await adminAuth.revokeRefreshTokens(target.uid);
   } catch (revokeError) {
     await adminAuth.updateUser(target.uid, { disabled: true }).catch(() => {});
+    await accessRef.set({ active: false, status: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
     throw statusError('Existing sessions could not be revoked. The employee account has been disabled for safety.', 503);
   }
   return { verificationLink, passwordSetupLink };
 }
 async function getManagedAccounts() {
+  const ownerMarker = await db.collection('settings').doc('adminBootstrap').get();
+  const ownerUid = ownerMarker.exists ? ownerMarker.data()?.uid : null;
   const users = [];
   let pageToken;
   // The admin UI is intended for a small internal workforce; cap enumeration
@@ -132,6 +157,12 @@ async function getManagedAccounts() {
       const profileSnap = claims.role === 'admin'
         ? null
         : await db.collection('users').doc(user.uid).get();
+      const accessSnap = claims.role === 'staff'
+        ? await db.collection('staffAccess').doc(user.uid).get()
+        : null;
+      const access = accessSnap?.exists ? accessSnap.data() : null;
+      const accessNeedsReactivation = claims.role === 'staff' &&
+        (!access || access.active !== true || access.roleId !== claims.staffRoleId || !Number.isFinite(Number(access.validAfter)));
       const profile = profileSnap?.exists ? profileSnap.data() : {};
       users.push({
         uid: user.uid,
@@ -141,8 +172,9 @@ async function getManagedAccounts() {
         disabled: Boolean(user.disabled),
         role: claims.role,
         staffRoleId: claims.staffRoleId || profile.staffRoleId || profile.pendingStaffRoleId || null,
-        staffStatus: profile.staffStatus || (user.disabled ? 'suspended' : claims.role === 'admin' ? 'system_owner' : claims.role),
-        isSystemOwner: claims.role === 'admin',
+        staffStatus: user.disabled ? 'suspended' : accessNeedsReactivation ? 'needs_reactivation' :
+          profile.staffStatus || (claims.role === 'admin' ? 'legacy_admin' : claims.role),
+        isSystemOwner: user.uid === ownerUid || String(user.email || '').toLowerCase() === PRIMARY_OWNER_EMAIL,
       });
     }
     pageToken = result.pageToken;
@@ -237,7 +269,9 @@ export default async request => {
     }
 
     const targetClaims = target.customClaims || {};
-    if (ROOT_ROLES.has(targetClaims.role || '')) {
+    const ownerMarker = await db.collection('settings').doc('adminBootstrap').get();
+    const ownerUid = ownerMarker.exists ? ownerMarker.data()?.uid : null;
+    if (target.uid === ownerUid || ROOT_ROLES.has(targetClaims.role || '')) {
       throw statusError('The System Owner account cannot be changed from Staff & Permissions.', 403);
     }
     if (target.uid === actor.uid) {
@@ -249,6 +283,10 @@ export default async request => {
       if (!['staff', 'staff_pending'].includes(targetClaims.role)) {
         return badRequest('Only an employee account can be suspended here.', 409);
       }
+      await db.collection('staffAccess').doc(target.uid).set({
+        active: false, status: 'suspended', validAfter: Math.floor(Date.now() / 1000),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
       await adminAuth.updateUser(target.uid, { disabled: true });
       await adminAuth.revokeRefreshTokens(target.uid);
       await profileRef.set({ staffStatus: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -264,6 +302,10 @@ export default async request => {
       if (!activeRole) return badRequest('The employee role is no longer active. Assign an active role first.', 409);
       await adminAuth.revokeRefreshTokens(target.uid);
       await adminAuth.updateUser(target.uid, { disabled: false });
+      await db.collection('staffAccess').doc(target.uid).set({
+        active: true, roleId: activeRole.id, validAfter: Math.floor(Date.now() / 1000),
+        status: 'active', updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
       await profileRef.set({ staffStatus: 'active', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await recordAudit(actor, 'staff.resumed', target.uid, { email, roleId: activeRole.id });
       return json(200, { ok: true, message: 'Employee account re-enabled. They must sign in again.' });
@@ -275,6 +317,10 @@ export default async request => {
       }
       const nextClaims = { ...targetClaims, role: 'unassigned' };
       delete nextClaims.staffRoleId;
+      await db.collection('staffAccess').doc(target.uid).set({
+        active: false, roleId: null, validAfter: Math.floor(Date.now() / 1000),
+        status: 'revoked', updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
       await adminAuth.updateUser(target.uid, { disabled: true });
       await adminAuth.setCustomUserClaims(target.uid, nextClaims);
       try {

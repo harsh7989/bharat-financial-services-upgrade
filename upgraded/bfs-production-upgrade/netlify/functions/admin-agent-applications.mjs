@@ -1,12 +1,15 @@
 import { db } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
 import { normalizeAgentType, agentTypeLabel } from './shared/agent-types.mjs';
+import { hasStaffPermission } from './shared/staff-access.mjs';
 import { json, methodNotAllowed } from './shared/http.mjs';
 
 export default async (request) => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    const user = await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin','staff']);
+    const canReadPayments = user.role === 'admin' || hasStaffPermission(user, 'payments.read');
+    const canReadFiles = user.role === 'admin' || hasStaffPermission(user, 'files.read');
     let applicationsQuery = db.collection('agentApplications');
     if (user.role === 'staff' && user.agentTypeScope !== 'all') {
       applicationsQuery = applicationsQuery.where('agentType', '==', user.agentTypeScope);
@@ -14,6 +17,7 @@ export default async (request) => {
     const snap = await applicationsQuery.orderBy('createdAt','desc').limit(100).get();
     const items = await Promise.all(snap.docs.map(async d => {
       const data = d.data();
+      const { currentOrderId: _currentOrderId, externalPaymentLinkId: _externalPaymentLinkId, ...safeData } = data;
       const [paymentSnap, externalSnap, filesSnap, historySnap] = await Promise.all([
         data.currentOrderId ? db.collection('payments').doc(data.currentOrderId).get() : Promise.resolve(null),
         data.externalPaymentLinkId ? db.collection('externalPaymentLinks').doc(data.externalPaymentLinkId).get() : Promise.resolve(null),
@@ -40,22 +44,23 @@ export default async (request) => {
       const agentType = normalizeAgentType(data.agentType);
       return {
         id: d.id,
-        ...data,
+        ...safeData,
         agentType,
         agentTypeLabel: agentTypeLabel(agentType),
         source: data.source || 'online',
         accountClaimed: Boolean(data.uid && data.accountClaimStatus !== 'pending'),
         paymentRequired: data.paymentRequired !== undefined ? Boolean(data.paymentRequired) : Number(data.registrationFee ?? 499) > 0,
         createdAt: data.createdAt?.toMillis?.() || null,
-        payment,
-        documents: filesSnap.docs.map(f => ({
+        ...(canReadPayments ? { payment } : {}),
+        documentCount: filesSnap.size,
+        documents: canReadFiles ? filesSnap.docs.map(f => ({
           fileId: f.id,
           fileName: f.data().fileName,
           contentType: f.data().contentType,
           category: f.data().category,
           size: f.data().size,
           uploadedAt: f.data().uploadedAt?.toMillis?.() || null,
-        })),
+        })) : [],
         reviewHistory: historySnap.docs.map(h => ({
           ...h.data(),
           createdAt: h.data().createdAt?.toMillis?.() || null,

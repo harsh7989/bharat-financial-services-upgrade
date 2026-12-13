@@ -3,9 +3,27 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function role() { return signedIn() ? request.auth.token.role : null; }
-    function isAdmin() { return role() == 'admin'; }
+    function systemOwnerMarkerPath() {
+      return /databases/$(database)/documents/settings/adminBootstrap;
+    }
+    function isAdmin() {
+      return role() == 'admin'
+        && exists(systemOwnerMarkerPath())
+        && get(systemOwnerMarkerPath()).data.uid == request.auth.uid;
+    }
     function isAgent() { return role() == 'agent'; }
-    function isStaff() { return role() == 'staff' && request.auth.token.staffRoleId is string; }
+    function staffAccessPath() {
+      return /databases/$(database)/documents/staffAccess/$(request.auth.uid);
+    }
+    function staffAccessValid() {
+      return role() == 'staff'
+        && request.auth.token.staffRoleId is string
+        && exists(staffAccessPath())
+        && get(staffAccessPath()).data.active == true
+        && get(staffAccessPath()).data.roleId == request.auth.token.staffRoleId
+        && request.auth.token.auth_time >= get(staffAccessPath()).data.validAfter;
+    }
+    function isStaff() { return staffAccessValid(); }
     function staffRolePath() {
       return /databases/$(database)/documents/staffRoles/$(request.auth.token.staffRoleId);
     }
@@ -42,6 +60,10 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+    match /staffAccess/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list, create, update, delete: if false;
     }
