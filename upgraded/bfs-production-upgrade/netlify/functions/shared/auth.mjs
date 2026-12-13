@@ -1,6 +1,7 @@
 import { adminAuth, db } from './admin.mjs';
 import { originAllowed } from './http.mjs';
 import { getStaffRole, hasStaffPermission } from './staff-access.mjs';
+import { normalizeAgentType } from './agent-types.mjs';
 
 const STAFF_ROUTE_PERMISSIONS = {
   'admin-dashboard-summary': ['dashboard.read'],
@@ -95,6 +96,22 @@ export async function getLeadForUser(user, leadId) {
     return { ref, lead: { ...lead, id: leadId } };
   }
   throw denied('You do not have permission to access this customer lead.');
+}
+
+export async function getApplicationForUser(user, applicationId, requiredPermission = 'applications.read') {
+  const ref = db.collection('agentApplications').doc(String(applicationId || ''));
+  const snap = await ref.get();
+  if (!snap.exists) throw Object.assign(new Error('Agent application not found.'), { status: 404 });
+  const application = snap.data();
+  if (user.role === 'admin') return { ref, application, snap };
+  if (user.role !== 'staff' || !hasStaffPermission(user, requiredPermission)) {
+    throw denied('You do not have permission to access this agent application.');
+  }
+  const scope = user.staffRole?.agentTypeScope || 'none';
+  if (scope !== 'all' && scope !== normalizeAgentType(application.agentType)) {
+    throw denied('This staff role is limited to a different agent programme.');
+  }
+  return { ref, application, snap };
 }
 
 export function errorStatus(error) {
