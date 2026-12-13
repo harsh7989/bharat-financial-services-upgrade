@@ -207,6 +207,6 @@ export default function LeadTools({lead,user,onToast}) {
       <button className="bfs-action-primary" type="button" disabled={working} onClick={generateFinalFile}>{working?'Working…':'Generate Final Customer File (PDF)'}</button>
       {files.generatedFiles.length?files.generatedFiles.map(f=><FileRow file={f} kind="generated" key={f.fileId}/>):<p className="bfs-empty">No final PDF generated yet.</p>}
     </>}
- type="button" onClick={refreshFiles}><RefreshCw size={14}/> Refresh file list</button>
+    <button className="bfs-refresh" type="button" onClick={refreshFiles}><RefreshCw size={14}/> Refresh file list</button>
   </section>;
 }
