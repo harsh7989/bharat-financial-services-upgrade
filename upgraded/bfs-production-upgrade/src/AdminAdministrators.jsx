@@ -20,7 +20,7 @@ function accountDescription(account) {
     return 'This Firebase account is disabled. Enable it in Firebase Authentication before continuing.';
   }
   if (account.role === 'admin' && account.emailVerified) {
-    return 'Full administrator access is already active. Both additional administrators use the same role and permissions.';
+    return 'Full administrator access is already active. This account uses the same role and permissions as the primary administrator.';
   }
   if (account.role === 'admin') {
     return 'The administrator role is already present, but the email still needs verification. Generate a verification link and have the user open it.';
@@ -108,7 +108,7 @@ export default function AdminAdministrators({ onToast }) {
         <div>
           <div className="eyebrow dark">ADMIN ACCESS</div>
           <h1>Administrator accounts</h1>
-          <p>Verify and activate the two additional Bharat Financial Services administrators.</p>
+          <p>Verify and activate the approved additional Bharat Financial Services administrator.</p>
         </div>
         <button className="secondary-btn" type="button" onClick={load} disabled={loading || Boolean(busyEmail)}>
           <RefreshCw size={15}/> {loading ? 'Refreshing…' : 'Refresh status'}
@@ -119,7 +119,7 @@ export default function AdminAdministrators({ onToast }) {
         <ShieldCheck size={20}/>
         <div>
           <b>Restricted administrator provisioning</b>
-          <p>Only Neeraj Saxena and Anmol Saxena’s exact email addresses are accepted here. Both must verify their email before receiving the same full admin role. Passwords are neither displayed nor changed.</p>
+          <p>Only Neeraj Saxena’s exact email address is accepted here. The account must verify its email before receiving the same full admin role. Passwords are neither displayed nor changed.</p>
         </div>
       </div>
 
