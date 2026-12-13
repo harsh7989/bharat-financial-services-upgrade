@@ -48,6 +48,8 @@ function App(){
    setView('overview');
   }else if(identityChanged&&next.rawRole==='applicant'){
    setView('applicant');
+   // Registration is complete; the applicant portal now owns the next step.
+   setApplicationOpen(false);
   }
  },e=>{console.error('Authentication error',e);setError(e.message);setAuthLoading(false);}),[]);
  useEffect(()=>{
