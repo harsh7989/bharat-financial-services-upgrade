@@ -26,7 +26,7 @@ const STAFF_ROUTE_PERMISSIONS = {
   'file-job-status': ['files.read'],
   'log-lead-share': ['leads.read_all', 'leads.read_assigned'],
   'list-application-files': ['applications.read', 'files.read'],
-  'admin-staff-access': ['staff.read', 'staff.manage'],
+  'admin-staff-access': ['staff.read', 'staff.manage', 'roles.manage'],
 };
 
 function denied(message = 'You do not have permission to perform this action.') {
