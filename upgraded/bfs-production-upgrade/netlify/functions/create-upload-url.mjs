@@ -1,5 +1,5 @@
 import { db, FieldValue } from './shared/admin.mjs';
-import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getLeadForUser, getApplicationForUser, errorStatus } from './shared/auth.mjs';
 import { signedPut } from './shared/r2.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
@@ -20,9 +20,22 @@ export default async (request) => {
     const applicationId = safeString(body.applicationId, 100);
     let lead = null; let application = null;
     if (applicationId) {
-      const appRef=db.collection('agentApplications').doc(applicationId); const appSnap=await appRef.get();
-      if(!appSnap.exists || (user.role!=='admin' && appSnap.data().uid!==user.uid)) return badRequest('Application not found or access denied.',403);
-      application={ref:appRef,data:appSnap.data()};
+      if (user.role === 'admin') {
+        const appRef=db.collection('agentApplications').doc(applicationId);
+        const appSnap=await appRef.get();
+        if(!appSnap.exists)return badRequest('Application not found or access denied.',403);
+        application={ref:appRef,data:appSnap.data()};
+      } else if (user.role === 'applicant') {
+        const appRef=db.collection('agentApplications').doc(applicationId);
+        const appSnap=await appRef.get();
+        if(!appSnap.exists||appSnap.data().uid!==user.uid)return badRequest('Application not found or access denied.',403);
+        application={ref:appRef,data:appSnap.data()};
+      } else if (user.role === 'staff') {
+        const scoped = await getApplicationForUser(user, applicationId, 'files.upload');
+        application={ref:scoped.ref,data:scoped.application};
+      } else {
+        return badRequest('Application not found or access denied.',403);
+      }
       if(user.role==='applicant' && !['payment_pending','manual_verification_pending','additional_information_requested'].includes(application.data.status)) return badRequest('Documents cannot be uploaded in the current application state.',409);
     } else {
       if(user.role==='applicant') return badRequest('Applicants can upload files only to their own application.');
