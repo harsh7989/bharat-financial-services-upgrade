@@ -1,0 +1,66 @@
+name: Deploy Firestore rules and indexes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [production-upgrade-review]
+    paths:
+      - upgraded/bfs-production-upgrade/firestore.rules
+      - upgraded/bfs-production-upgrade/firestore.indexes.json
+      - upgraded/bfs-production-upgrade/firebase.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firestore-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: upgraded/bfs-production-upgrade
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: production-upgrade-review 
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Deploy rules and indexes
+        shell: bash
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SA_JSON:-}" ]; then
+            echo "::error::Secret FIREBASE_DEPLOY_SERVICE_ACCOUNT is not set."
+            exit 1
+          fi
+          umask 077
+          KEY="$RUNNER_TEMP/firebase-deploy-key.json"
+          printf '%s' "$SA_JSON" > "$KEY"
+          PROJECT_ID="$(jq -r '.project_id // empty' "$KEY")"
+          if [ -z "$PROJECT_ID" ]; then
+            echo "::error::The secret does not look like a service account key (no project_id)."
+            exit 1
+          fi
+          echo "Deploying firestore.rules and firestore.indexes.json to project: $PROJECT_ID"
+          export GOOGLE_APPLICATION_CREDENTIALS="$KEY"
+          npx --yes firebase-tools@14.5.0 deploy \
+            --only firestore:rules,firestore:indexes \
+            --project "$PROJECT_ID" \
+            --non-interactive 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          grep -q "Deploy complete" "$RUNNER_TEMP/deploy.log" || {
+            echo "::error::Firebase did not report 'Deploy complete'."
+            exit 1
+          }
+
+      - name: Remove credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-deploy-key.json"
