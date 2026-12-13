@@ -14,9 +14,9 @@ function timestampMillis(value) {
 export default async (request) => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    const user=await requireUser(request,['admin']);
+    const user=await requireUser(request,['admin','staff']);
     const url=new URL(request.url); const jobId=url.searchParams.get('jobId'); const leadId=url.searchParams.get('leadId');
-    await getLeadForUser(user,leadId);
+    await getLeadForUser(user,leadId,'files.read');
     const snap=await db.collection('fileJobs').doc(String(jobId||'')).get();
     if (!snap.exists || snap.data().leadId!==leadId || snap.data().createdByUid!==user.uid) return json(404,{error:'PDF job not found.'});
     const d=snap.data();

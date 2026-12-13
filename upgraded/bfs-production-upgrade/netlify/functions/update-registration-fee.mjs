@@ -12,6 +12,9 @@ export default async request => {
     const requestedAgentType = body?.agentType || 'csc';
     if (!['csc', 'sales'].includes(requestedAgentType)) return badRequest('Choose a valid agent programme.');
     const agentType = normalizeAgentType(requestedAgentType);
+    if (user.role === 'staff' && user.agentTypeScope !== 'all' && user.agentTypeScope !== agentType) {
+      return badRequest('This staff role can only manage fees for its assigned agent programme.', 403);
+    }
     if (body?.fee === undefined || body?.fee === null || String(body.fee).trim() === '') {
       return badRequest('Enter a fee amount. Use 0 only when the programme is intentionally free.');
     }
