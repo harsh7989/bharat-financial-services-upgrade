@@ -38,7 +38,23 @@ const counts = {
   wouldRemoveEmptyFields: 0,
   alreadyClean: 0,
   failed: 0,
+  verificationScanned: 0,
+  remainingLegacyFields: 0,
+  migrationMarkerCompleted: false,
 };
+
+const migrationMarkerRef = db.collection('settings').doc('leadInternalNotesMigration');
+
+// Close direct lead reads for staff and agents while the migration is running.
+// If the process stops or any document fails, the marker stays false.
+if (APPLY) {
+  await migrationMarkerRef.set({
+    completed: false,
+    status: 'running',
+    startedAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
 
 let cursor = null;
 
@@ -145,6 +161,55 @@ while (true) {
 
   cursor = page.docs[page.docs.length - 1];
   if (page.size < PAGE_SIZE) break;
+}
+
+// Verify the entire collection after applying changes. The marker is only
+// opened when a second full scan proves that no lead still has the legacy
+// internal field on the agent-readable lead document.
+if (APPLY && counts.failed === 0) {
+  let verifyCursor = null;
+
+  while (true) {
+    let verifyQuery = db.collection('leads')
+      .orderBy(FieldPath.documentId())
+      .limit(PAGE_SIZE);
+
+    if (verifyCursor) verifyQuery = verifyQuery.startAfter(verifyCursor);
+
+    const page = await verifyQuery.get();
+    if (page.empty) break;
+
+    counts.verificationScanned += page.size;
+    for (const leadDoc of page.docs) {
+      if (Object.prototype.hasOwnProperty.call(leadDoc.data(), 'internal')) {
+        counts.remainingLegacyFields++;
+      }
+    }
+
+    verifyCursor = page.docs[page.docs.length - 1];
+    if (page.size < PAGE_SIZE) break;
+  }
+
+  if (counts.remainingLegacyFields === 0) {
+    await migrationMarkerRef.set({
+      completed: true,
+      status: 'complete',
+      completedAt: FieldValue.serverTimestamp(),
+      verifiedAt: FieldValue.serverTimestamp(),
+      verifiedLeadCount: counts.verificationScanned,
+      migrationCounts: {
+        scanned: counts.scanned,
+        legacyFieldsFound: counts.legacyFieldsFound,
+        copied: counts.copied,
+        preservedExistingNotes: counts.preservedExistingNotes,
+        emptyFieldsRemoved: counts.emptyFieldsRemoved,
+      },
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    counts.migrationMarkerCompleted = true;
+  } else {
+    counts.failed++;
+  }
 }
 
 console.log(JSON.stringify(counts, null, 2));

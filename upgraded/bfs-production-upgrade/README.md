@@ -54,6 +54,29 @@ Employee onboarding: choose **Add an employee**, enter the employee's name and w
 
 The `staffRoles` documents are authoritative for employee permissions. Custom claims carry only the staff role identifier; server functions and Firestore rules independently validate permissions, programme scope and assigned-record scope. A backend-only `staffAccess/{uid}` record also tracks whether the employee is active, which role is current, and the earliest permitted authentication time. Suspension, revocation and role changes invalidate old sessions at both the Netlify and Firestore layers. Changes to staff roles are audit logged.
 
+### Required legacy lead-note security migration
+
+Before staff or agents can read lead documents directly from Firestore under the new rules, migrate legacy `leads.internal` fields into the backend-only `leads/{leadId}/adminNotes/current` subcollection. The Firestore rules now fail closed: until the migration script completes and verifies a full second scan, only the System Owner can read lead documents directly. Existing staff/agent lead views will therefore remain unavailable until this migration is completed.
+
+Run this from `upgraded/bfs-production-upgrade` in a trusted shell with the existing Firebase service-account credential supplied through the local `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable. Never paste the credential into chat, source control or command history.
+
+First run a dry run and inspect the counts:
+
+```bash
+node scripts/migrate-internal-notes.mjs
+```
+
+Then, after backing up Firestore and confirming the dry-run results, apply the migration:
+
+```bash
+node scripts/migrate-internal-notes.mjs --apply
+```
+
+The apply run closes the migration marker before changing records, preserves any existing non-empty adminNotes, removes legacy `internal` fields, then scans the full leads collection again. It sets `settings/leadInternalNotesMigration.completed = true` only when the verification scan finds zero remaining legacy fields and no migration failures. Confirm the output shows `failed: 0`, `remainingLegacyFields: 0` and `migrationMarkerCompleted: true`. Do not manually create or edit this marker. If the script fails, staff and agent direct lead reads remain blocked; inspect the credential/permission problem and safely rerun the script.
+
+After verifying success, unset the local credential variable. Do not share or upload it.
+
+
 For emergency recovery only, a trusted operator may use `scripts/set-user-role.mjs` from Cloud Shell/local shell with `FIREBASE_SERVICE_ACCOUNT_JSON` stored securely in that shell. Never expose general role assignment through a public endpoint or browser UI.
 
 Seed the editable telephone verification questionnaire once:

@@ -6,6 +6,13 @@ service cloud.firestore {
     function systemOwnerMarkerPath() {
       return /databases/$(database)/documents/settings/adminBootstrap;
     }
+    function leadInternalNotesMigrationPath() {
+      return /databases/$(database)/documents/settings/leadInternalNotesMigration;
+    }
+    function leadInternalNotesMigrationComplete() {
+      return exists(leadInternalNotesMigrationPath())
+        && get(leadInternalNotesMigrationPath()).data.get('completed', false) == true;
+    }
     function isAdmin() {
       return role() == 'admin'
         && exists(systemOwnerMarkerPath())
@@ -52,7 +59,12 @@ service cloud.firestore {
     }
 
     match /leads/{leadId} {
-      allow read: if isAdmin() || (isAgent() && leadOwner()) || (isStaff() && staffCanReadLead());
+      // Non-owner reads stay closed until every legacy lead.internal field has
+      // been moved into backend-only adminNotes subcollections and verified.
+      allow read: if isAdmin() || (
+        leadInternalNotesMigrationComplete()
+        && ((isAgent() && leadOwner()) || (isStaff() && staffCanReadLead()))
+      );
       allow create, update, delete: if false;
       match /{subcollection}/{documentId} {
         allow read, write: if false;
