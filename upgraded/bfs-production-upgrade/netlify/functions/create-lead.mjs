@@ -26,7 +26,11 @@ export default async (request) => {
     const displayName = safeString(profile.data()?.displayName || user.claims.name || user.email, 100);
     const isAdminCreator = user.role === 'admin';
     const isStaffCreator = user.role === 'staff';
-    const agentType = user.role === 'agent' ? (user.claims.agentType === 'sales' ? 'sales' : 'csc') : null;
+    const agentType = user.role === 'agent'
+      ? (user.claims.agentType === 'sales' ? 'sales' : 'csc')
+      : isStaffCreator && ['csc', 'sales'].includes(user.agentTypeScope)
+        ? user.agentTypeScope
+        : null;
     const agentTypeLabel = isAdminCreator
       ? 'Administrator'
       : isStaffCreator

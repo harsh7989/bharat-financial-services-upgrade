@@ -125,8 +125,16 @@ export function subscribeLeads(user, onData, onError) {
   if (user.rawRole === 'admin' || user.permissions?.includes('leads.read_all')) {
     q = query(ref);
   } else if (user.rawRole === 'staff') {
-    if (!user.permissions?.includes('leads.read_assigned')) return () => {};
-    q = query(ref, or(where('ownerUid', '==', user.uid), where('assignedStaffUids', 'array-contains', user.uid)));
+    const scope = user.agentTypeScope || 'all';
+    const scopeFilters = scope === 'all' ? [] : [where('agentType', '==', scope)];
+    if (user.permissions?.includes('leads.read_all')) {
+      q = query(ref, ...scopeFilters);
+    } else if (user.permissions?.includes('leads.read_assigned')) {
+      q = query(ref, ...scopeFilters, or(
+        where('ownerUid', '==', user.uid),
+        where('assignedStaffUids', 'array-contains', user.uid)
+      ));
+    } else return () => {};
   } else {
     q = query(ref, where('ownerUid', '==', user.uid));
   }

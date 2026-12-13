@@ -20,9 +20,17 @@ service cloud.firestore {
       return signedIn() && resource.data.assignedStaffUids is list
         && resource.data.assignedStaffUids.hasAny([request.auth.uid]);
     }
+    function staffProgrammeMatchesLead() {
+      let scope = get(staffRolePath()).data.agentTypeScope;
+      return scope == 'all'
+        || resource.data.agentType == scope
+        || (!resource.data.keys().hasAny(['agentType']) && (leadOwner() || leadAssignedToStaff()));
+    }
     function staffCanReadLead() {
-      return staffHas('leads.read_all')
-        || (staffHas('leads.read_assigned') && (leadOwner() || leadAssignedToStaff()));
+      return staffProgrammeMatchesLead() && (
+        staffHas('leads.read_all')
+        || (staffHas('leads.read_assigned') && (leadOwner() || leadAssignedToStaff()))
+      );
     }
 
     match /leads/{leadId} {
