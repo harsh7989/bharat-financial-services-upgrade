@@ -44,7 +44,7 @@ export default async request => {
     const [
       totalLeads,newLeads,contacted,processing,approved,rejected,
       totalAgents,totalSalesAgents,totalApplications,
-      approvedApplications,rejectedApplications,paidPayments,settings,
+      approvedApplications,rejectedApplications,paidPayments,
       externalLinkCount,
     ] = await Promise.all([
       count(leads),
