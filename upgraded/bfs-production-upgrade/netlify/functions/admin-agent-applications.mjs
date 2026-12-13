@@ -10,12 +10,38 @@ export default async (request) => {
     const user = await requireUser(request, ['admin','staff']);
     const canReadPayments = user.role === 'admin' || hasStaffPermission(user, 'payments.read');
     const canReadFiles = user.role === 'admin' || hasStaffPermission(user, 'files.read');
-    let applicationsQuery = db.collection('agentApplications');
+    const applicationsCollection = db.collection('agentApplications');
+    let applicationDocs = [];
     if (user.role === 'staff' && user.agentTypeScope !== 'all') {
-      applicationsQuery = applicationsQuery.where('agentType', '==', user.agentTypeScope);
+      const scope = user.agentTypeScope;
+      if (scope === 'sales') {
+        // Sales applications have an explicit type and use the scoped composite index.
+        const snap = await applicationsCollection
+          .where('agentType', '==', 'sales')
+          .orderBy('createdAt', 'desc')
+          .limit(100)
+          .get();
+        applicationDocs = snap.docs;
+      } else if (scope === 'csc') {
+        // Missing agentType is a legacy CSC application. Firestore cannot query
+        // for a missing field, so scan newest pages and normalize before returning.
+        let cursor = null;
+        while (applicationDocs.length < 100) {
+          let pageQuery = applicationsCollection.orderBy('createdAt', 'desc').limit(100);
+          if (cursor) pageQuery = pageQuery.startAfter(cursor);
+          const page = await pageQuery.get();
+          if (page.empty) break;
+          const matching = page.docs.filter(doc => normalizeAgentType(doc.data().agentType) === 'csc');
+          applicationDocs.push(...matching.slice(0, 100 - applicationDocs.length));
+          if (page.size < 100) break;
+          cursor = page.docs[page.docs.length - 1];
+        }
+      }
+    } else {
+      const snap = await applicationsCollection.orderBy('createdAt', 'desc').limit(100).get();
+      applicationDocs = snap.docs;
     }
-    const snap = await applicationsQuery.orderBy('createdAt','desc').limit(100).get();
-    const items = await Promise.all(snap.docs.map(async d => {
+    const items = await Promise.all(applicationDocs.map(async d => {
       const data = d.data();
       const { currentOrderId: _currentOrderId, externalPaymentLinkId: _externalPaymentLinkId, externalPaymentStatus: _externalPaymentStatus, externalPaymentAmountPaid: _externalPaymentAmountPaid, externalPaymentExpectedAmount: _externalPaymentExpectedAmount, externalPaymentAmountComparison: _externalPaymentAmountComparison, paymentOrderId: _paymentOrderId, paymentStatus: _paymentStatus, paymentVerified: _paymentVerified, paymentLinkId: _paymentLinkId, paymentAmount: _paymentAmount, paymentMethod: _paymentMethod, automaticVerification: rawAutomaticVerification, ...safeData } = data;
       const [paymentSnap, externalSnap, filesSnap, historySnap] = await Promise.all([
