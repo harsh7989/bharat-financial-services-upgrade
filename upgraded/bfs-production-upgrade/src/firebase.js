@@ -37,7 +37,7 @@ export function watchAuth(callback, onError = console.error) {
         uid: firebaseUser.uid, email: firebaseUser.email || '', username: firebaseUser.email || '',
         name: profile.displayName || firebaseUser.displayName || firebaseUser.email || 'User',
         role, rawRole, agentId: token.claims.agentId || profile.agentId || null,
-        label: rawRole === 'admin' ? 'Main Admin' : rawRole === 'agent' ? (role === 'sales' ? 'Sales Agent' : 'CSC Agent') : 'Applicant',
+        label: rawRole === 'admin' ? 'Administrator' : rawRole === 'agent' ? (role === 'sales' ? 'Sales Agent' : 'CSC Agent') : 'Applicant',
         emailVerified: firebaseUser.emailVerified,
       });
     } catch (error) { onError(error); callback(null); }
