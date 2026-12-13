@@ -44,13 +44,13 @@ No paid application subscription is required by this source code. This does **no
 5. Deploy indexes with `firebase deploy --only firestore:rules,firestore:indexes` if using Firebase CLI. There are no required composite indexes in this revision; the index file is included for consistency.
 6. Create the first admin user in **Authentication → Users** (or register through the application after the first staging deployment). Copy that user's Firebase UID.
 7. Create a Firebase service-account private key from **Project settings → Service accounts**. Store the entire JSON securely as the Netlify variable `FIREBASE_SERVICE_ACCOUNT_JSON`; never put it in `VITE_` variables, the source repository, or this chat.
-8. Assign the initial `admin` role only from a trusted local shell/Cloud Shell using `scripts/set-user-role.mjs`. This is a **break-glass procedure for initial setup or account recovery only**; do not expose role assignment through a public endpoint or browser UI. Set `FIREBASE_SERVICE_ACCOUNT_JSON` in that trusted shell, then run:
+8. The initial primary administrator can use the one-time `bootstrap-admin` screen only when signed in to the fixed owner mailbox `harsh.sharma@bharatfinance.capital`. The Netlify function verifies the Firebase ID token, exact email identity, Firebase email-verification state and enabled status; an atomic Firestore marker prevents a different UID from claiming initial setup. No `ADMIN_BOOTSTRAP_EMAIL` environment variable is required. The browser cannot submit another email or UID. Other user roles must still be assigned only from a trusted local shell/Cloud Shell using `scripts/set-user-role.mjs`; store `FIREBASE_SERVICE_ACCOUNT_JSON` in that trusted shell, never in browser code or Git.
 
 ```bash
 node scripts/set-user-role.mjs FIREBASE_AUTH_UID admin "Admin Name"
 ```
 
-The user must sign out and sign back in to refresh the custom claim. Never allow a browser user to set their own role.
+After role assignment, the user must sign out and sign back in (or refresh the ID token) so Firebase issues a token with the new custom claim. Never allow arbitrary browser users to set their own role.
 
 Seed the editable telephone verification questionnaire once:
 

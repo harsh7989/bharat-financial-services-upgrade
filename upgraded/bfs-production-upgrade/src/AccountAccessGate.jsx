@@ -105,7 +105,7 @@ export default function AccountAccessGate({ user, onLogout, applicantFallback = 
       <span className="bfs-access-icon"><ShieldCheck size={22}/></span>
       <div className="bfs-access-eyebrow">BHARAT FINANCIAL SERVICES</div>
       <h1>Administrator account setup</h1>
-      <p>This login is recognized as the configured primary administrator account. It will not be treated as an agent or CSC applicant.</p>
+      <p>This login is recognized as the primary administrator account. It will not be treated as an agent or CSC applicant.</p>
       <div className="bfs-access-account"><UserRound size={16}/><span>{user.email}</span></div>
       {!status.emailVerified && <div className="bfs-access-warning"><AlertCircle size={16}/><span>Verify this email address before administrator access can be activated.</span></div>}
       {status.disabled && <div className="bfs-access-warning"><AlertCircle size={16}/><span>This Firebase account is disabled. Ask the project owner to enable it.</span></div>}
@@ -128,7 +128,6 @@ export default function AccountAccessGate({ user, onLogout, applicantFallback = 
     <span className="bfs-access-icon warning"><LockKeyhole size={22}/></span>
     <h1>Account access has not been assigned</h1>
     <p>You are signed in successfully, but this Firebase account does not have an administrator or agent role. This is not an agent application, and no CSC application has been started.</p>
-    {status?.configured === false && <p className="bfs-access-inline-error">The initial administrator email is not configured on the server. Set ADMIN_BOOTSTRAP_EMAIL in the Netlify function environment for the approved primary administrator account.</p>}
     {error && <p className="bfs-access-inline-error">{error}</p>}
     <div className="bfs-access-actions">
       <button className="secondary-btn" type="button" onClick={refreshStatus} disabled={busy||loading}><RefreshCw size={15}/> Check again</button>

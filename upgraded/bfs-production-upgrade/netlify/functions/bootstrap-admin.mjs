@@ -1,13 +1,13 @@
-import { timingSafeEqual } from 'node:crypto';
 import { adminAuth, db, FieldValue } from './shared/admin.mjs';
+import { rateLimit } from './shared/rate-limit.mjs';
 import { originAllowed, json, methodNotAllowed } from './shared/http.mjs';
 import { audit } from './shared/audit.mjs';
 
 const BOOTSTRAP_MARKER = db.collection('settings').doc('adminBootstrap');
-
-function bootstrapEmail() {
-  return String(process.env.ADMIN_BOOTSTRAP_EMAIL || '').trim().toLowerCase();
-}
+// This is the existing primary owner mailbox established for the BFS workspace.
+// It is deliberately fixed in server code so the initial-admin recovery path
+// does not depend on a manually added Netlify environment variable.
+const PRIMARY_ADMIN_EMAIL = 'harsh.sharma@bharatfinance.capital';
 
 function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -20,7 +20,7 @@ function authError(message, status = 401) {
 async function signedInUser(request) {
   const header = request.headers.get('authorization') || '';
   const match = header.match(/^Bearer\s+(.+)$/i);
-  if (!match) throw authError('Sign in to the configured administrator account first.');
+  if (!match) throw authError('Sign in to the primary administrator account first.');
 
   let decoded;
   try {
@@ -29,27 +29,20 @@ async function signedInUser(request) {
     throw authError('Your Firebase session is invalid or expired. Sign in again.');
   }
 
-  if (!decoded.uid || !decoded.email) throw authError('The signed-in Firebase account does not have a verified email identity.', 403);
-  return { decoded, user: await adminAuth.getUser(decoded.uid) };
+  const identityEmail = String(decoded.email || '').trim().toLowerCase();
+  if (!decoded.uid || !identityEmail || !decoded.email_verified || identityEmail !== PRIMARY_ADMIN_EMAIL) {
+    throw authError('This verified Firebase account is not the configured primary administrator.', 403);
+  }
+
+  const user = await adminAuth.getUser(decoded.uid);
+  if (String(user.email || '').trim().toLowerCase() !== PRIMARY_ADMIN_EMAIL) {
+    throw authError('The signed-in Firebase account does not match the primary administrator identity.', 403);
+  }
+  return { decoded, user };
 }
 
 async function statusFor(request) {
   const { decoded, user } = await signedInUser(request);
-  const allowedEmail = bootstrapEmail();
-  const configured = isValidEmail(allowedEmail);
-  const isBootstrapEmail = configured &&
-    String(decoded.email || '').trim().toLowerCase() === allowedEmail &&
-    String(user.email || '').trim().toLowerCase() === allowedEmail;
-
-  if (!configured || !isBootstrapEmail) {
-    return json(200, {
-      configured,
-      isBootstrapEmail: false,
-      canBootstrap: false,
-      alreadyAdmin: decoded.role === 'admin' || user.customClaims?.role === 'admin',
-    });
-  }
-
   const markerSnap = await BOOTSTRAP_MARKER.get();
   const marker = markerSnap.exists ? markerSnap.data() : null;
   const locked = Boolean(marker?.uid && marker.uid !== user.uid);
@@ -66,7 +59,7 @@ async function statusFor(request) {
     locked,
     canBootstrap: !disabled && emailVerified && !locked && !alreadyAdmin,
     message: disabled
-      ? 'This Firebase account is disabled. Ask an administrator to review it.'
+      ? 'This Firebase account is disabled. Ask the project owner to review it.'
       : locked
         ? 'Initial administrator setup has already been claimed by a different account.'
         : !emailVerified
@@ -75,15 +68,6 @@ async function statusFor(request) {
             ? 'Administrator permissions are already assigned to this account.'
             : 'This verified account is eligible for initial administrator activation.',
   });
-}
-
-async function verifyLegacySecret(request) {
-  const expected = process.env.ADMIN_BOOTSTRAP_SECRET || '';
-  const supplied = request.headers.get('x-bootstrap-secret') || '';
-  if (!expected || !supplied) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(supplied);
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 async function reserveBootstrap(user) {
@@ -98,9 +82,9 @@ async function reserveBootstrap(user) {
     }
     transaction.set(BOOTSTRAP_MARKER, {
       uid: user.uid,
-      email: user.email,
+      email: PRIMARY_ADMIN_EMAIL,
       createdAt: FieldValue.serverTimestamp(),
-      source: 'verified-email-bootstrap',
+      source: 'fixed-primary-email-bootstrap',
     });
   });
 }
@@ -108,6 +92,9 @@ async function reserveBootstrap(user) {
 async function grantBootstrapAdmin(user, actorEmail) {
   if (user.disabled) throw authError('This Firebase account is disabled. Enable it before continuing.', 403);
   if (!user.emailVerified) throw authError('Verify this email address before activating administrator access.', 403);
+  if (String(user.email || '').trim().toLowerCase() !== PRIMARY_ADMIN_EMAIL) {
+    throw authError('This Firebase account is not the primary administrator.', 403);
+  }
 
   await reserveBootstrap(user);
 
@@ -128,8 +115,6 @@ async function grantBootstrapAdmin(user, actorEmail) {
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   } catch (error) {
-    // Restore the previous claims if profile synchronization fails. The
-    // bootstrap marker remains owned by this UID so the same account can retry.
     try { await adminAuth.setCustomUserClaims(user.uid, previousClaims); }
     catch (rollbackError) { console.error('bootstrap-admin claim rollback failed', rollbackError); }
     throw error;
@@ -160,42 +145,23 @@ export default async request => {
   if (!['GET', 'POST'].includes(request.method)) return methodNotAllowed('GET, POST');
 
   try {
-    const allowedEmail = bootstrapEmail();
-    if (!isValidEmail(allowedEmail)) {
-      if (request.method === 'GET') {
-        // Do not expose configuration values. The UI will show a clear setup
-        // message rather than incorrectly treating this account as an agent.
-        const { user } = await signedInUser(request);
-        return json(200, { configured: false, isBootstrapEmail: false, canBootstrap: false, alreadyAdmin: user.customClaims?.role === 'admin' });
-      }
-      return json(503, { error: 'Initial administrator setup is not configured. Set ADMIN_BOOTSTRAP_EMAIL in the Netlify function environment.' });
-    }
+    const { decoded, user } = await signedInUser(request);
+    if (user.disabled) return json(403, { error: 'This Firebase account is disabled.' });
 
     if (request.method === 'GET') return await statusFor(request);
 
-    let targetUser;
-    let actorEmail = '';
-    const authHeader = request.headers.get('authorization') || '';
-    if (/^Bearer\s+/i.test(authHeader)) {
-      const { decoded, user } = await signedInUser(request);
-      const identityEmail = String(decoded.email || '').trim().toLowerCase();
-      if (identityEmail !== allowedEmail || String(user.email || '').trim().toLowerCase() !== allowedEmail) {
-        return json(403, { error: 'This account is not configured as the initial administrator.' });
-      }
-      if (!decoded.email_verified || !user.emailVerified) {
-        return json(403, { error: 'Verify this email address before activating administrator access.' });
-      }
-      targetUser = user;
-      actorEmail = identityEmail;
-    } else {
-      // Backwards compatibility for the pre-existing, server-secret bootstrap
-      // path. The secret is never exposed to the browser.
-      if (!await verifyLegacySecret(request)) return json(401, { error: 'Unauthorized.' });
-      targetUser = await adminAuth.getUserByEmail(allowedEmail);
-      actorEmail = allowedEmail;
+    await rateLimit(
+      { uid: user.uid, email: user.email || PRIMARY_ADMIN_EMAIL, role: decoded.role || 'unassigned' },
+      'bootstrap-primary-admin',
+      5,
+      60 * 60 * 1000
+    );
+
+    if (!decoded.email_verified || !user.emailVerified) {
+      return json(403, { error: 'Verify this email address before activating administrator access.' });
     }
 
-    return await grantBootstrapAdmin(targetUser, actorEmail);
+    return await grantBootstrapAdmin(user, PRIMARY_ADMIN_EMAIL);
   } catch (error) {
     console.error('bootstrap-admin', error);
     return json(Number.isInteger(error?.status) ? error.status : 500, {
