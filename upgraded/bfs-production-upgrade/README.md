@@ -212,3 +212,4 @@ Deploy to a **separate staging site** first. Do not overwrite the currently live
 - SMS and WhatsApp Business API notifications are not included because they are not reliably free. In-app notifications are built in; email is optional.
 - Firestore Spark does not include paid backup/PITR features. Use the manual JSON export script and separately back up Filebase objects.
 - If a provider's free quota is exceeded, a service can stop or charges may apply under its terms. No application can guarantee permanent zero cost while processing real payments and storing unlimited files.
+CI test.
