@@ -30,19 +30,25 @@ async function signedInUser(request) {
   }
 
   const identityEmail = String(decoded.email || '').trim().toLowerCase();
-  if (!decoded.uid || !identityEmail || identityEmail !== PRIMARY_ADMIN_EMAIL) {
-    throw authError('This verified Firebase account is not the configured primary administrator.', 403);
+  if (!decoded.uid || !isValidEmail(identityEmail)) {
+    throw authError('The signed-in Firebase account does not have a valid email identity.');
   }
 
   const user = await adminAuth.getUser(decoded.uid);
-  if (String(user.email || '').trim().toLowerCase() !== PRIMARY_ADMIN_EMAIL) {
-    throw authError('The signed-in Firebase account does not match the primary administrator identity.', 403);
+  const recordEmail = String(user.email || '').trim().toLowerCase();
+  if (recordEmail !== identityEmail) {
+    throw authError('The signed-in Firebase identity no longer matches the current Firebase user record. Sign in again.', 403);
   }
-  return { decoded, user };
+  return { decoded, user, isPrimaryAdmin: identityEmail === PRIMARY_ADMIN_EMAIL };
 }
 
-async function statusFor(request) {
-  const { decoded, user } = await signedInUser(request);
+async function statusFor(user, isPrimaryAdmin) {
+  // A non-primary account must receive a normal non-bootstrap status instead
+  // of an authorization error. This allows genuine applicants to continue to
+  // their applicant portal and lets unassigned users see the correct gate.
+  if (!isPrimaryAdmin) {
+    return json(200, { configured: true, isBootstrapEmail: false });
+  }
   const markerSnap = await BOOTSTRAP_MARKER.get();
   const marker = markerSnap.exists ? markerSnap.data() : null;
   const locked = Boolean(marker?.uid && marker.uid !== user.uid);
@@ -145,10 +151,13 @@ export default async request => {
   if (!['GET', 'POST'].includes(request.method)) return methodNotAllowed('GET, POST');
 
   try {
-    const { decoded, user } = await signedInUser(request);
+    const { decoded, user, isPrimaryAdmin } = await signedInUser(request);
     if (user.disabled) return json(403, { error: 'This Firebase account is disabled.' });
 
-    if (request.method === 'GET') return await statusFor(request);
+    if (request.method === 'GET') return await statusFor(user, isPrimaryAdmin);
+    if (!isPrimaryAdmin) {
+      return json(403, { error: 'This account is not permitted to activate the primary administrator role.' });
+    }
 
     await rateLimit(
       { uid: user.uid, email: user.email || PRIMARY_ADMIN_EMAIL, role: decoded.role || 'unassigned' },
