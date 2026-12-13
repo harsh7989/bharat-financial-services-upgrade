@@ -4,8 +4,8 @@ import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
-// This provisioning endpoint is intentionally restricted to the two existing
-// BFS administrator accounts requested by the project owner. It cannot create
+// This provisioning endpoint is intentionally restricted to the exact existing
+// BFS administrator accounts approved by the project owner. It cannot create
 // users, change passwords, or promote arbitrary email addresses.
 const ALLOWED_ADMINISTRATORS = [
   { email: 'neerajsaxena@bharatfinance.capital', displayName: 'Neeraj Saxena' },
@@ -127,23 +127,53 @@ export default async request => {
     delete nextClaims.agentType;
     delete nextClaims.agentId;
 
-    await adminAuth.setCustomUserClaims(targetUser.uid, nextClaims);
+    // Save the Firestore profile before granting the privileged custom claim.
+    // The profile role is not authoritative for access; Firebase custom claims
+    // remain the sole role source in the client and protected API functions.
+    const profileRef = db.collection('users').doc(targetUser.uid);
+    const profileSnapshot = await profileRef.get();
+    const previousProfile = profileSnapshot.exists ? profileSnapshot.data() : null;
+
+    await profileRef.set({
+      email: targetUser.email || account.email,
+      displayName: targetUser.displayName || account.displayName,
+      role: 'admin',
+      agentType: FieldValue.delete(),
+      agentId: FieldValue.delete(),
+      adminProvisionedBy: actor.email || actor.uid,
+      adminProvisionedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
     try {
-      await db.collection('users').doc(targetUser.uid).set({
-        email: targetUser.email || account.email,
-        displayName: targetUser.displayName || account.displayName,
-        role: 'admin',
-        agentType: FieldValue.delete(),
-        agentId: FieldValue.delete(),
-        adminProvisionedBy: actor.email || actor.uid,
-        adminProvisionedAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      }, { merge: true });
+      await adminAuth.setCustomUserClaims(targetUser.uid, nextClaims);
     } catch (error) {
+      // If claim assignment fails, restore only the profile fields this
+      // operation touched. No administrator custom claim was granted.
       try {
-        await adminAuth.setCustomUserClaims(targetUser.uid, previousClaims);
+        const fields = [
+          'email',
+          'displayName',
+          'role',
+          'agentType',
+          'agentId',
+          'adminProvisionedBy',
+          'adminProvisionedAt',
+          'updatedAt',
+        ];
+        if (previousProfile) {
+          const rollbackProfile = Object.fromEntries(fields.map(field => [
+            field,
+            Object.prototype.hasOwnProperty.call(previousProfile, field)
+              ? previousProfile[field]
+              : FieldValue.delete(),
+          ]));
+          await profileRef.set(rollbackProfile, { merge: true });
+        } else {
+          await profileRef.delete();
+        }
       } catch (rollbackError) {
-        console.error('admin-provision-administrators claim rollback failed', rollbackError);
+        console.error('admin-provision-administrators profile rollback failed', rollbackError);
       }
       throw error;
     }
