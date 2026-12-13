@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
+  getAuth, onIdTokenChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
 } from 'firebase/auth';
 import {
@@ -25,22 +25,33 @@ export const db = app ? getFirestore(app) : null;
 
 export function watchAuth(callback, onError = console.error) {
   if (!auth) { callback(null); return () => {}; }
-  return onAuthStateChanged(auth, async firebaseUser => {
+  let revision = 0;
+  return onIdTokenChanged(auth, async firebaseUser => {
+    const currentRevision = ++revision;
     if (!firebaseUser) { callback(null); return; }
     try {
-      const token = await firebaseUser.getIdTokenResult(true);
-      const rawRole = token.claims.role || 'unassigned';
+      // Do not force-refresh inside onIdTokenChanged: doing so can recursively
+      // trigger this listener. Callers that change claims refresh the token.
+      const token = await firebaseUser.getIdTokenResult();
+      const rawRole = typeof token.claims.role === 'string' ? token.claims.role : 'unassigned';
       const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
       const profile = profileSnap.exists() ? profileSnap.data() : {};
-      const role = rawRole === 'admin' ? 'admin' : rawRole === 'agent' ? (token.claims.agentType || profile.agentType || 'csc') : rawRole;
+      // Custom claims are authoritative. Never grant an access role from a
+      // client-readable Firestore profile field.
+      const role = rawRole === 'admin' ? 'admin' : rawRole === 'agent'
+        ? (token.claims.agentType || profile.agentType || 'csc')
+        : rawRole;
+      if (currentRevision !== revision || auth.currentUser?.uid !== firebaseUser.uid) return;
       callback({
         uid: firebaseUser.uid, email: firebaseUser.email || '', username: firebaseUser.email || '',
         name: profile.displayName || firebaseUser.displayName || firebaseUser.email || 'User',
         role, rawRole, agentId: token.claims.agentId || profile.agentId || null,
-        label: rawRole === 'admin' ? 'Main Admin' : rawRole === 'agent' ? (role === 'sales' ? 'Sales Agent' : 'CSC Agent') : 'Applicant',
+        label: rawRole === 'admin' ? 'Main Admin' : rawRole === 'agent' ? (role === 'sales' ? 'Sales Agent' : 'CSC Agent') : rawRole === 'applicant' ? 'Applicant' : 'Account not assigned',
         emailVerified: firebaseUser.emailVerified,
       });
-    } catch (error) { onError(error); callback(null); }
+    } catch (error) {
+      if (currentRevision === revision) { onError(error); callback(null); }
+    }
   }, onError);
 }
 
