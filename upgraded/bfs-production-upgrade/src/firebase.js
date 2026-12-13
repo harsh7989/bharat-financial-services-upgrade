@@ -33,22 +33,48 @@ export function watchAuth(callback, onError = console.error) {
       // Never force-refresh inside onIdTokenChanged. A forced refresh can
       // trigger this listener again; callers refresh claims explicitly.
       const token = await firebaseUser.getIdTokenResult();
-      const rawRole = typeof token.claims.role === 'string' ? token.claims.role : 'unassigned';
+      let rawRole = typeof token.claims.role === 'string' ? token.claims.role : 'unassigned';
       const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
       const profile = profileSnap.exists() ? profileSnap.data() : {};
-      // Custom claims are authoritative. Profile metadata may label an agent
-      // programme only after the token itself confirms role === "agent".
+
+      let staffRole = null;
+      if (rawRole === 'staff' && typeof token.claims.staffRoleId === 'string') {
+        const roleSnap = await getDoc(doc(db, 'staffRoles', token.claims.staffRoleId));
+        if (roleSnap.exists() && roleSnap.data().active !== false) {
+          staffRole = { id: roleSnap.id, ...roleSnap.data() };
+        } else {
+          // A deleted/disabled role fails closed; profile fields cannot restore access.
+          rawRole = 'unassigned';
+        }
+      } else if (rawRole === 'staff') {
+        rawRole = 'unassigned';
+      }
+
+      // Custom claims are authoritative. Firestore supplies descriptive role
+      // metadata and the permissions used to render UI; backend checks enforce
+      // the same permissions independently on every request.
       const role = rawRole === 'admin' ? 'admin' : rawRole === 'agent'
         ? (token.claims.agentType || profile.agentType || 'csc')
-        : rawRole;
+        : rawRole === 'staff' ? 'staff' : rawRole;
+      const permissions = rawRole === 'admin'
+        ? ['*']
+        : staffRole
+          ? Object.keys(staffRole.permissions || {}).filter(key => staffRole.permissions[key] === true)
+          : [];
       if (currentRevision !== revision || auth.currentUser?.uid !== firebaseUser.uid) return;
       callback({
         uid: firebaseUser.uid, email: firebaseUser.email || '', username: firebaseUser.email || '',
         name: profile.displayName || firebaseUser.displayName || firebaseUser.email || 'User',
         role, rawRole, agentId: token.claims.agentId || profile.agentId || null,
-        label: rawRole === 'admin' ? 'Main Admin'
-          : rawRole === 'agent' ? (role === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)')
-            : rawRole === 'applicant' ? 'Applicant' : 'Account not assigned',
+        staffRoleId: staffRole?.id || null,
+        staffRole,
+        permissions,
+        agentTypeScope: staffRole?.agentTypeScope || 'all',
+        leadScope: staffRole?.leadScope || 'assigned',
+        label: rawRole === 'admin' ? 'System Owner'
+          : rawRole === 'staff' ? (staffRole?.name || 'BFS Staff')
+            : rawRole === 'agent' ? (role === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)')
+              : rawRole === 'applicant' ? 'Applicant' : 'Account not assigned',
         emailVerified: firebaseUser.emailVerified,
       });
     } catch (error) {
@@ -95,7 +121,15 @@ function normaliseLead(snap) {
 export function subscribeLeads(user, onData, onError) {
   if (!db || !user?.uid) return () => {};
   const ref = collection(db, 'leads');
-  const q = user.rawRole === 'admin' ? query(ref) : query(ref, where('ownerUid', '==', user.uid));
+  let q;
+  if (user.rawRole === 'admin' || user.permissions?.includes('leads.read_all')) {
+    q = query(ref);
+  } else if (user.rawRole === 'staff') {
+    if (!user.permissions?.includes('leads.read_assigned')) return () => {};
+    q = query(ref, where('assignedStaffUids', 'array-contains', user.uid));
+  } else {
+    q = query(ref, where('ownerUid', '==', user.uid));
+  }
   return onSnapshot(q, snapshot => onData(snapshot.docs.map(normaliseLead)), onError);
 }
 export function subscribeNotifications(user, onData, onError) {
