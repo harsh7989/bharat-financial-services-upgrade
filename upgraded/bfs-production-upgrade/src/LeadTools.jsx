@@ -37,6 +37,10 @@ export default function LeadTools({lead,user,onToast}) {
   const [verificationRemarks,setVerificationRemarks]=useState('');
   const [history,setHistory]=useState([]);
   const [working,setWorking]=useState(false);
+  const canReadVerification = user.role === 'admin' || user.permissions?.includes('verification.read');
+  const canManageVerificationQuestions = user.role === 'admin' || user.permissions?.includes('verification.manage_questions');
+  const canLoadVerificationQuestions = canReadVerification || canManageVerificationQuestions;
+  const canCreateVerification = user.role === 'admin' || user.permissions?.includes('verification.create');
 
   async function refreshFiles(){
     try { setFiles(await apiRequest('list-lead-files',{query:{leadId:lead.id}})); }
@@ -45,13 +49,21 @@ export default function LeadTools({lead,user,onToast}) {
   async function refreshVerification(){
     try {
       const [q,h]=await Promise.all([
-        apiRequest('list-verification-questions'),
-        apiRequest('list-telephone-verifications',{query:{leadId:lead.id}}),
+        canLoadVerificationQuestions
+          ? apiRequest('list-verification-questions')
+          : Promise.resolve({items:[]}),
+        canReadVerification
+          ? apiRequest('list-telephone-verifications',{query:{leadId:lead.id}})
+          : Promise.resolve({items:[]}),
       ]);
       setQuestions(q.items||[]); setHistory(h.items||[]);
     } catch(e){ onToast(e.message); }
   }
-  useEffect(()=>{refreshFiles(); if(user.role==='admin') refreshVerification();},[lead.id,user.role]);
+  useEffect(()=>{
+    refreshFiles();
+    if(canLoadVerificationQuestions) refreshVerification();
+    else { setQuestions([]); setHistory([]); }
+  },[lead.id,user.role,canLoadVerificationQuestions,canReadVerification]);
 
   async function share(channel){
     const link=`${window.location.origin}${window.location.pathname}#lead=${encodeURIComponent(lead.id)}`;
@@ -177,19 +189,24 @@ export default function LeadTools({lead,user,onToast}) {
     {files.visitImages.length?<div className="bfs-visit-gallery">{files.visitImages.map(f=><VisitImageCard key={f.fileId} file={f} leadId={lead.id} canManage={user.role==='admin'} onPreview={file=>openFile(file,'visit-image',true)} onDelete={removeFile} onReplace={replaceFile}/>)}</div>:<p className="bfs-empty">No visit photographs uploaded yet.</p>}
     {uploading&&<div className="bfs-upload-progress"><span/>{uploadText}</div>}
 
-    {user.role==='admin'&&<>
-      <div className="bfs-tools-title"><div><h4>Telephone verification</h4><p>Admin-only structured verification. Previous records are retained.</p></div><ShieldCheck size={18}/></div>
-      {questions.length===0?<p className="bfs-empty">No active verification questions are configured yet.</p>:<form className="bfs-verification-form" onSubmit={saveVerification}>
+    {(canLoadVerificationQuestions || canCreateVerification) && <>
+      <div className="bfs-tools-title"><div><h4>Telephone verification</h4><p>{canCreateVerification ? 'Complete telephone verification for this lead. Previous records are retained.' : 'View telephone verification history for this lead.'}</p></div><ShieldCheck size={18}/></div>
+      {canCreateVerification && canLoadVerificationQuestions && (questions.length===0
+        ? <p className="bfs-empty">No active verification questions are configured yet.</p>
+        : <form className="bfs-verification-form" onSubmit={saveVerification}>
         {questions.map((q,i)=><div className="bfs-question" key={q.id}><label>{i+1}. {q.label}<select required value={answers[q.id]?.answer||''} onChange={e=>setAnswers(a=>({...a,[q.id]:{...a[q.id],answer:e.target.value}}))}><option value="">Choose an answer</option>{(q.options||[]).map(o=><option key={o}>{typeof o==='string'?o:o.value}</option>)}</select></label><input value={answers[q.id]?.remarks||''} onChange={e=>setAnswers(a=>({...a,[q.id]:{...a[q.id],remarks:e.target.value}}))} placeholder="Optional remarks"/></div>)}
         <label className="bfs-select-label">Verification status<select value={verificationStatus} onChange={e=>setVerificationStatus(e.target.value)}>{VERIFY_STATUS.map(x=><option key={x}>{x}</option>)}</select></label>
         <label className="bfs-select-label">Overall remarks<textarea value={verificationRemarks} onChange={e=>setVerificationRemarks(e.target.value)} rows="2" placeholder="Optional admin remarks"/></label>
         <button className="bfs-action-primary" disabled={working}>{working?'Saving…':'Save verification record'}</button>
-      </form>}
-      {history.length>0&&<div className="bfs-history"><b>Previous verification records</b>{history.map(item=><details key={item.id}><summary><span>{item.status}</span><small>{item.createdAt?new Date(item.createdAt).toLocaleString('en-IN'):'Date unavailable'} · {item.callerEmail||'Admin'}</small></summary><div className="bfs-history-answers">{(item.answers||[]).map((a,i)=><p key={i}><b>{a.questionLabel||a.questionId}:</b> {a.answer}{a.remarks?` — ${a.remarks}`:''}</p>)}{item.remarks&&<p><b>Remarks:</b> {item.remarks}</p>}</div></details>)}</div>}
+      </form>)}
+      {canCreateVerification && !canLoadVerificationQuestions && <p className="bfs-empty">Your role can submit verifications, but it also needs permission to view the verification questionnaire.</p>}
+      {canReadVerification && history.length>0&&<div className="bfs-history"><b>Previous verification records</b>{history.map(item=><details key={item.id}><summary><span>{item.status}</span><small>{item.createdAt?new Date(item.createdAt).toLocaleString('en-IN'):'Date unavailable'} · {item.callerEmail||'Admin'}</small></summary><div className="bfs-history-answers">{(item.answers||[]).map((a,i)=><p key={i}><b>{a.questionLabel||a.questionId}:</b> {a.answer}{a.remarks?` — ${a.remarks}`:''}</p>)}{item.remarks&&<p><b>Remarks:</b> {item.remarks}</p>}</div></details>)}</div>}
+    </>}
+    {user.role==='admin'&&<>
       <div className="bfs-tools-title"><div><h4>Final customer file</h4><p>Consolidates supported PDFs, images and latest verification report.</p></div><FileDown size={18}/></div>
       <button className="bfs-action-primary" type="button" disabled={working} onClick={generateFinalFile}>{working?'Working…':'Generate Final Customer File (PDF)'}</button>
       {files.generatedFiles.length?files.generatedFiles.map(f=><FileRow file={f} kind="generated" key={f.fileId}/>):<p className="bfs-empty">No final PDF generated yet.</p>}
     </>}
-    <button className="bfs-refresh" type="button" onClick={refreshFiles}><RefreshCw size={14}/> Refresh file list</button>
+ type="button" onClick={refreshFiles}><RefreshCw size={14}/> Refresh file list</button>
   </section>;
 }
