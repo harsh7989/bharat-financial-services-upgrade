@@ -30,7 +30,7 @@ async function signedInUser(request) {
   }
 
   const identityEmail = String(decoded.email || '').trim().toLowerCase();
-  if (!decoded.uid || !identityEmail || !decoded.email_verified || identityEmail !== PRIMARY_ADMIN_EMAIL) {
+  if (!decoded.uid || !identityEmail || identityEmail !== PRIMARY_ADMIN_EMAIL) {
     throw authError('This verified Firebase account is not the configured primary administrator.', 403);
   }
 
@@ -47,7 +47,7 @@ async function statusFor(request) {
   const marker = markerSnap.exists ? markerSnap.data() : null;
   const locked = Boolean(marker?.uid && marker.uid !== user.uid);
   const alreadyAdmin = user.customClaims?.role === 'admin';
-  const emailVerified = Boolean(user.emailVerified && decoded.email_verified);
+  const emailVerified = Boolean(user.emailVerified); // Use Firebase Admin's current user record, not a cached ID-token claim.
   const disabled = Boolean(user.disabled);
 
   return json(200, {
@@ -157,7 +157,7 @@ export default async request => {
       60 * 60 * 1000
     );
 
-    if (!decoded.email_verified || !user.emailVerified) {
+    if (!user.emailVerified) {
       return json(403, { error: 'Verify this email address before activating administrator access.' });
     }
 
