@@ -60,7 +60,7 @@ export function watchAuth(callback, onError = console.error) {
         const accessIsCurrent = access?.active === true &&
           access.roleId === token.claims.staffRoleId &&
           Number.isFinite(Number(access.validAfter)) &&
-          authTime >= Number(access.validAfter);
+          authTime > Number(access.validAfter);
         if (accessIsCurrent) {
           const roleSnap = await getDoc(doc(db, 'staffRoles', token.claims.staffRoleId));
           if (roleSnap.exists() && roleSnap.data().active === true) {

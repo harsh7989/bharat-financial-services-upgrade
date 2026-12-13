@@ -21,7 +21,7 @@ service cloud.firestore {
         && exists(staffAccessPath())
         && get(staffAccessPath()).data.active == true
         && get(staffAccessPath()).data.roleId == request.auth.token.staffRoleId
-        && request.auth.token.auth_time >= get(staffAccessPath()).data.validAfter;
+        && request.auth.token.auth_time > get(staffAccessPath()).data.validAfter;
     }
     function isStaff() { return staffAccessValid(); }
     function staffRolePath() {
