@@ -12,7 +12,23 @@ const currentEnvironment = process.env.CASHFREE_ENV === 'production' ? 'producti
 export default async request => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin']);
+
+    const settings = await db.collection('settings').doc('registration').get();
+    const configuration = settings.data() || {};
+    const cscRegistrationFee = registrationFeeFromSettings(configuration, 'csc');
+    const salesRegistrationFee = registrationFeeFromSettings(configuration, 'sales');
+    // Scoped or assigned-only staff may see the payment forms' fee settings,
+    // but must not receive company-wide lead, application or revenue totals.
+    if (user.role === 'staff' &&
+        (user.agentTypeScope !== 'all' || user.staffRole?.permissions?.['leads.read_all'] !== true)) {
+      return json(200, {
+        environment: currentEnvironment,
+        registrationFee: cscRegistrationFee,
+        cscRegistrationFee,
+        salesRegistrationFee,
+      });
+    }
 
     const leads = db.collection('leads');
     const apps = db.collection('agentApplications');
@@ -43,7 +59,6 @@ export default async request => {
       count(apps.where('status','==','approved')),
       count(apps.where('status','==','rejected')),
       count(currentEnvironmentPayments),
-      db.collection('settings').doc('registration').get(),
       count(currentEnvironmentExternal),
     ]);
 
@@ -51,13 +66,10 @@ export default async request => {
       currentEnvironmentPayments.aggregate({revenue:AggregateField.sum('amount')}).get(),
       currentEnvironmentAgentExternal.aggregate({revenue:AggregateField.sum('amountPaid')}).get(),
     ]);
-    const configuration=settings.data()||{};
-    // Older agent profiles may not have an agentType field. Since Banking Sales
+        // Older agent profiles may not have an agentType field. Since Banking Sales
     // is the only second programme, count unlabelled legacy profiles as CSC.
     const totalCscAgents=Math.max(0,totalAgents-totalSalesAgents);
     const pendingApplications=Math.max(0,totalApplications-approvedApplications-rejectedApplications);
-    const cscRegistrationFee=registrationFeeFromSettings(configuration,'csc');
-    const salesRegistrationFee=registrationFeeFromSettings(configuration,'sales');
     const internalRevenue=Number(revenueSnap.data().revenue||0);
     const externalRevenue=Number(externalRevenueSnap.data().revenue||0);
 

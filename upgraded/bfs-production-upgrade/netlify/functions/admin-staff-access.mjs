@@ -57,6 +57,13 @@ async function writeStaffProfileAndClaims(target, role, actor) {
 
   try {
     await adminAuth.setCustomUserClaims(target.uid, nextClaims);
+    try {
+      await adminAuth.revokeRefreshTokens(target.uid);
+    } catch (revokeError) {
+      await adminAuth.updateUser(target.uid, { disabled: true }).catch(() => {});
+      await profileRef.set({ staffStatus: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
+      throw statusError('The role was changed but existing sessions could not be revoked. The account has been disabled for safety; resume it after checking Firebase.', 503);
+    }
   } catch (error) {
     try {
       const fields = [
@@ -104,6 +111,12 @@ async function setPendingStaffRole(target, role, actor, newlyCreated) {
     updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
   await adminAuth.setCustomUserClaims(target.uid, nextClaims);
+  try {
+    await adminAuth.revokeRefreshTokens(target.uid);
+  } catch (revokeError) {
+    await adminAuth.updateUser(target.uid, { disabled: true }).catch(() => {});
+    throw statusError('Existing sessions could not be revoked. The employee account has been disabled for safety.', 503);
+  }
   return { verificationLink, passwordSetupLink };
 }
 async function getManagedAccounts() {
@@ -249,8 +262,8 @@ export default async request => {
       }
       const activeRole = await getStaffRole(String(targetClaims.staffRoleId || ''));
       if (!activeRole) return badRequest('The employee role is no longer active. Assign an active role first.', 409);
-      await adminAuth.updateUser(target.uid, { disabled: false });
       await adminAuth.revokeRefreshTokens(target.uid);
+      await adminAuth.updateUser(target.uid, { disabled: false });
       await profileRef.set({ staffStatus: 'active', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await recordAudit(actor, 'staff.resumed', target.uid, { email, roleId: activeRole.id });
       return json(200, { ok: true, message: 'Employee account re-enabled. They must sign in again.' });
@@ -262,8 +275,15 @@ export default async request => {
       }
       const nextClaims = { ...targetClaims, role: 'unassigned' };
       delete nextClaims.staffRoleId;
+      await adminAuth.updateUser(target.uid, { disabled: true });
       await adminAuth.setCustomUserClaims(target.uid, nextClaims);
-      await adminAuth.revokeRefreshTokens(target.uid);
+      try {
+        await adminAuth.revokeRefreshTokens(target.uid);
+        await adminAuth.updateUser(target.uid, { disabled: false });
+      } catch (revokeError) {
+        await profileRef.set({ staffStatus: 'suspended', role: 'unassigned', updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
+        throw statusError('Staff permissions were removed, but the account remains disabled because its sessions could not be revoked. Use Enable sign-in after checking Firebase.', 503);
+      }
       await profileRef.set({
         role: 'unassigned',
         staffStatus: 'revoked',

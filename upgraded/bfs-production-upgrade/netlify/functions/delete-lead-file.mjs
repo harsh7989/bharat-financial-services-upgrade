@@ -1,5 +1,5 @@
 import { db } from './shared/admin.mjs';
-import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getLeadForUser, getApplicationForUser, errorStatus } from './shared/auth.mjs';
 import { deleteObject } from './shared/r2.mjs';
 import { reduceUsedStorage } from './shared/storage-usage.mjs';
 import { audit } from './shared/audit.mjs';
@@ -16,9 +16,16 @@ export default async request => {
     const kind = body.kind === 'visit-image' ? 'visitImages' : body.kind === 'generated' ? 'generatedFiles' : 'documents';
     if (body.applicationId) {
       if (kind !== 'documents') return json(400, { error: 'Only application documents can be removed here.' });
-      parentRef = db.collection('agentApplications').doc(String(body.applicationId));
-      const appSnap = await parentRef.get();
-      if (!appSnap.exists) return json(404, { error: 'Application not found.' });
+      if (user.role === 'admin') {
+        parentRef = db.collection('agentApplications').doc(String(body.applicationId));
+        const appSnap = await parentRef.get();
+        if (!appSnap.exists) return json(404, { error: 'Application not found.' });
+      } else if (user.role === 'staff') {
+        const scoped = await getApplicationForUser(user, body.applicationId, 'files.delete');
+        parentRef = scoped.ref;
+      } else {
+        return json(403, { error: 'Application access denied.' });
+      }
       targetType = 'agentApplication';
     } else {
       const result = await getLeadForUser(user, body.leadId);
