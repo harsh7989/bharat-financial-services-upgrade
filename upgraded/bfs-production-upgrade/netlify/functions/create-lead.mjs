@@ -25,10 +25,13 @@ export default async (request) => {
     const profile = await db.collection('users').doc(user.uid).get();
     const displayName = safeString(profile.data()?.displayName || user.claims.name || user.email, 100);
     const isAdminCreator = user.role === 'admin';
-    const agentType = isAdminCreator ? null : (user.claims.agentType === 'sales' ? 'sales' : 'csc');
+    const isStaffCreator = user.role === 'staff';
+    const agentType = user.role === 'agent' ? (user.claims.agentType === 'sales' ? 'sales' : 'csc') : null;
     const agentTypeLabel = isAdminCreator
       ? 'Administrator'
-      : agentType === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)';
+      : isStaffCreator
+        ? 'BFS Staff'
+        : agentType === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)';
     const data = {
       id: leadId, name, mobile,
       alt: safeString(body.alt, 10), loan, amount,
@@ -37,6 +40,7 @@ export default async (request) => {
       remarks: safeString(body.remarks, 1500),
       submittedBy: displayName, ownerUid: user.uid,
       submittedByRole: user.role,
+      ...(isStaffCreator ? { assignedStaffUids: [user.uid] } : {}),
       agentType,
       agentTypeLabel,
       agent: agentTypeLabel,
