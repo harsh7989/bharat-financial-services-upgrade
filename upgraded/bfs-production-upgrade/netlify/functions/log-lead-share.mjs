@@ -6,7 +6,7 @@ import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const user = await requireUser(request, ['admin','agent']);
+    const user = await requireUser(request, ['admin','agent','staff']);
     await rateLimit(user,'lead-share',30,60*1000);
     const body = await parseJson(request);
     if (!['whatsapp','copy-link','native-share'].includes(body?.channel)) return badRequest('Invalid share method.');
