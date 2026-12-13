@@ -4,6 +4,7 @@ import { requireUser, errorStatus } from './shared/auth.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
 import { normalizeAgentType, agentTypeLabel, registrationFeeFromSettings } from './shared/agent-types.mjs';
+import { assertApplicationTypeAccess } from './shared/staff-access.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 const hash = value => createHash('sha256').update(String(value).toLowerCase().trim()).digest('hex');
@@ -19,6 +20,7 @@ export default async request => {
     const requestedAgentType = body.agentType || 'csc';
     if (!['csc', 'sales'].includes(requestedAgentType)) return badRequest('Choose a valid agent programme.');
     const agentType = normalizeAgentType(requestedAgentType);
+    await assertApplicationTypeAccess(admin, agentType);
     const data = {
       fullName: safeString(body.fullName, 100),
       fatherName: safeString(body.fatherName, 100),

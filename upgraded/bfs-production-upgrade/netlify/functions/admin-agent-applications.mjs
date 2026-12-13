@@ -6,8 +6,12 @@ import { json, methodNotAllowed } from './shared/http.mjs';
 export default async (request) => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    await requireUser(request, ['admin']);
-    const snap = await db.collection('agentApplications').orderBy('createdAt','desc').limit(100).get();
+    const user = await requireUser(request, ['admin']);
+    let applicationsQuery = db.collection('agentApplications');
+    if (user.role === 'staff' && user.agentTypeScope !== 'all') {
+      applicationsQuery = applicationsQuery.where('agentType', '==', user.agentTypeScope);
+    }
+    const snap = await applicationsQuery.orderBy('createdAt','desc').limit(100).get();
     const items = await Promise.all(snap.docs.map(async d => {
       const data = d.data();
       const [paymentSnap, externalSnap, filesSnap, historySnap] = await Promise.all([

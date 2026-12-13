@@ -6,6 +6,7 @@ import { sendEmail } from './shared/email.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { reconcileCashfreePaymentLink } from './shared/cashfree-payment-links.mjs';
 import { normalizeAgentType, agentTypeLabel } from './shared/agent-types.mjs';
+import { assertApplicationTypeAccess } from './shared/staff-access.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 export default async request => {
@@ -29,6 +30,7 @@ export default async request => {
     }
 
     const agentType = normalizeAgentType(initialApp.agentType);
+    await assertApplicationTypeAccess(admin, agentType);
     const typeLabel = agentTypeLabel(agentType);
     const paymentRequired = initialApp.paymentRequired !== undefined
       ? Boolean(initialApp.paymentRequired)

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
-import { requireUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getApplicationForUser, errorStatus } from './shared/auth.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
@@ -15,10 +15,8 @@ export default async request=>{
     const body=await parseJson(request);
     const applicationId=String(body?.applicationId||'').trim();
     if(!/^[A-Za-z0-9_-]{10,80}$/.test(applicationId))return badRequest('Enter a valid application ID.');
-    const ref=db.collection('agentApplications').doc(applicationId);
-    const snap=await ref.get();
-    if(!snap.exists)return badRequest('Application not found.',404);
-    const application=snap.data();
+    const { ref, application } = await getApplicationForUser(admin, applicationId, 'applications.invitations');
+    const snap = await ref.get();
     if(application.source!=='admin_manual'||application.accountClaimStatus!=='pending'||application.uid||application.status!=='account_claim_pending'){
       return badRequest('A new invitation code can only be issued for an unclaimed, administrator-created candidate record.',409);
     }

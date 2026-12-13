@@ -92,6 +92,10 @@ export async function getLeadForUser(user, leadId) {
     const hasAll = p['leads.read_all'] === true;
     const hasAssigned = p['leads.read_assigned'] === true;
     const assigned = lead.ownerUid === user.uid || (Array.isArray(lead.assignedStaffUids) && lead.assignedStaffUids.includes(user.uid));
+    const programScope = user.staffRole?.agentTypeScope || 'all';
+    const programMatches = programScope === 'all' || lead.agentType === programScope ||
+      (!lead.agentType && assigned);
+    if (!programMatches) throw denied('This lead belongs to a different agent programme.');
     if (!hasAll && !(hasAssigned && assigned)) throw denied('This lead is not assigned to your account.');
     return { ref, lead: { ...lead, id: leadId } };
   }

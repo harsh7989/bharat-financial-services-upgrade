@@ -1,5 +1,5 @@
 import { db } from './shared/admin.mjs';
-import { requireUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getApplicationForUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { audit } from './shared/audit.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { reconcileCashfreePaymentLink } from './shared/cashfree-payment-links.mjs';
@@ -22,11 +22,11 @@ export default async (request) => {
 
     let expectedAmount;
     if (targetType === 'application') {
-      const appSnap = await db.collection('agentApplications').doc(targetId).get();
-      if (!appSnap.exists) return badRequest('Agent application not found.', 404);
+      const { application } = await getApplicationForUser(admin, targetId, 'payments.attach_external');
       const settingSnap = await db.collection('settings').doc('registration').get();
-      expectedAmount = Number(appSnap.data().registrationFee ?? settingSnap.data()?.fee ?? 499);
+      expectedAmount = Number(application.registrationFee ?? settingSnap.data()?.fee ?? 499);
     } else {
+      await getLeadForUser(admin, targetId);
       expectedAmount = Number(body?.expectedAmount);
     }
     if (!Number.isFinite(expectedAmount) || expectedAmount < 1 || expectedAmount > 10000) {
