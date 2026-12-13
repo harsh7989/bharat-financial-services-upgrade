@@ -12,8 +12,12 @@ export default async (request) => {
     const user = await requireUser(request, ['admin']);
     const body = await parseJson(request);
     if (!body) return badRequest('Invalid request body.');
+    if (body.status === undefined && body.internal === undefined) return badRequest('No supported fields were supplied.');
 
     const { ref, lead } = await getLeadForUser(user, body.leadId);
+    if (user.role === 'staff' && body.internal !== undefined && user.staffRole?.permissions?.['leads.internal_notes'] !== true) {
+      return badRequest('You do not have permission to view or edit private lead notes.', 403);
+    }
 
     const leadPatch = {
       // Remove any legacy copy from the agent-readable lead document.

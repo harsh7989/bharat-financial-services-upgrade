@@ -1,0 +1,19 @@
+.bfs-access-page{min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(135deg,#f4f7fb 0%,#edf2f7 100%)}
+.bfs-access-card{width:min(100%,540px);padding:30px;border:1px solid #e0e7ef;border-radius:18px;background:#fff;box-shadow:0 16px 50px rgba(28,48,70,.08);color:#243b53}
+.bfs-access-card h1{margin:12px 0 8px;font-size:clamp(22px,4vw,29px);line-height:1.2}
+.bfs-access-card>p{margin:7px 0 14px;color:#66778a;font-size:13px;line-height:1.65}
+.bfs-access-spinner{width:30px;height:30px;margin:0 auto 16px;border:3px solid #e2eaf2;border-top-color:#315f87;border-radius:50%;animation:bfs-access-spin .8s linear infinite}
+@keyframes bfs-access-spin{to{transform:rotate(360deg)}}
+.bfs-access-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:#edf4fb;color:#315f87}
+.bfs-access-icon.warning{background:#fff5e4;color:#946219}
+.bfs-access-icon.success{background:#eaf7ef;color:#247548}
+.bfs-access-eyebrow{margin-top:16px;color:#8795a5;font-size:9px;font-weight:800;letter-spacing:1.3px}
+.bfs-access-account{display:flex;align-items:center;gap:8px;margin:16px 0;padding:11px 12px;border:1px solid #e3eaf1;border-radius:9px;background:#f8fafc;color:#38556f;font-size:12px;overflow-wrap:anywhere}
+.bfs-access-warning,.bfs-access-success{display:flex;align-items:flex-start;gap:8px;margin:10px 0;padding:11px 12px;border-radius:9px;font-size:11px;line-height:1.5}
+.bfs-access-warning{background:#fff8eb;border:1px solid #f1dfb8;color:#8a5c1a}
+.bfs-access-success{background:#eef8f1;border:1px solid #cce8d4;color:#276b46}
+.bfs-access-inline-error{padding:10px 12px!important;border:1px solid #f0d4d1!important;border-radius:8px;background:#fff7f6;color:#a23b32!important;font-size:11px!important}
+.bfs-access-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:18px}
+.bfs-access-actions .primary-btn,.bfs-access-actions .secondary-btn{font-size:11px;padding:9px 12px}
+.bfs-access-footnote{display:block;margin-top:16px;color:#7a8999;font-size:10px;line-height:1.55}
+@media(max-width:600px){.bfs-access-page{padding:14px}.bfs-access-card{padding:22px 18px}.bfs-access-actions{display:grid;grid-template-columns:1fr}.bfs-access-actions button{width:100%;justify-content:center}}
