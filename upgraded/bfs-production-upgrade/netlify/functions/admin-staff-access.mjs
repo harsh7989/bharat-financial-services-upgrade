@@ -79,7 +79,6 @@ async function writeStaffProfileAndClaims(target, role, actor) {
     }, { merge: true });
   } catch (error) {
     await accessRef.set({ active: false, status: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
-    await adminAuth.updateUser(target.uid, { disabled: true }).catch(() => {});
     try {
       const fields = [
         'email','displayName','role','staffRoleId','staffStatus',

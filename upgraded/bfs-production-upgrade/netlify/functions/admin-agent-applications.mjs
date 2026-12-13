@@ -17,7 +17,7 @@ export default async (request) => {
     const snap = await applicationsQuery.orderBy('createdAt','desc').limit(100).get();
     const items = await Promise.all(snap.docs.map(async d => {
       const data = d.data();
-      const { currentOrderId: _currentOrderId, externalPaymentLinkId: _externalPaymentLinkId, ...safeData } = data;
+      const { currentOrderId: _currentOrderId, externalPaymentLinkId: _externalPaymentLinkId, externalPaymentStatus: _externalPaymentStatus, externalPaymentAmountPaid: _externalPaymentAmountPaid, externalPaymentExpectedAmount: _externalPaymentExpectedAmount, externalPaymentAmountComparison: _externalPaymentAmountComparison, paymentOrderId: _paymentOrderId, paymentStatus: _paymentStatus, paymentVerified: _paymentVerified, paymentLinkId: _paymentLinkId, paymentAmount: _paymentAmount, paymentMethod: _paymentMethod, automaticVerification: rawAutomaticVerification, ...safeData } = data;
       const [paymentSnap, externalSnap, filesSnap, historySnap] = await Promise.all([
         data.currentOrderId ? db.collection('payments').doc(data.currentOrderId).get() : Promise.resolve(null),
         data.externalPaymentLinkId ? db.collection('externalPaymentLinks').doc(data.externalPaymentLinkId).get() : Promise.resolve(null),
@@ -51,7 +51,7 @@ export default async (request) => {
         accountClaimed: Boolean(data.uid && data.accountClaimStatus !== 'pending'),
         paymentRequired: data.paymentRequired !== undefined ? Boolean(data.paymentRequired) : Number(data.registrationFee ?? 499) > 0,
         createdAt: data.createdAt?.toMillis?.() || null,
-        ...(canReadPayments ? { payment } : {}),
+        ...(canReadPayments ? { payment, automaticVerification: rawAutomaticVerification, paymentVerified: Boolean(data.paymentVerified) } : { paymentAccessRestricted: true }),
         documentCount: filesSnap.size,
         documents: canReadFiles ? filesSnap.docs.map(f => ({
           fileId: f.id,

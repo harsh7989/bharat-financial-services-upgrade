@@ -198,7 +198,7 @@ export default function AdminApplications({onToast,canCreate=true,canReview=true
      <b><ShieldCheck size={15}/> Automatic verification</b>
      <span>Fields: {item.automaticVerification?.requiredFields?'Pass':'Fail'}</span><span>Email: {item.automaticVerification?.emailVerified?'Verified':'Pending'}</span>
      <span>Mobile format: {item.automaticVerification?.mobileFormatValid?'Pass':'Fail'}</span><span>Duplicate: {item.automaticVerification?.duplicateCheck?'Clear':'Check'}</span>
-     <span>Payment: {item.paymentRequired===false?'Not required':item.automaticVerification?.paymentVerified?'PAID':'PENDING'}</span>
+     <span>Payment: {item.paymentAccessRestricted?'Restricted':item.paymentRequired===false?'Not required':item.automaticVerification?.paymentVerified?'PAID':'PENDING'}</span>
      <span>Supporting files: {Number(item.documentCount ?? item.documents?.length ?? 0)>0?'Uploaded':'Required before approval'}{!canReadFiles?' · details restricted':''}</span>
     </div>
 

@@ -1,6 +1,7 @@
 import { db, AggregateField } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
 import { registrationFeeFromSettings } from './shared/agent-types.mjs';
+import { hasStaffPermission } from './shared/staff-access.mjs';
 import { json, methodNotAllowed } from './shared/http.mjs';
 
 const count = async q => {
@@ -14,6 +15,7 @@ export default async request => {
   try {
     const user = await requireUser(request, ['admin','staff']);
 
+    const canReadPayments = user.role === 'admin' || hasStaffPermission(user, 'payments.read');
     const settings = await db.collection('settings').doc('registration').get();
     const configuration = settings.data() || {};
     const cscRegistrationFee = registrationFeeFromSettings(configuration, 'csc');
@@ -22,11 +24,15 @@ export default async request => {
     // but must not receive company-wide lead, application or revenue totals.
     if (user.role === 'staff' &&
         (user.agentTypeScope !== 'all' || user.staffRole?.permissions?.['leads.read_all'] !== true)) {
+      const scope = user.agentTypeScope || 'all';
       return json(200, {
         environment: currentEnvironment,
-        registrationFee: cscRegistrationFee,
-        cscRegistrationFee,
-        salesRegistrationFee,
+        paymentsStatsAvailable: false,
+        ...(canReadPayments ? (scope === 'csc'
+          ? { registrationFee: cscRegistrationFee, cscRegistrationFee }
+          : scope === 'sales'
+            ? { registrationFee: salesRegistrationFee, salesRegistrationFee }
+            : { cscRegistrationFee, salesRegistrationFee }) : {}),
       });
     }
 
@@ -58,32 +64,36 @@ export default async request => {
       count(apps),
       count(apps.where('status','==','approved')),
       count(apps.where('status','==','rejected')),
-      count(currentEnvironmentPayments),
-      count(currentEnvironmentExternal),
+      canReadPayments ? count(currentEnvironmentPayments) : Promise.resolve(null),
+      canReadPayments ? count(currentEnvironmentExternal) : Promise.resolve(null),
     ]);
 
-    const [revenueSnap,externalRevenueSnap] = await Promise.all([
+    const [revenueSnap,externalRevenueSnap] = canReadPayments ? await Promise.all([
       currentEnvironmentPayments.aggregate({revenue:AggregateField.sum('amount')}).get(),
       currentEnvironmentAgentExternal.aggregate({revenue:AggregateField.sum('amountPaid')}).get(),
-    ]);
+    ]) : [null, null];
         // Older agent profiles may not have an agentType field. Since Banking Sales
     // is the only second programme, count unlabelled legacy profiles as CSC.
     const totalCscAgents=Math.max(0,totalAgents-totalSalesAgents);
     const pendingApplications=Math.max(0,totalApplications-approvedApplications-rejectedApplications);
-    const internalRevenue=Number(revenueSnap.data().revenue||0);
-    const externalRevenue=Number(externalRevenueSnap.data().revenue||0);
+    const internalRevenue=canReadPayments ? Number(revenueSnap.data().revenue||0) : null;
+    const externalRevenue=canReadPayments ? Number(externalRevenueSnap.data().revenue||0) : null;
 
     return json(200,{
       environment:currentEnvironment,
       totalLeads,newLeads,contacted,processing,approved,rejected,
       totalAgents,totalCscAgents,totalSalesAgents,totalApplications,pendingApplications,
-      approvedApplications,rejectedApplications,paidPayments,externalLinkCount,
-      internalRegistrationRevenue:internalRevenue,
-      externalRegistrationRevenue:externalRevenue,
-      totalRegistrationRevenue:internalRevenue+externalRevenue,
-      registrationFee:cscRegistrationFee,
-      cscRegistrationFee,
-      salesRegistrationFee,
+      approvedApplications,rejectedApplications,
+      paymentsStatsAvailable: canReadPayments,
+      ...(canReadPayments ? {
+        paidPayments,externalLinkCount,
+        internalRegistrationRevenue:internalRevenue,
+        externalRegistrationRevenue:externalRevenue,
+        totalRegistrationRevenue:internalRevenue+externalRevenue,
+        registrationFee:cscRegistrationFee,
+        cscRegistrationFee,
+        salesRegistrationFee,
+      } : {}),
     });
   }catch(error){
     console.error('admin-dashboard-summary',error);
