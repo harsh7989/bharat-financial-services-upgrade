@@ -56,7 +56,9 @@ The `staffRoles` documents are authoritative for employee permissions. Custom cl
 
 ### Required legacy lead-note security migration
 
-Before staff or agents can read lead documents directly from Firestore under the new rules, migrate legacy `leads.internal` fields into the backend-only `leads/{leadId}/adminNotes/current` subcollection. The Firestore rules now fail closed: until the migration script completes and verifies a full second scan, only the System Owner can read lead documents directly. Existing staff/agent lead views will therefore remain unavailable until this migration is completed.
+**Run the backup, dry-run and apply steps below while PR #14 is still unmerged.** This migrates production data under the currently deployed rules and creates the completion marker before the PR's new Firestore rules deploy. If PR #14 is merged first, staff and agent direct lead views will remain blocked until the migration succeeds.
+
+Migrate legacy `leads.internal` fields into the backend-only `leads/{leadId}/adminNotes/current` subcollection before staff or agents read lead documents under the new rules. The Firestore rules fail closed: until the migration script completes and verifies a full second scan, only the System Owner can read lead documents directly.
 
 Run this from `upgraded/bfs-production-upgrade` in a trusted shell with the existing Firebase service-account credential supplied through the local `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable. Never paste the credential into chat, source control or command history.
 
