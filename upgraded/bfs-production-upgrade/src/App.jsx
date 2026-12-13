@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Activity, ArrowDownLeft, ArrowUpRight, Bell, BriefcaseBusiness, CarFront, Check, ChevronDown, CircleHelp, Clock3, FileText, Filter, Home, IndianRupee, LayoutDashboard, LogOut, Menu, Plus, Search, ShieldCheck, SlidersHorizontal, UserRound, Users, X, Building2, Phone, MapPin, CalendarDays, MessageSquare, Wallet, TrendingUp} from 'lucide-react';
 import {firebaseEnabled, watchAuth, loginWithEmail, logoutUser, subscribeLeads, subscribeNotifications, markNotificationRead, writeLead, patchLead, apiRequest} from './firebase';
 import LeadTools from './LeadTools';
@@ -7,6 +7,7 @@ import AdminApplications from './AdminApplications';
 import AdminPayments from './AdminPayments';
 import AdminStats from './AdminStats';
 import VerificationQuestionManager from './VerificationQuestionManager';
+import AccountAccessGate from './AccountAccessGate';
 
 const LOANS=['Home Loan','Personal Loan','Loan Against Property','New Car Loan','Used Car Loan'];
 const STATUSES=['New','Contacted','Processing','Approved','Rejected'];
@@ -30,7 +31,27 @@ function App(){
  const [showForm,setShowForm]=useState(false); const [noticeOpen,setNoticeOpen]=useState(false); const [unread,setUnread]=useState(0); const [mobileNav,setMobileNav]=useState(false); const [applyOpen,setApplyOpen]=useState(new URLSearchParams(window.location.search).get('apply')==='1');
  const [form,setForm]=useState({name:'',mobile:'',alt:'',loan:LOANS[0],amount:'',city:'',state:'Uttar Pradesh',employment:'Salaried',income:'',remarks:''});
  const [saving,setSaving]=useState(false); const [toast,setToast]=useState('');
- useEffect(()=>watchAuth(next=>{setUser(next);setAuthLoading(false);if(!next){setSelected(null);setLeads([]);setEvents([]);}else if(next.rawRole==='applicant'||next.rawRole==='unassigned'){setView('applicant');}},e=>{console.error('Authentication error',e);setError(e.message);setAuthLoading(false);}),[]);
+ const authIdentityRef=useRef(null);
+ useEffect(()=>watchAuth(next=>{
+  const nextIdentity=next?{uid:next.uid,rawRole:next.rawRole}:null;
+  const previous=authIdentityRef.current;
+  const identityChanged=previous?.uid!==nextIdentity?.uid||previous?.rawRole!==nextIdentity?.rawRole;
+  authIdentityRef.current=nextIdentity;
+  setUser(next);
+  setAuthLoading(false);
+  if(!next){
+   setSelected(null);
+   setLeads([]);
+   setEvents([]);
+   if(previous)setView('overview');
+  }else if(identityChanged&&(next.rawRole==='admin'||next.rawRole==='agent')){
+   setView('overview');
+  }else if(identityChanged&&next.rawRole==='applicant'){
+   setView('applicant');
+   // Registration is complete; the applicant portal now owns the next step.
+   setApplicationOpen(false);
+  }
+ },e=>{console.error('Authentication error',e);setError(e.message);setAuthLoading(false);}),[]);
  useEffect(()=>{
   if(!selected?.id||user?.role!=='admin'){
    setInternalNotes('');
@@ -66,6 +87,14 @@ function App(){
  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),3200);return()=>clearTimeout(t)}},[toast]);
  const logIn=async e=>{e.preventDefault();setError('');try{await loginWithEmail(login.username,login.password);setView('overview');}catch(e){setError(e.code==='auth/invalid-credential'?'Email or password is incorrect.':e.message||'Unable to sign in.');}};
  const logout=async()=>{try{await logoutUser();setUser(null);setSelected(null);setView('overview');}catch(e){setToast(e.message);}};
+ const setApplicationOpen=open=>{
+  const nextUrl=new URL(window.location.href);
+  if(open)nextUrl.searchParams.set('apply','1');
+  else nextUrl.searchParams.delete('apply');
+  window.history.replaceState({},'',`${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+  setApplyOpen(open);
+ };
+ const leaveApplication=async()=>{await logout();setApplicationOpen(false);};
  const addLead=async e=>{e.preventDefault();if(!/^[6-9]\d{9}$/.test(form.mobile)){setToast('Enter a valid 10-digit Indian mobile number.');return}if(form.alt&&!/^[6-9]\d{9}$/.test(form.alt)){setToast('Alternate mobile number must be 10 digits.');return}setSaving(true);try{await writeLead({...form,name:form.name.trim(),amount:Number(form.amount),income:Number(form.income)||0});setSaving(false);setShowForm(false);setForm({name:'',mobile:'',alt:'',loan:LOANS[0],amount:'',city:'',state:'Uttar Pradesh',employment:'Salaried',income:'',remarks:''});setToast('Lead submitted successfully.');setView('leads')}catch(err){setSaving(false);setToast(err.message||'Lead could not be submitted.');}};
  const updateLead=async(id,patch)=>{try{
   await patchLead(id,patch);
@@ -84,11 +113,11 @@ function App(){
  const markRead=async()=>{try{await Promise.all(events.filter(e=>!e.read&&e.id).map(e=>markNotificationRead(e.id)));setUnread(0);}catch(e){setToast(e.message);}};
  if(authLoading)return <div className="bfs-auth-loading">Loading secure workspace…</div>;
  if(!user){
-  if(applyOpen)return <AgentApplication onBack={()=>setApplyOpen(false)} onLogout={logout}/>;
-  return <div className="login-page"><div className="login-left"><Logo/><div className="login-hero"><div className="eyebrow"><span/> FINANCIAL SERVICES · INDIA</div><h1>Every lead.<br/><em>One clear view.</em></h1><p>A smarter way to manage customer enquiries, agent submissions and your loan pipeline.</p><div className="hero-stats"><div><b>05</b><span>Loan products</span></div><div><b>24/7</b><span>Lead visibility</span></div><div><b>01</b><span>Unified workspace</span></div></div></div><div className="login-footer">© 2026 Bharat Financial Services <span>•</span> Built for better business</div></div><div className="login-right"><div className="login-card"><div className="mobile-logo"><Logo/></div><div className="login-heading"><span className="mini-icon"><ShieldCheck size={19}/></span><h2>Welcome back</h2><p>Sign in to your secure workspace.</p></div><form onSubmit={logIn} className="login-form"><label>Email address</label><div className="input-icon"><UserRound size={17}/><input type="email" autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your email" required/></div><label>Password</label><div className="input-icon"><ShieldCheck size={17}/><input type="password" autoComplete="current-password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="Enter your password" required/></div>{error&&<div className="error-text">{error}</div>}<button className="primary-btn full" type="submit">Sign in to dashboard <ArrowUpRight size={17}/></button></form><div className="bfs-apply-cta"><b>Want to become a CSC partner?</b><p>Submit your application and track its approval status online.</p><button className="secondary-btn" onClick={()=>setApplyOpen(true)}>Apply as CSC Agent <ArrowUpRight size={15}/></button></div><div className="secure-note"><ShieldCheck size={14}/> Secure sign-in · Firebase Authentication</div></div></div></div>;
+  if(applyOpen)return <AgentApplication onBack={()=>setApplicationOpen(false)} onLogout={leaveApplication}/>;
+  return <div className="login-page"><div className="login-left"><Logo/><div className="login-hero"><div className="eyebrow"><span/> FINANCIAL SERVICES · INDIA</div><h1>Every lead.<br/><em>One clear view.</em></h1><p>A smarter way to manage customer enquiries, agent submissions and your loan pipeline.</p><div className="hero-stats"><div><b>05</b><span>Loan products</span></div><div><b>24/7</b><span>Lead visibility</span></div><div><b>01</b><span>Unified workspace</span></div></div></div><div className="login-footer">© 2026 Bharat Financial Services <span>•</span> Built for better business</div></div><div className="login-right"><div className="login-card"><div className="mobile-logo"><Logo/></div><div className="login-heading"><span className="mini-icon"><ShieldCheck size={19}/></span><h2>Welcome back</h2><p>Sign in to your secure workspace.</p></div><form onSubmit={logIn} className="login-form"><label>Email address</label><div className="input-icon"><UserRound size={17}/><input type="email" autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your email" required/></div><label>Password</label><div className="input-icon"><ShieldCheck size={17}/><input type="password" autoComplete="current-password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})} placeholder="Enter your password" required/></div>{error&&<div className="error-text">{error}</div>}<button className="primary-btn full" type="submit">Sign in to dashboard <ArrowUpRight size={17}/></button></form><div className="bfs-apply-cta"><b>Want to become a CSC partner?</b><p>Submit your application and track its approval status online.</p><button className="secondary-btn" onClick={()=>setApplicationOpen(true)}>Apply as CSC Agent <ArrowUpRight size={15}/></button></div><div className="secure-note"><ShieldCheck size={14}/> Secure sign-in · Firebase Authentication</div></div></div></div>;
  }
- if(user.rawRole==='applicant')return <ApplicantPortal user={user} onLogout={logout}/>;
- if(user.rawRole!=='admin'&&user.rawRole!=='agent')return <AgentApplication user={user} onBack={()=>setView('overview')} onLogout={logout}/>;
+ if(applyOpen&&user.rawRole==='unassigned')return <AgentApplication user={user} onBack={()=>setApplicationOpen(false)} onLogout={leaveApplication}/>;
+ if(user.rawRole!=='admin'&&user.rawRole!=='agent')return <AccountAccessGate user={user} onLogout={logout} applicantFallback={user.rawRole==='applicant'?<ApplicantPortal user={user} onLogout={logout}/>:null}/>;
 
  return <div className="app-shell">
  <aside className={'sidebar '+(mobileNav?'mobile-open':'')}><div className="side-top"><Logo/><button className="close-nav" onClick={()=>setMobileNav(false)}><X/></button></div><div className="workspace-label">WORKSPACE</div><nav>{nav.map(n=><button key={n.id} className={view===n.id?'active':''} onClick={()=>{n.id==='submit'?openSubmit():(setView(n.id),setSelected(null));setMobileNav(false)}}><n.icon size={18}/>{n.label}{n.id==='leads'&&<span className="nav-count">{visible.length}</span>}</button>)}</nav><div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><CircleHelp size={18}/></div><b>Need a hand?</b><p>Lead access is controlled by your assigned account role.</p></div><div className="profile-mini"><div className="avatar">{user.name.split(' ').map(x=>x[0]).slice(0,2).join('')}</div><div><b>{user.name}</b><small>{user.label}</small></div><button onClick={logout} title="Logout"><LogOut size={17}/></button></div></div></aside>
