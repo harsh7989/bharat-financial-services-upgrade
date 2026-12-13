@@ -1,0 +1,36 @@
+.bfs-admin-accounts{width:100%;max-width:1180px;margin:0 auto}
+.bfs-admin-accounts-notice{display:flex;align-items:flex-start;gap:12px;margin:4px 0 16px;padding:14px 16px;border:1px solid #d7e4f0;border-radius:12px;background:#f5f9fd;color:#294761}
+.bfs-admin-accounts-notice>svg{flex:none;margin-top:1px}
+.bfs-admin-accounts-notice b{display:block;font-size:13px}
+.bfs-admin-accounts-notice p{margin:5px 0 0;color:#62768a;font-size:11px;line-height:1.55}
+.bfs-admin-accounts-error{display:flex;align-items:flex-start;gap:8px;margin:12px 0;padding:11px 13px;border:1px solid #f0c9c5;border-radius:9px;background:#fff6f5;color:#a23b32;font-size:12px}
+.bfs-admin-accounts-error svg{flex:none}
+.bfs-admin-accounts-loading{padding:16px;color:#6b7b8e;font-size:12px}
+.bfs-admin-accounts-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.bfs-admin-account-card{min-width:0;padding:17px;border:1px solid #e1e7ee;border-radius:13px;background:#fff;box-shadow:0 3px 12px rgba(31,54,78,.035)}
+.bfs-admin-account-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.bfs-admin-account-identity{display:flex;align-items:center;gap:10px;min-width:0}
+.bfs-admin-account-avatar{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;background:#edf3f9;color:#315578}
+.bfs-admin-account-identity>div{min-width:0}
+.bfs-admin-account-identity h3{margin:0 0 4px;color:#243b53;font-size:14px}
+.bfs-admin-account-identity span{display:block;overflow-wrap:anywhere;color:#738297;font-size:10px}
+.bfs-admin-account-status{flex:none;max-width:50%;padding:5px 8px;border-radius:999px;font-size:9px;font-weight:750;text-align:center}
+.bfs-admin-account-status.success{background:#eaf7ef;color:#247548}
+.bfs-admin-account-status.warning{background:#fff5df;color:#946219}
+.bfs-admin-account-status.danger{background:#fff0ee;color:#a33e35}
+.bfs-admin-account-status.info{background:#edf4fb;color:#365f87}
+.bfs-admin-account-status.neutral{background:#f0f2f5;color:#687789}
+.bfs-admin-account-description{min-height:48px;margin:14px 0;color:#66778a;font-size:11px;line-height:1.6}
+.bfs-admin-account-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:13px}
+.bfs-admin-account-actions .primary-btn,.bfs-admin-account-actions .secondary-btn{font-size:11px;padding:9px 11px}
+.bfs-admin-account-complete,.bfs-admin-account-pending{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:650}
+.bfs-admin-account-complete{color:#247548}
+.bfs-admin-account-pending{color:#95631d}
+.bfs-admin-verification-link{margin:12px 0 0;padding:11px;border:1px dashed #c8d6e4;border-radius:9px;background:#f8fbfe}
+.bfs-admin-verification-link label{display:block;margin-bottom:7px;color:#415a73;font-size:10px;font-weight:750}
+.bfs-admin-verification-link>div{display:flex;align-items:center;gap:7px}
+.bfs-admin-verification-link input{width:100%;min-width:0;padding:9px;border:1px solid #d8e1ea;border-radius:7px;background:#fff;color:#304d69;font-size:10px}
+.bfs-admin-verification-link button{flex:none}
+.bfs-admin-verification-link small{display:block;margin-top:7px;color:#78899b;font-size:9px;line-height:1.5}
+.bfs-admin-accounts-footnote{margin:15px 0;padding:12px 14px;border:1px solid #e4e9ef;border-radius:9px;color:#67788b;background:#fbfcfd;font-size:11px;line-height:1.55}
+@media(max-width:760px){.bfs-admin-accounts-grid{grid-template-columns:1fr}.bfs-admin-account-description{min-height:0}.bfs-admin-account-head{flex-wrap:wrap}.bfs-admin-account-status{max-width:100%;margin-left:48px}.bfs-admin-verification-link>div{align-items:stretch}.bfs-admin-verification-link button{font-size:10px;padding:8px}}
