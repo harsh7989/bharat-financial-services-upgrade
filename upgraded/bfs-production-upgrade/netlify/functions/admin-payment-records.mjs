@@ -70,10 +70,25 @@ export default async (request) => {
       const canReadApplications = permissions['applications.read'] === true;
       let allowedApplications = new Set();
       if (canReadApplications) {
-        let appsQuery = db.collection('agentApplications');
-        if (user.agentTypeScope !== 'all') appsQuery = appsQuery.where('agentType', '==', user.agentTypeScope);
-        const appSnap = await appsQuery.select('agentType').limit(1000).get();
-        allowedApplications = new Set(appSnap.docs.map(doc => doc.id));
+        // Validate only the applications referenced by the payment rows being
+        // returned. getApplicationForUser normalizes missing agentType to CSC,
+        // so legacy CSC applications remain visible without widening scope.
+        const applicationIds = new Set([
+          ...items.map(item => item.applicationId),
+          ...externalLinks
+            .filter(link => link.targetType === 'application')
+            .map(link => link.targetId),
+        ].filter(Boolean).map(String));
+        const checkedApplicationIds = await Promise.all([...applicationIds].map(async applicationId => {
+          try {
+            await getApplicationForUser(user, applicationId, 'applications.read');
+            return applicationId;
+          } catch (error) {
+            if (error?.status === 403 || error?.status === 404) return null;
+            throw error;
+          }
+        }));
+        allowedApplications = new Set(checkedApplicationIds.filter(Boolean));
       }
       visibleItems = items.filter(item => Boolean(item.applicationId && allowedApplications.has(item.applicationId)));
 

@@ -88,7 +88,7 @@ export default function AccountAccessGate({ user, onLogout, applicantFallback = 
   }
 
   if (status?.isBootstrapEmail) {
-    if (status.alreadyAdmin) {
+    if (status.alreadyAdmin && status.ownerMarkerReady) {
       return <div className="bfs-access-page"><div className="bfs-access-card">
         <span className="bfs-access-icon success"><CheckCircle2 size={22}/></span>
         <h1>Administrator permissions found</h1>
@@ -104,17 +104,19 @@ export default function AccountAccessGate({ user, onLogout, applicantFallback = 
     return <div className="bfs-access-page"><div className="bfs-access-card">
       <span className="bfs-access-icon"><ShieldCheck size={22}/></span>
       <div className="bfs-access-eyebrow">BHARAT FINANCIAL SERVICES</div>
-      <h1>Administrator account setup</h1>
-      <p>This login is recognized as the primary administrator account. It will not be treated as an agent or CSC applicant.</p>
+      <h1>{status.needsMarkerRepair ? 'Restore administrator access' : 'Administrator account setup'}</h1>
+      <p>{status.needsMarkerRepair
+        ? 'This account has the legacy administrator role, but its System Owner ownership marker is missing. Restore access here using the verified primary-owner account.'
+        : 'This login is recognized as the primary administrator account. It will not be treated as an agent or CSC applicant.'}</p>
       <div className="bfs-access-account"><UserRound size={16}/><span>{user.email}</span></div>
       {!status.emailVerified && <div className="bfs-access-warning"><AlertCircle size={16}/><span>Verify this email address before administrator access can be activated.</span></div>}
       {status.disabled && <div className="bfs-access-warning"><AlertCircle size={16}/><span>This Firebase account is disabled. Ask the project owner to enable it.</span></div>}
       {status.locked && <div className="bfs-access-warning"><LockKeyhole size={16}/><span>Initial administrator setup has already been claimed by a different Firebase account.</span></div>}
-      {status.emailVerified && status.canBootstrap && <div className="bfs-access-success"><CheckCircle2 size={16}/><span>Email verified. This account is eligible for administrator activation.</span></div>}
+      {status.emailVerified && status.canBootstrap && <div className="bfs-access-success"><CheckCircle2 size={16}/><span>{status.needsMarkerRepair ? 'Email verified. The existing owner claim can safely restore its missing System Owner marker.' : 'Email verified. This account is eligible for administrator activation.'}</span></div>}
       {error && <p className="bfs-access-inline-error">{error}</p>}
       <div className="bfs-access-actions">
         {!status.emailVerified && !status.disabled && <button className="secondary-btn" type="button" onClick={sendVerification} disabled={busy}><MailCheck size={15}/> Resend verification email</button>}
-        {status.canBootstrap && <button className="primary-btn" type="button" onClick={activateAdmin} disabled={busy}><ShieldCheck size={15}/> {busy ? 'Activating…' : 'Activate administrator access'}</button>}
+        {status.canBootstrap && <button className="primary-btn" type="button" onClick={activateAdmin} disabled={busy}><ShieldCheck size={15}/> {busy ? 'Activating…' : status.needsMarkerRepair ? 'Restore administrator access' : 'Activate administrator access'}</button>}
         <button className="secondary-btn" type="button" onClick={refreshStatus} disabled={busy||loading}><RefreshCw size={15}/> Refresh status</button>
         <button className="secondary-btn" type="button" onClick={onLogout}><LogOut size={15}/> Sign out</button>
       </div>

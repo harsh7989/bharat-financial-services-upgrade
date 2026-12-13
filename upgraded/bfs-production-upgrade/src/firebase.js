@@ -38,9 +38,11 @@ export function watchAuth(callback, onError = console.error) {
       if (rawRole === 'admin') {
         try {
           const ownerStatus = await apiRequest('bootstrap-admin');
-          if (!ownerStatus.isBootstrapEmail || !ownerStatus.alreadyAdmin || ownerStatus.locked || !ownerStatus.emailVerified) {
+          if (!ownerStatus.isBootstrapEmail || !ownerStatus.alreadyAdmin || ownerStatus.locked || !ownerStatus.emailVerified || !ownerStatus.ownerMarkerReady) {
+            // A legacy admin claim without the one-time owner marker must pass
+            // through AccountAccessGate so the fixed primary owner can repair it.
             rawRole = 'unassigned';
-            accessIssue = 'sign_in_again';
+            accessIssue = ownerStatus.needsMarkerRepair ? 'owner_marker_repair' : 'sign_in_again';
           }
         } catch {
           rawRole = 'unassigned';

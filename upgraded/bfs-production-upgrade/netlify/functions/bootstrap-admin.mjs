@@ -55,6 +55,11 @@ async function statusFor(user, isPrimaryAdmin) {
   const alreadyAdmin = user.customClaims?.role === 'admin';
   const emailVerified = Boolean(user.emailVerified); // Use Firebase Admin's current user record, not a cached ID-token claim.
   const disabled = Boolean(user.disabled);
+  const ownerMarkerReady = marker?.uid === user.uid;
+  // Older installations could assign the fixed owner's admin claim before
+  // the one-time marker existed. Offer a narrowly scoped repair path for that
+  // exact, verified, enabled owner rather than trapping it behind the marker.
+  const needsMarkerRepair = alreadyAdmin && !ownerMarkerReady && !locked && emailVerified && !disabled;
 
   return json(200, {
     configured: true,
@@ -63,35 +68,40 @@ async function statusFor(user, isPrimaryAdmin) {
     disabled,
     alreadyAdmin,
     locked,
-    canBootstrap: !disabled && emailVerified && !locked && !alreadyAdmin,
+    ownerMarkerReady,
+    needsMarkerRepair,
+    canBootstrap: !disabled && emailVerified && !locked && (!alreadyAdmin || needsMarkerRepair),
     message: disabled
       ? 'This Firebase account is disabled. Ask the project owner to review it.'
       : locked
         ? 'Initial administrator setup has already been claimed by a different account.'
         : !emailVerified
           ? 'Verify this email address before activating administrator access.'
-          : alreadyAdmin
-            ? 'Administrator permissions are already assigned to this account.'
-            : 'This verified account is eligible for initial administrator activation.',
+          : needsMarkerRepair
+            ? 'An existing administrator claim was found, but its System Owner marker is missing. Restore administrator access to repair the marker.'
+            : alreadyAdmin && ownerMarkerReady
+              ? 'Administrator permissions and the System Owner marker are already configured.'
+              : 'This verified account is eligible for initial administrator activation.',
   });
 }
 
 async function reserveBootstrap(user) {
   await db.runTransaction(async transaction => {
     const markerSnap = await transaction.get(BOOTSTRAP_MARKER);
-    if (markerSnap.exists) {
-      const existingUid = markerSnap.data()?.uid;
-      if (existingUid && existingUid !== user.uid) {
-        throw authError('Initial administrator setup has already been claimed by a different account.', 409);
-      }
-      return;
+    const existingUid = markerSnap.exists ? markerSnap.data()?.uid : null;
+    if (existingUid && existingUid !== user.uid) {
+      throw authError('Initial administrator setup has already been claimed by a different account.', 409);
     }
+    if (existingUid === user.uid) return;
+
+    // Create the marker for first-time setup, or repair a legacy/partial
+    // marker only after grantBootstrapAdmin has verified the fixed owner.
     transaction.set(BOOTSTRAP_MARKER, {
       uid: user.uid,
       email: PRIMARY_ADMIN_EMAIL,
       createdAt: FieldValue.serverTimestamp(),
-      source: 'fixed-primary-email-bootstrap',
-    });
+      source: markerSnap.exists ? 'legacy-owner-marker-repair' : 'fixed-primary-email-bootstrap',
+    }, { merge: true });
   });
 }
 
