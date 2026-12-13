@@ -4,7 +4,7 @@ import {
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc,
+  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc, or,
   serverTimestamp,
 } from 'firebase/firestore';
 
@@ -126,7 +126,7 @@ export function subscribeLeads(user, onData, onError) {
     q = query(ref);
   } else if (user.rawRole === 'staff') {
     if (!user.permissions?.includes('leads.read_assigned')) return () => {};
-    q = query(ref, where('assignedStaffUids', 'array-contains', user.uid));
+    q = query(ref, or(where('ownerUid', '==', user.uid), where('assignedStaffUids', 'array-contains', user.uid)));
   } else {
     q = query(ref, where('ownerUid', '==', user.uid));
   }
