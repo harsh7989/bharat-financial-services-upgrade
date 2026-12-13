@@ -1,18 +1,75 @@
 import { adminAuth, db } from './admin.mjs';
 import { originAllowed } from './http.mjs';
+import { getStaffRole, hasStaffPermission } from './staff-access.mjs';
+
+const STAFF_ROUTE_PERMISSIONS = {
+  'admin-dashboard-summary': ['dashboard.read'],
+  'admin-agent-applications': ['applications.read'],
+  'admin-create-agent-application': ['applications.create'],
+  'admin-reset-agent-claim-code': ['applications.invitations'],
+  'review-agent-application': ['applications.review'],
+  'admin-payment-records': ['payments.read'],
+  'admin-sync-payment-link': ['payments.attach_external'],
+  'update-registration-fee': ['payments.manage_fees'],
+  'list-verification-questions': ['verification.read', 'verification.manage_questions'],
+  'manage-verification-question': ['verification.manage_questions'],
+  'save-telephone-verification': ['verification.create'],
+  'list-telephone-verifications': ['verification.read'],
+  'create-lead': ['leads.create'],
+  'update-lead': ['leads.update_all', 'leads.update_assigned'],
+  'get-lead-internal-notes': ['leads.internal_notes'],
+  'list-lead-files': ['files.read'],
+  'create-upload-url': ['files.upload'],
+  'confirm-upload': ['files.upload'],
+  'create-download-url': ['files.read'],
+  'delete-lead-file': ['files.delete'],
+  'file-job-status': ['files.read'],
+  'log-lead-share': ['leads.read_all', 'leads.read_assigned'],
+  'list-application-files': ['applications.read', 'files.read'],
+  'admin-staff-access': ['staff.read', 'staff.manage'],
+};
+
+function denied(message = 'You do not have permission to perform this action.') {
+  return Object.assign(new Error(message), { status: 403 });
+}
+function functionName(request) {
+  return new URL(request.url).pathname.split('/').filter(Boolean).pop() || '';
+}
+function matchesAny(permissions, required) {
+  return required.some(permission => permissions?.[permission] === true);
+}
 
 export async function requireUser(request, allowedRoles = []) {
-  if (!originAllowed(request)) throw Object.assign(new Error('Request origin is not allowed.'), { status: 403 });
+  if (!originAllowed(request)) throw denied('Request origin is not allowed.');
   const header = request.headers.get('authorization') || '';
   const match = header.match(/^Bearer\s+(.+)$/i);
   if (!match) throw Object.assign(new Error('Sign in is required.'), { status: 401 });
   let decoded;
   try { decoded = await adminAuth.verifyIdToken(match[1], true); }
   catch { throw Object.assign(new Error('Your session is invalid or expired. Please sign in again.'), { status: 401 }); }
-  const role = decoded.role || 'unassigned';
-  if (allowedRoles.length && !allowedRoles.includes(role)) {
-    throw Object.assign(new Error('You do not have permission to perform this action.'), { status: 403 });
+
+  const role = typeof decoded.role === 'string' ? decoded.role : 'unassigned';
+  if (role === 'staff') {
+    if (!allowedRoles.includes('admin') && !allowedRoles.includes('staff')) throw denied();
+    const roleId = String(decoded.staffRoleId || '');
+    const staffRole = await getStaffRole(roleId);
+    if (!staffRole) throw denied('Your staff role is missing or disabled. Contact the Business Administrator.');
+    const required = STAFF_ROUTE_PERMISSIONS[functionName(request)];
+    if (!required || !matchesAny(staffRole.permissions || {}, required)) throw denied();
+    return {
+      uid: decoded.uid,
+      email: decoded.email || '',
+      role: 'staff',
+      claims: decoded,
+      staffRoleId: roleId,
+      staffRole,
+      staffPermissions: Object.keys(staffRole.permissions || {}).filter(key => staffRole.permissions[key] === true),
+      agentTypeScope: staffRole.agentTypeScope || 'all',
+      leadScope: staffRole.leadScope || 'assigned',
+    };
   }
+
+  if (allowedRoles.length && !allowedRoles.includes(role)) throw denied();
   return { uid: decoded.uid, email: decoded.email || '', role, claims: decoded };
 }
 
@@ -24,10 +81,20 @@ export async function getLeadForUser(user, leadId) {
   const snap = await ref.get();
   if (!snap.exists) throw Object.assign(new Error('Lead not found.'), { status: 404 });
   const lead = snap.data();
-  if (user.role !== 'admin' && lead.ownerUid !== user.uid) {
-    throw Object.assign(new Error('You do not have access to this customer lead.'), { status: 403 });
+  if (user.role === 'admin') return { ref, lead: { ...lead, id: leadId } };
+  if (user.role === 'agent') {
+    if (lead.ownerUid !== user.uid) throw denied('You do not have access to this customer lead.');
+    return { ref, lead: { ...lead, id: leadId } };
   }
-  return { ref, lead: { ...lead, id: leadId } };
+  if (user.role === 'staff') {
+    const p = user.staffRole?.permissions || {};
+    const hasAll = p['leads.read_all'] === true;
+    const hasAssigned = p['leads.read_assigned'] === true;
+    const assigned = lead.ownerUid === user.uid || (Array.isArray(lead.assignedStaffUids) && lead.assignedStaffUids.includes(user.uid));
+    if (!hasAll && !(hasAssigned && assigned)) throw denied('This lead is not assigned to your account.');
+    return { ref, lead: { ...lead, id: leadId } };
+  }
+  throw denied('You do not have permission to access this customer lead.');
 }
 
 export function errorStatus(error) {
