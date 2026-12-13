@@ -4,12 +4,11 @@ import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
-// This provisioning endpoint is intentionally restricted to the exact existing
-// BFS administrator accounts approved by the project owner. It cannot create
-// users, change passwords, or promote arbitrary email addresses.
+// This provisioning endpoint is intentionally restricted to Neeraj Saxena's
+// exact Firebase account. It cannot create users, change passwords, or promote
+// arbitrary email addresses.
 const ALLOWED_ADMINISTRATORS = [
   { email: 'neerajsaxena@bharatfinance.capital', displayName: 'Neeraj Saxena' },
-  { email: 'anmolsaxena@bharatfinance.capital', displayName: 'Anmol Saxena' },
 ];
 const ALLOWED_BY_EMAIL = new Map(
   ALLOWED_ADMINISTRATORS.map(account => [account.email, account])
