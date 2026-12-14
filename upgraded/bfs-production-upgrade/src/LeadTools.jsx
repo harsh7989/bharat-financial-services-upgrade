@@ -39,8 +39,8 @@ export default function LeadTools({lead,user,onToast}) {
   const [working,setWorking]=useState(false);
   const canReadVerification = user.role === 'admin' || user.permissions?.includes('verification.read');
   const canManageVerificationQuestions = user.role === 'admin' || user.permissions?.includes('verification.manage_questions');
-  const canLoadVerificationQuestions = canReadVerification || canManageVerificationQuestions || canCreateVerification;
   const canCreateVerification = user.role === 'admin' || user.permissions?.includes('verification.create');
+  const canLoadVerificationQuestions = canReadVerification || canManageVerificationQuestions || canCreateVerification;
 
   async function refreshFiles(){
     try { setFiles(await apiRequest('list-lead-files',{query:{leadId:lead.id}})); }
