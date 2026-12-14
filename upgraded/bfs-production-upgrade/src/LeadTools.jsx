@@ -41,6 +41,9 @@ export default function LeadTools({lead,user,onToast}) {
   const canManageVerificationQuestions = user.role === 'admin' || user.permissions?.includes('verification.manage_questions');
   const canCreateVerification = user.role === 'admin' || user.permissions?.includes('verification.create');
   const canLoadVerificationQuestions = canReadVerification || canManageVerificationQuestions || canCreateVerification;
+  const canUploadDocuments = user.role === 'admin' || user.rawRole === 'agent' || user.permissions?.includes('files.upload');
+  const canDeleteDocuments = user.role === 'admin' || (user.rawRole === 'staff' && user.permissions?.includes('files.delete'));
+  const canReplaceDocuments = user.role === 'admin' || (user.rawRole === 'staff' && canUploadDocuments && canDeleteDocuments);
 
   async function refreshFiles(){
     try { setFiles(await apiRequest('list-lead-files',{query:{leadId:lead.id}})); }
@@ -163,8 +166,8 @@ export default function LeadTools({lead,user,onToast}) {
       <div className="bfs-file-meta"><b>{file.fileName}</b><small>{file.category||'Generated PDF'} · {file.size?`${Math.ceil(file.size/1024)} KB`:''} {file.uploadedAt?`· ${new Date(file.uploadedAt).toLocaleDateString('en-IN')}`:''}</small></div>
       {canPreview&&<button type="button" className="bfs-tool-icon" title="Preview" onClick={()=>openFile(file,kind,true)}><Eye size={16}/></button>}
       <button type="button" className="bfs-tool-icon" title="Download" onClick={()=>openFile(file,kind)}><Download size={16}/></button>
-      {user.role==='admin'&&kind!=='generated'&&<label className="bfs-tool-icon bfs-replace-file" title="Replace"><Replace size={16}/><input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" onChange={e=>{const f=e.target.files?.[0];if(f)replaceFile(file,kind,f);e.target.value='';}}/></label>}
-      {user.role==='admin'&&<button type="button" className="bfs-tool-icon danger" title="Delete" onClick={()=>removeFile(file,kind)}><Trash2 size={16}/></button>}
+      {kind!=='generated'&&(user.role==='admin'||(kind==='document'&&canReplaceDocuments))&&<label className="bfs-tool-icon bfs-replace-file" title="Replace"><Replace size={16}/><input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" onChange={e=>{const f=e.target.files?.[0];if(f)replaceFile(file,kind,f);e.target.value='';}}/></label>}
+      {(user.role==='admin'||(kind==='document'&&canDeleteDocuments))&&<button type="button" className="bfs-tool-icon danger" title="Delete" onClick={()=>removeFile(file,kind)}><Trash2 size={16}/></button>}
     </div>;
   };
 
@@ -177,10 +180,10 @@ export default function LeadTools({lead,user,onToast}) {
     </div>
 
     <div className="bfs-tools-title"><div><h4>Customer documents</h4><p>Files are stored privately and linked to {lead.id}.</p></div><FileText size={18}/></div>
-    <div className="bfs-upload-controls">
-      <label className="bfs-select-label">Document category<select value={category} onChange={e=>setCategory(e.target.value)}>{CATEGORIES.map(x=><option key={x}>{x}</option>)}</select></label>
-      <label className="bfs-select-label">Upload documents<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" disabled={uploading} onChange={e=>uploadFiles(e,'document')}/></label>
-    </div>
+    {canUploadDocuments && <div className="bfs-upload-controls">
+          <label className="bfs-select-label">Document category<select value={category} onChange={e=>setCategory(e.target.value)}>{CATEGORIES.map(x=><option key={x}>{x}</option>)}</select></label>
+          <label className="bfs-select-label">Upload documents<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" disabled={uploading} onChange={e=>uploadFiles(e,'document')}/></label>
+        </div>}
     {files.documents.length?files.documents.map(f=><FileRow file={f} kind="document" key={f.fileId}/>):<p className="bfs-empty">No customer documents uploaded yet.</p>}
 
     <div className="bfs-tools-title"><div><h4>Admin visit images</h4><p>JPG/PNG photographs associated only with this lead.</p></div><ImageIcon size={18}/></div>
