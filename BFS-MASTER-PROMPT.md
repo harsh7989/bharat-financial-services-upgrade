@@ -29,7 +29,7 @@ Use this prompt in a new ChatGPT conversation for the Bharat Financial Services 
 2. Push to feature branch and PR into `production-upgrade-review`.
 3. Verify CI and backup PR validation on exact latest SHA; CI comment includes `Commit tested`.
 4. Verify Netlify preview same SHA.
-5. The owner has enabled Codex Automatic reviews, trigger On PR open, and Exhaustive code review through the desktop website on Android. For each PR, confirm that the completed Code Review summary names the exact latest head SHA. Since the trigger is On PR open, manually comment `@codex review` when a later push has not received a review for its new SHA. Security Review is not required on the Free plan. Root `AGENTS.md` provides BFS-specific review rules.
+5. The owner has enabled Codex Automatic reviews, selected Team PRs as the automatic-review scope, set the trigger to On PR open, and enabled Exhaustive code review through the desktop website on Android. For each PR, confirm that the completed Code Review summary names the exact latest head SHA. Since the trigger is On PR open, manually comment `@codex review` when a later push has not received a review for its new SHA. Security Review is not required on the Free plan. Root `AGENTS.md` provides BFS-specific review rules.
 6. Read all findings, fix valid ones, re-run all validations on new SHA.
 7. Report exact CI/tests, Codex, preview, risks/unverified items and owner action. Never merge or claim ready with pending checks/findings.
 
