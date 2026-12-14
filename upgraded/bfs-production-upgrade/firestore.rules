@@ -68,6 +68,9 @@ service cloud.firestore {
         && ((isAgent() && leadOwner()) || (isStaff() && staffCanReadLead()))
       );
       allow create, update, delete: if false;
+      // File subcollections (documents, visitImages, generatedFiles) remain
+      // backend-only. Netlify enforces files.read/files.delete and lead scope;
+      // never grant direct client-side file deletion here.
       match /{subcollection}/{documentId} {
         allow read, write: if false;
       }

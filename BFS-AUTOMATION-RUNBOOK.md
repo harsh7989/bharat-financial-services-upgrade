@@ -81,6 +81,10 @@ Any failure blocks rules deployment. Do not manually modify `settings/leadIntern
 
 After successful deploy, owner signs out of the existing Operations Manager account, signs back in using the same email/password (do not recreate/reset it), confirms dashboard and authorized leads/actions, and tests Verification Officer read/save plus read-only denial where applicable. Deploy success is not proof of login success.
 
+### Staff document deletion permission
+
+The `files.delete` permission (Documents group, **Delete documents**) together with `files.read` allows staff to delete ordinary customer document attachments only on leads/applications they can already access. The backend additionally requires the staff member's existing lead/application scope and active session. It does not permit staff to delete administrator visit photographs or generated final customer PDFs. In the lead tools UI, staff see document upload only with both `files.read` and `files.upload`, Delete only with both `files.read` and `files.delete`, and Replace only when both upload and delete permissions (plus readable access) are present. System Owner retains existing visit-image and generated-PDF controls. Verify both an authorized staff account and a read-only account; direct API denial is also covered by `file-delete-access.test.mjs`.
+
 ## 6. Netlify, secrets and domains
 
 Netlify site `bharatfinservadmin` builds app with `upgraded/bfs-production-upgrade/netlify.toml` (Vite, `dist`, `netlify/functions`). Preview and production are separate; verify Netlify's configured production branch instead of assuming. Changing env values requires a fresh deploy because Vite public config is embedded at build.
