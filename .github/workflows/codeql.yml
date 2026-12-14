@@ -45,7 +45,7 @@ jobs:
 
       - name: Retain CodeQL SARIF results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: codeql-sarif-${{ github.sha }}
           path: ${{ runner.temp }}/codeql-results/
