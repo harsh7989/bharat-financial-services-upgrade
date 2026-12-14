@@ -43,26 +43,40 @@ export async function cleanupExpiredUploadReservations(limit = 50) {
     if (data.status === 'confirmed') {
       // The original PUT URL remains valid until expiresAt. Remove a replayed
       // staging object, but never delete the permanent object attached to a file.
-      if (data.stagingObjectKey) await deleteObject(data.stagingObjectKey).catch(() => {});
-      await item.ref.update({
-        stagingObjectKey: FieldValue.delete(),
-        stagingCleanupComplete: true,
-        stagingCleanupAt: FieldValue.serverTimestamp(),
-        expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
-      }).catch(error => console.error('mark confirmed staging cleanup', error));
+      try {
+        if (data.stagingObjectKey) await deleteObject(data.stagingObjectKey);
+        await item.ref.update({
+          stagingObjectKey: FieldValue.delete(),
+          stagingCleanupComplete: true,
+          stagingCleanupAt: FieldValue.serverTimestamp(),
+          expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+        });
+      } catch (error) {
+        console.error('confirmed staging cleanup will retry', error);
+      }
       continue;
     }
     if (!['pending', 'rejected', 'duplicate', 'failed', 'expired'].includes(data.status)) continue;
     if (data.status === 'pending') {
-      await releaseUploadReservation(item.id, 'expired').catch(error => console.error('release expired upload reservation', error));
+      try {
+        await releaseUploadReservation(item.id, 'expired');
+      } catch (error) {
+        console.error('release expired upload reservation', error);
+        continue;
+      }
     }
-    if (data.objectKey) await deleteObject(data.objectKey).catch(() => {});
-    await item.ref.update({
-      objectKey: FieldValue.delete(),
-      stagingCleanupComplete: true,
-      stagingCleanupAt: FieldValue.serverTimestamp(),
-      expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
-    }).catch(error => console.error('mark expired staging cleanup', error));
+    try {
+      if (data.objectKey) await deleteObject(data.objectKey);
+      await item.ref.update({
+        objectKey: FieldValue.delete(),
+        stagingCleanupComplete: true,
+        stagingCleanupAt: FieldValue.serverTimestamp(),
+        expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+      });
+    } catch (error) {
+      // Leave expiresAt in the past so the next request retries this cleanup.
+      console.error('expired staging cleanup will retry', error);
+    }
   }
 }
 
