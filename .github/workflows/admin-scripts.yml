@@ -5,35 +5,12 @@ on:
     branches: [production-upgrade-review]
     paths:
       - '.github/firebase-ops/requests/*.json'
-  workflow_dispatch:
-    inputs:
-      action:
-        description: What to run
-        type: choice
-        required: true
-        options:
-          - migrate-notes-dry-run
-          - backup-export
-          - backup-and-migrate-notes
-      ref:
-        description: Branch to take the scripts from
-        required: true
-        default: production-upgrade-review
-      confirm:
-        description: 'Only for backup-and-migrate-notes: type APPLY'
-        required: false
-        default: ''
   workflow_call:
     inputs:
       action:
         description: Admin script action to run
         required: true
         type: string
-      ref:
-        description: Branch to take the scripts from
-        required: false
-        type: string
-        default: production-upgrade-review
       confirm:
         description: Explicit approval token for the apply action
         required: false
@@ -60,7 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: \${{ github.sha }}
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -72,23 +50,27 @@ jobs:
         id: operation
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_ACTION: ${{ inputs.action }}
-          INPUT_CONFIRM: ${{ inputs.confirm }}
-          EVENT_BEFORE: ${{ github.event.before }}
-          EVENT_SHA: ${{ github.sha }}
+          EVENT_NAME: \${{ github.event_name }}
+          INPUT_ACTION: \${{ inputs.action }}
+          INPUT_CONFIRM: \${{ inputs.confirm }}
+          EVENT_BEFORE: \${{ github.event.before }}
+          EVENT_SHA: \${{ github.sha }}
         run: |
           set -euo pipefail
           APP="$GITHUB_WORKSPACE/upgraded/bfs-production-upgrade"
 
           if [ "$EVENT_NAME" = "push" ]; then
             cd "$GITHUB_WORKSPACE"
+            if ! git cat-file -e "$EVENT_BEFORE^{commit}" 2>/dev/null; then
+              echo "::error::The push's before commit is unavailable; refusing to guess the request diff."
+              exit 1
+            fi
             mapfile -t request_files < <(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA" -- '.github/firebase-ops/requests/*.json')
-            if [ "${#request_files[@]}" -ne 1 ]; then
+            if [ "\${#request_files[@]}" -ne 1 ]; then
               echo "::error::A Firebase operations PR must add or update exactly one request JSON file."
               exit 1
             fi
-            REQUEST_FILE="$GITHUB_WORKSPACE/${request_files[0]}"
+            REQUEST_FILE="$GITHUB_WORKSPACE/\${request_files[0]}"
             if [ ! -f "$REQUEST_FILE" ]; then
               echo "::error::The Firebase operation request file is missing from the merged commit."
               exit 1
@@ -104,11 +86,11 @@ jobs:
       - name: Run backup and migration
         shell: bash
         env:
-          ACTION: ${{ steps.operation.outputs.action }}
-          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          ACTION: \${{ steps.operation.outputs.action }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: \${{ secrets.BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON }}
         run: |
           set -euo pipefail
-          if [ -z "${FIREBASE_SERVICE_ACCOUNT_JSON:-}" ]; then
+          if [ -z "\${FIREBASE_SERVICE_ACCOUNT_JSON:-}" ]; then
             echo "::error::Secret BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON is not set."
             exit 1
           fi
@@ -125,20 +107,20 @@ jobs:
             backup-export)
               (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
               backup_files=( "$OUT"/firestore-backup-*.json )
-              if [ "${#backup_files[@]}" -ne 1 ] || [ ! -s "${backup_files[0]}" ]; then
+              if [ "\${#backup_files[@]}" -ne 1 ] || [ ! -s "\${backup_files[0]}" ]; then
                 echo "::error::A complete Firestore backup was not produced."
                 exit 1
               fi
-              chmod 600 "${backup_files[0]}"
+              chmod 600 "\${backup_files[0]}"
               ;;
             backup-and-migrate-notes)
               (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
               backup_files=( "$OUT"/firestore-backup-*.json )
-              if [ "${#backup_files[@]}" -ne 1 ] || [ ! -s "${backup_files[0]}" ]; then
+              if [ "\${#backup_files[@]}" -ne 1 ] || [ ! -s "\${backup_files[0]}" ]; then
                 echo "::error::A complete Firestore pre-migration backup was not produced."
                 exit 1
               fi
-              chmod 600 "${backup_files[0]}"
+              chmod 600 "\${backup_files[0]}"
               echo "=== Verified pre-migration backup created. Running dry-run ==="
               node "$APP/scripts/migrate-internal-notes.mjs"
               echo "=== Dry-run succeeded. Applying the verified migration ==="
@@ -155,6 +137,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: firestore-pre-migration-backup
-          path: ${{ runner.temp }}/out/firestore-backup-*.json
+          path: \${{ runner.temp }}/out/firestore-backup-*.json
           retention-days: 3
           if-no-files-found: warn

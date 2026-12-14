@@ -1,5 +1,7 @@
 # Bharat Financial Services — secured upgrade foundation
 
+> **Repository operations:** use the root-level [`BFS-AUTOMATION-RUNBOOK.md`](../../BFS-AUTOMATION-RUNBOOK.md) for the complete Firebase, Netlify, GitHub Actions, backup, deployment and recovery map, and [`BFS-MASTER-PROMPT.md`](../../BFS-MASTER-PROMPT.md) to resume safely after a ChatGPT context reset.
+
 This project keeps the existing React/Vite interface and visual style. The supplied deployed ZIP is **React + Vite**, not Next.js. The upgrade does not convert it to Next.js or replace Firebase.
 
 The package now includes Firebase Authentication, Firebase custom-claim role checks, Firestore-backed lead records, Netlify server functions, private Filebase S3-compatible object storage, Cashfree server-side order/payment verification, lead sharing, document and visit-image management, telephone verification history, applicant registration/review, and background PDF generation.
@@ -60,7 +62,7 @@ The `staffRoles` documents are authoritative for employee permissions. Custom cl
 
 The migration moves legacy `leads.internal` fields into backend-only `leads/{leadId}/adminNotes/current` subcollections and normalizes missing or unrecognized `agentType` values to `csc` while preserving explicit `sales`. The rules fail closed: staff and agents cannot directly read leads until a full verification scan proves that no legacy `internal` field or invalid programme type remains.
 
-The workflow uses the existing GitHub Actions secret `BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON`; it does not require a local credential, a new secret, or a local npm command. The pre-migration backup is retained as a private GitHub Actions artifact for three days. The standalone `Admin scripts` workflow also remains available from Actions for an explicit dry-run or backup/migration rerun.
+The workflow uses the existing GitHub Actions secret `BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON`; it does not require a local credential, a new secret, or a local npm command. The pre-migration backup is retained as a private GitHub Actions artifact for three days. The privileged runner checks out only the exact triggering commit and fetches full history; it no longer accepts a caller-supplied ref. One-off operations use the allowlisted JSON request flow below. Do not use the legacy manual-dispatch copy on `main` until the hardened workflow has been promoted through the existing production-review-to-main PR.
 
 Do not manually create or edit `settings/leadInternalNotesMigration`. If the workflow fails, the Firestore deployment is blocked and the staff/agent lead reads remain closed. Inspect the failed job logs; the migration script avoids logging lead IDs, customer data or note contents.
 

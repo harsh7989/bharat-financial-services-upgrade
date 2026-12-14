@@ -23,7 +23,6 @@ jobs:
     uses: ./.github/workflows/admin-scripts.yml
     with:
       action: backup-and-migrate-notes
-      ref: production-upgrade-review
       confirm: APPLY
     secrets: inherit
 
