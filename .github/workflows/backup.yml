@@ -23,10 +23,10 @@ jobs:
         working-directory: upgraded/bfs-production-upgrade
     steps:
       - name: Check out private repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -48,7 +48,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON }}
           BFS_BACKUP_AGE_RECIPIENT: ${{ secrets.BFS_BACKUP_AGE_RECIPIENT }}
           BFS_BACKUP_EXPORT_TOKEN: ${{ secrets.BFS_BACKUP_EXPORT_TOKEN }}
-          BFS_BACKUP_EXPORT_URL: https://bharatfinance.capital/.netlify/functions/backup-export
+          BFS_BACKUP_EXPORT_URL: https://bharatfinservadmin.netlify.app/.netlify/functions/backup-export
           BFS_BACKUP_DEST_S3_BUCKET: ${{ secrets.BFS_BACKUP_DEST_S3_BUCKET }}
           BFS_BACKUP_DEST_S3_ACCESS_KEY_ID: ${{ secrets.BFS_BACKUP_DEST_S3_ACCESS_KEY_ID }}
           BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY: ${{ secrets.BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY }}

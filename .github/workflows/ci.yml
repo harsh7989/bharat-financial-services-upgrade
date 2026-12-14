@@ -21,9 +21,9 @@ jobs:
       run:
         working-directory: upgraded/bfs-production-upgrade
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -38,6 +38,9 @@ jobs:
             echo "== npm ci";          npm ci
             echo "== npm run check";   npm run check
             echo "== npm test";        npm test
+            echo "== full dependency security audit"; npm audit --audit-level=high
+            echo "== Firestore/Auth Emulator rules integration tests"
+            npx --yes firebase-tools@14.24.0 emulators:exec --only auth,firestore --project demo-bfs-rules "node tests/firestore-rules-emulator.mjs"
             echo "== npm run build";   npm run build
             echo "== node --check (functions, shared modules, scripts)"
             for f in netlify/functions/*.mjs netlify/functions/shared/*.mjs scripts/*.mjs; do
@@ -48,7 +51,7 @@ jobs:
 
       - name: Post result on the pull request
         if: always() && github.event_name == 'pull_request'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           CI_OUTCOME: ${{ steps.ci.outcome }}
           LOG_PATH: ${{ runner.temp }}/ci-output.log

@@ -1,9 +1,11 @@
 import { db, FieldValue } from './admin.mjs';
 import { deleteObject } from './r2.mjs';
+import { SAFE_FREE_STORAGE_BYTES } from './storage-limits.mjs';
 
-// Keep application-controlled use below Cloudflare R2's published 10 GB-month
-// no-cost storage allowance, leaving a 2 GiB safety margin for accounting/overhead.
-export const SAFE_FREE_STORAGE_BYTES = 8 * 1024 * 1024 * 1024;
+export { SAFE_FREE_STORAGE_BYTES };
+
+// Filebase Free documents a 5 GB storage allowance; the shared quota leaves
+// at least 1 GB of headroom for provider accounting and operational overhead.
 const usageRef = () => db.collection('settings').doc('r2Storage');
 
 export async function reserveUpload(uploadRef, uploadData, size) {
@@ -24,23 +26,69 @@ export async function reserveUpload(uploadRef, uploadData, size) {
 export async function releaseUploadReservation(uploadId, status = 'failed') {
   const uploadRef = db.collection('fileUploads').doc(uploadId);
   const ref = usageRef();
-  await db.runTransaction(async tx => {
+  return db.runTransaction(async tx => {
     const [uploadSnap, usageSnap] = await Promise.all([tx.get(uploadRef), tx.get(ref)]);
-    if (!uploadSnap.exists || uploadSnap.data().status !== 'pending') return;
+    if (!uploadSnap.exists || uploadSnap.data().status !== 'pending') return false;
     const data = uploadSnap.data();
     const usage = usageSnap.exists ? usageSnap.data() : {};
     tx.update(uploadRef, { status, closedAt: FieldValue.serverTimestamp() });
     tx.set(ref, { usedBytes: Number(usage.usedBytes || 0), reservedBytes: Math.max(0, Number(usage.reservedBytes || 0) - Number(data.size || 0)), limitBytes: SAFE_FREE_STORAGE_BYTES, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return true;
   });
 }
 
 export async function cleanupExpiredUploadReservations(limit = 50) {
   const expired = await db.collection('fileUploads').where('expiresAt', '<', Date.now()).limit(limit).get();
+
   for (const item of expired.docs) {
-    const data = item.data();
-    if (data.status !== 'pending') continue;
-    await releaseUploadReservation(item.id, 'expired').catch(error => console.error('release expired upload reservation', error));
-    if (data.objectKey) await deleteObject(data.objectKey).catch(() => {});
+    let data = item.data();
+
+    if (data.status === 'pending') {
+      const released = await releaseUploadReservation(item.id, 'expired');
+      if (!released) {
+        // The upload may have been confirmed/rejected between the query and
+        // the reservation transaction. Re-read before changing its expiry.
+        const fresh = await item.ref.get();
+        if (!fresh.exists) continue;
+        data = fresh.data();
+        if (data.status === 'pending') continue;
+      } else {
+        data = { ...data, status: 'expired' };
+      }
+    }
+
+    if (data.status === 'confirmed') {
+      // The original PUT URL remains valid until expiresAt. Remove a replayed
+      // staging object, but never delete the permanent object attached to a file.
+      try {
+        if (data.stagingObjectKey) await deleteObject(data.stagingObjectKey);
+        await item.ref.update({
+          stagingObjectKey: FieldValue.delete(),
+          stagingCleanupComplete: true,
+          stagingCleanupAt: FieldValue.serverTimestamp(),
+          expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+        });
+      } catch (error) {
+        // Leave expiresAt in the past so the next request retries cleanup.
+        console.error('confirmed staging cleanup will retry', error);
+      }
+      continue;
+    }
+
+    if (!['rejected', 'duplicate', 'failed', 'expired'].includes(data.status)) continue;
+    try {
+      if (data.objectKey) await deleteObject(data.objectKey);
+      await item.ref.update({
+        objectKey: FieldValue.delete(),
+        stagingObjectKey: FieldValue.delete(),
+        stagingCleanupComplete: true,
+        stagingCleanupAt: FieldValue.serverTimestamp(),
+        expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+      });
+    } catch (error) {
+      // Leave expiresAt in the past so the next request retries cleanup.
+      console.error('expired staging cleanup will retry', error);
+    }
   }
 }
 
