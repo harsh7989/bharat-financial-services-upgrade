@@ -22,6 +22,7 @@ These instructions apply repository-wide. Preserve the existing React/Vite, Netl
 - For push-diff logic, fetch enough history to include the event's before commit and fail closed when that commit is absent.
 - Keep workflow permissions least-privilege; never run pull-request code with production/service-account secrets. Never print credentials or put secret values in logs, artifacts, docs or request JSON.
 - Never add arbitrary shell commands, script paths or unvalidated fields to Firebase operation requests.
+- Privileged backup workflows must not use branch-selectable `workflow_dispatch` when repository backup credentials are available. Use scheduled runs on the default branch and an owner-only exact `issue_comment` command for manual runs; authenticate the owner by login and stable numeric account ID, require the default-branch ref, and check out only `github.sha` from that default-branch event. Never check out PR or feature-branch code in a job that receives Firebase/Tigris backup credentials.
 
 ### Payments, storage and documents
 - Cashfree state is server-authoritative. Verify raw webhook signatures, reconcile with the provider and make webhook processing idempotent. Do not trust browser return URLs or client-supplied amounts.
