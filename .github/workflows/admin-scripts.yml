@@ -1,0 +1,131 @@
+name: Admin scripts (backup and migration)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to run
+        type: choice
+        required: true
+        options:
+          - migrate-notes-dry-run
+          - backup-export
+          - backup-and-migrate-notes
+      ref:
+        description: Branch to take the scripts from
+        required: true
+        default: production-upgrade-review
+      confirm:
+        description: 'Only for backup-and-migrate-notes: type APPLY'
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      action:
+        description: Admin script action to run
+        required: true
+        type: string
+      ref:
+        description: Branch to take the scripts from
+        required: false
+        type: string
+        default: production-upgrade-review
+      confirm:
+        description: Explicit approval token for the apply action
+        required: false
+        type: string
+        default: ''
+    secrets:
+      BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-scripts
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: upgraded/bfs-production-upgrade
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: upgraded/bfs-production-upgrade/package-lock.json
+
+      - name: Safety check for the migration
+        if: inputs.action == 'backup-and-migrate-notes'
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM" = "APPLY" ] || {
+            echo "::error::The migration workflow did not receive its explicit APPLY guard."
+            exit 1
+          }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run backup and migration
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT_JSON:-}" ]; then
+            echo "::error::Secret BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON is not set."
+            exit 1
+          fi
+
+          APP="$GITHUB_WORKSPACE/upgraded/bfs-production-upgrade"
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$OUT"
+          umask 077
+
+          case "$ACTION" in
+            migrate-notes-dry-run)
+              node "$APP/scripts/migrate-internal-notes.mjs"
+              ;;
+            backup-export)
+              (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              ;;
+            backup-and-migrate-notes)
+              (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              backup_files=( "$OUT"/firestore-backup-*.json )
+              if [ "${#backup_files[@]}" -ne 1 ] || [ ! -s "${backup_files[0]}" ]; then
+                echo "::error::A complete Firestore pre-migration backup was not produced."
+                exit 1
+              fi
+              chmod 600 "${backup_files[0]}"
+              echo "=== Verified pre-migration backup created. Running dry-run ==="
+              node "$APP/scripts/migrate-internal-notes.mjs"
+              echo "=== Dry-run succeeded. Applying the verified migration ==="
+              node "$APP/scripts/migrate-internal-notes.mjs" --apply
+              ;;
+            *)
+              echo "::error::Unknown admin action."
+              exit 1
+              ;;
+          esac
+
+      - name: Keep the pre-migration backup (3 days, repository collaborators only)
+        if: always() && (inputs.action == 'backup-export' || inputs.action == 'backup-and-migrate-notes')
+        uses: actions/upload-artifact@v4
+        with:
+          name: firestore-pre-migration-backup
+          path: ${{ runner.temp }}/out/firestore-backup-*.json
+          retention-days: 3
+          if-no-files-found: warn

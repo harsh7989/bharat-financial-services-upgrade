@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { nextStaffValidAfter } from './shared/staff-session.mjs';
 import { adminAuth, db, FieldValue } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
 import {
@@ -44,7 +45,7 @@ async function writeStaffProfileAndClaims(target, role, actor) {
 
   // Block the old permission snapshot before changing claims.
   await accessRef.set({
-    active: false, roleId: role.id, validAfter: Math.floor(Date.now() / 1000),
+    active: false, roleId: role.id, validAfter: nextStaffValidAfter(),
     status: 'updating', updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
 
@@ -74,7 +75,7 @@ async function writeStaffProfileAndClaims(target, role, actor) {
       throw statusError('The role was changed but existing sessions could not be revoked. The account has been disabled for safety; resume it after checking Firebase.', 503);
     }
     await accessRef.set({
-      active: true, roleId: role.id, validAfter: Math.floor(Date.now() / 1000),
+      active: true, roleId: role.id, validAfter: nextStaffValidAfter(),
       status: 'active', updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   } catch (error) {
@@ -116,7 +117,7 @@ async function setPendingStaffRole(target, role, actor, newlyCreated) {
 
   const accessRef = db.collection('staffAccess').doc(target.uid);
   await accessRef.set({
-    active: false, roleId: role.id, validAfter: Math.floor(Date.now() / 1000),
+    active: false, roleId: role.id, validAfter: nextStaffValidAfter(),
     status: 'pending_verification', updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
 
@@ -283,7 +284,7 @@ export default async request => {
         return badRequest('Only an employee account can be suspended here.', 409);
       }
       await db.collection('staffAccess').doc(target.uid).set({
-        active: false, status: 'suspended', validAfter: Math.floor(Date.now() / 1000),
+        active: false, status: 'suspended', validAfter: nextStaffValidAfter(),
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
       await adminAuth.updateUser(target.uid, { disabled: true });
@@ -302,7 +303,7 @@ export default async request => {
       await adminAuth.revokeRefreshTokens(target.uid);
       await adminAuth.updateUser(target.uid, { disabled: false });
       await db.collection('staffAccess').doc(target.uid).set({
-        active: true, roleId: activeRole.id, validAfter: Math.floor(Date.now() / 1000),
+        active: true, roleId: activeRole.id, validAfter: nextStaffValidAfter(),
         status: 'active', updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
       await profileRef.set({ staffStatus: 'active', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -317,7 +318,7 @@ export default async request => {
       const nextClaims = { ...targetClaims, role: 'unassigned' };
       delete nextClaims.staffRoleId;
       await db.collection('staffAccess').doc(target.uid).set({
-        active: false, roleId: null, validAfter: Math.floor(Date.now() / 1000),
+        active: false, roleId: null, validAfter: nextStaffValidAfter(),
         status: 'revoked', updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
       await adminAuth.updateUser(target.uid, { disabled: true });

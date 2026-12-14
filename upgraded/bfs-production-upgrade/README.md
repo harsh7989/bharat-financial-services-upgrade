@@ -56,36 +56,13 @@ The `staffRoles` documents are authoritative for employee permissions. Custom cl
 
 ### Required legacy lead-note security migration
 
-**Run the backup, dry-run and apply steps below before merging this PR.** This migrates production data under the currently deployed rules and creates the completion marker before these new Firestore rules deploy. If the PR is merged first, staff and agent direct lead views will remain blocked until the migration succeeds.
+**This step is automated by GitHub Actions when the Firestore rules/indexes PR is merged into `production-upgrade-review`.** The Firestore deployment workflow first runs the reusable Admin Scripts workflow, which exports a pre-migration Firestore backup artifact, runs a dry-run, applies the migration, and verifies the result. Only after that workflow succeeds does the deploy job publish the Firestore rules and indexes. A failed backup or migration blocks the rules deployment.
 
-Migrate legacy `leads.internal` fields into the backend-only `leads/{leadId}/adminNotes/current` subcollection before staff or agents read lead documents under the new rules. The Firestore rules fail closed: until the migration script completes and verifies a full second scan, only the System Owner can read lead documents directly.
+The migration moves legacy `leads.internal` fields into backend-only `leads/{leadId}/adminNotes/current` subcollections and normalizes missing or unrecognized `agentType` values to `csc` while preserving explicit `sales`. The rules fail closed: staff and agents cannot directly read leads until a full verification scan proves that no legacy `internal` field or invalid programme type remains.
 
-Run this from `upgraded/bfs-production-upgrade` in a trusted shell with the existing Firebase service-account credential supplied through the local `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable. Never paste the credential into chat, source control or command history.
+The workflow uses the existing GitHub Actions secret `BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON`; it does not require a local credential, a new secret, or a local npm command. The pre-migration backup is retained as a private GitHub Actions artifact for three days. The standalone `Admin scripts` workflow also remains available from Actions for an explicit dry-run or backup/migration rerun.
 
-First run a dry run and inspect the counts:
-
-```bash
-node scripts/migrate-internal-notes.mjs
-```
-
-Then, after backing up Firestore and confirming the dry-run results, apply the migration:
-
-```bash
-node scripts/migrate-internal-notes.mjs --apply
-```
-
-The apply run closes the migration marker before changing records, preserves any existing non-empty adminNotes, removes legacy `internal` fields, then scans the full leads collection again. It sets `settings/leadInternalNotesMigration.completed = true` only when the verification scan finds zero remaining legacy fields and no migration failures. Confirm the output shows `failed: 0`, `remainingLegacyFields: 0` and `migrationMarkerCompleted: true`. Do not manually create or edit this marker. If the script fails, staff and agent direct lead reads remain blocked; inspect the credential/permission problem and safely rerun the script.
-
-After verifying success, unset the local credential variable. Do not share or upload it.
-
-
-For emergency recovery only, a trusted operator may use `scripts/set-user-role.mjs` from Cloud Shell/local shell with `FIREBASE_SERVICE_ACCOUNT_JSON` stored securely in that shell. Never expose general role assignment through a public endpoint or browser UI.
-
-Seed the editable telephone verification questionnaire once:
-
-```bash
-node scripts/seed-verification-questions.mjs
-```
+Do not manually create or edit `settings/leadInternalNotesMigration`. If the workflow fails, the Firestore deployment is blocked and the staff/agent lead reads remain closed. Inspect the failed job logs; the migration script avoids logging lead IDs, customer data or note contents.
 
 ### Optional legacy lead migration
 

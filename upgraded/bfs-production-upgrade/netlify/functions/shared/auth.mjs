@@ -2,6 +2,7 @@ import { adminAuth, db } from './admin.mjs';
 import { originAllowed } from './http.mjs';
 import { getStaffRole, hasStaffPermission } from './staff-access.mjs';
 import { normalizeAgentType } from './agent-types.mjs';
+import { staffAuthTimeIsFresh } from './staff-session.mjs';
 import { assertStaffRoutePermission, assertStaffLeadAccess } from './access-control.mjs';
 
 function denied(message = 'You do not have permission to perform this action.') {
@@ -26,9 +27,8 @@ export async function requireUser(request, allowedRoles = []) {
     const roleId = String(decoded.staffRoleId || '');
     const accessSnap = await db.collection('staffAccess').doc(decoded.uid).get();
     const access = accessSnap.exists ? accessSnap.data() : null;
-    const tokenAuthTime = Number(decoded.auth_time || 0);
     if (!access || access.active !== true || access.roleId !== roleId ||
-        !Number.isFinite(Number(access.validAfter)) || tokenAuthTime <= Number(access.validAfter)) {
+        !staffAuthTimeIsFresh(decoded.auth_time, access.validAfter)) {
       throw denied('Your staff access has changed or been suspended. Sign in again or contact the Business Administrator.');
     }
     const staffRole = await getStaffRole(roleId);

@@ -1,8 +1,7 @@
 name: Deploy Firestore rules and indexes
 
-# Publishes firestore.rules and firestore.indexes.json to Firebase.
-# Runs automatically after a merge that changes those files, or on demand
-# from the Actions tab (Run workflow).
+# Create a pre-migration backup and migrate legacy lead data before publishing
+# rules that allow staff/agent lead reads.
 on:
   workflow_dispatch:
   push:
@@ -20,7 +19,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  backup-and-migrate:
+    uses: ./.github/workflows/admin-scripts.yml
+    with:
+      action: backup-and-migrate-notes
+      ref: production-upgrade-review
+      confirm: APPLY
+    secrets: inherit
+
   deploy:
+    needs: backup-and-migrate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -50,29 +58,24 @@ jobs:
           printf '%s' "$SA_JSON" > "$KEY"
           PROJECT_ID="$(jq -r '.project_id // empty' "$KEY")"
           if [ -z "$PROJECT_ID" ]; then
-            echo "::error::The secret does not look like a service account key (no project_id)."
+            echo "::error::The Firebase deploy secret has no project_id."
             exit 1
           fi
-          echo "--- firebase.json found in the repo app folder (for diagnosis):"
-          cat firebase.json 2>/dev/null || echo "(firebase.json is missing from the repo app folder)"
-          echo "--- end"
+
           for f in firestore.rules firestore.indexes.json; do
             [ -f "$f" ] || { echo "::error::$f is missing from the repo app folder."; exit 1; }
           done
-          # Build a clean deploy folder so the result does not depend on the repo's firebase.json.
+
           DEPLOY_DIR="$RUNNER_TEMP/firestore-deploy"
           mkdir -p "$DEPLOY_DIR"
           cp firestore.rules firestore.indexes.json "$DEPLOY_DIR/"
           printf '%s\n' '{"firestore":{"database":"(default)","rules":"firestore.rules","indexes":"firestore.indexes.json"}}' > "$DEPLOY_DIR/firebase.json"
-          echo "Deploying firestore.rules and firestore.indexes.json to project: $PROJECT_ID"
+
+          echo "Deploying Firestore rules and indexes to configured Firebase project."
           export GOOGLE_APPLICATION_CREDENTIALS="$KEY"
           cd "$DEPLOY_DIR"
-          # No --force: it would delete indexes that exist in Firebase but are not in the file.
-          npx --yes firebase-tools@14.24.0 deploy \
-            --only firestore:rules,firestore:indexes \
-            --project "$PROJECT_ID" \
-            --non-interactive 2>&1 | tee "$RUNNER_TEMP/deploy.log"
-          # The CLI has been known to exit 0 on some failures, so confirm success explicitly.
+          # No --force: this cannot delete existing remote indexes omitted from the file.
+          npx --yes firebase-tools@14.24.0 deploy --only firestore:rules,firestore:indexes --project "$PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/deploy.log"
           grep -q "Deploy complete" "$RUNNER_TEMP/deploy.log" || {
             echo "::error::Firebase did not report 'Deploy complete'."
             exit 1

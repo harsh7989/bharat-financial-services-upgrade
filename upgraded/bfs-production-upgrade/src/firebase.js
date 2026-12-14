@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { staffAuthTimeIsFresh } from '../netlify/functions/shared/staff-session.mjs';
 import {
   getAuth, onIdTokenChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
@@ -56,11 +57,9 @@ export function watchAuth(callback, onError = console.error) {
       if (rawRole === 'staff' && typeof token.claims.staffRoleId === 'string') {
         const accessSnap = await getDoc(doc(db, 'staffAccess', firebaseUser.uid));
         const access = accessSnap.exists() ? accessSnap.data() : null;
-        const authTime = Number(token.claims.auth_time || 0);
         const accessIsCurrent = access?.active === true &&
           access.roleId === token.claims.staffRoleId &&
-          Number.isFinite(Number(access.validAfter)) &&
-          authTime > Number(access.validAfter);
+          staffAuthTimeIsFresh(token.claims.auth_time, access.validAfter);
         if (accessIsCurrent) {
           const roleSnap = await getDoc(doc(db, 'staffRoles', token.claims.staffRoleId));
           if (roleSnap.exists() && roleSnap.data().active === true) {
@@ -108,7 +107,13 @@ export function watchAuth(callback, onError = console.error) {
         accessIssue,
       });
     } catch (error) {
-      if (currentRevision === revision) { onError(error); callback(null); }
+      if (currentRevision === revision) {
+        const reportedError = rawRole === 'staff' && error?.code === 'permission-denied'
+          ? Object.assign(new Error('Staff access rules are not deployed to the connected Firestore project yet. Complete the staff-access Firestore deployment, then sign in again.'), { code: error.code })
+          : error;
+        onError(reportedError);
+        callback(null);
+      }
     }
   }, onError);
 }
