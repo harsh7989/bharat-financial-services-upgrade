@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
           APP="$GITHUB_WORKSPACE/upgraded/bfs-production-upgrade"
 
-          if [ "$EVENT_NAME" = "push" ]; then
+          if [ "$EVENT_NAME" = "push" ] && [ -z "$INPUT_ACTION" ]; then
             cd "$GITHUB_WORKSPACE"
             if ! git cat-file -e "$EVENT_BEFORE^{commit}" 2>/dev/null; then
               echo "::error::The push's before commit is unavailable; refusing to guess the request diff."
