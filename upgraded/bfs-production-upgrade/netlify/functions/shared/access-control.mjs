@@ -30,8 +30,10 @@ function denied(message = 'You do not have permission to perform this action.') 
 
 export function assertFileDeleteKind(user, kind) {
   if (user?.role === 'admin') return true;
-  if (user?.role !== 'staff' || user.staffRole?.permissions?.['files.delete'] !== true) {
-    throw denied();
+  if (user?.role !== 'staff'
+    || user.staffRole?.permissions?.['files.read'] !== true
+    || user.staffRole?.permissions?.['files.delete'] !== true) {
+    throw denied('Staff need both document read and delete permissions.');
   }
   if (kind !== 'documents') {
     throw denied('Staff may delete customer document attachments only.');
