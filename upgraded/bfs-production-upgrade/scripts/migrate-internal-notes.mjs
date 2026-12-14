@@ -137,7 +137,7 @@ while (true) {
         let noteOutcome = null;
 
         if (needsFreshTypeBackfill) {
-          updates.agentType = normalizeAgentType(freshData.agentType);
+          updates.agentType = normalizeAgentType(freshData.agentType, freshData.agent);
         }
 
         if (hasFreshInternal) {

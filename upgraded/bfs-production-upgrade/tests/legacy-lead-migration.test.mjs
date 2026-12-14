@@ -32,6 +32,24 @@ test('legacy import keeps an explicit Sales programme and still separates notes'
   assert.equal(result.internalNote, 'Internal review note');
 });
 
+test('legacy import infers Sales from the legacy agent discriminator', () => {
+  for (const legacyAgent of ['Sales', 'sales', ' SALES ']) {
+    const result = prepareLegacyLeadForImport({
+      id: 'BFS-LEGACY-103',
+      agent: legacyAgent,
+      internal: 'Internal sales note',
+    });
+    assert.equal(result.lead.agentType, 'sales');
+    assert.equal(Object.hasOwn(result.lead, 'internal'), false);
+    assert.equal(result.internalNote, 'Internal sales note');
+  }
+});
+
+test('explicit canonical CSC takes precedence over a legacy Sales label', () => {
+  const result = prepareLegacyLeadForImport({ agentType: 'csc', agent: 'Sales' });
+  assert.equal(result.lead.agentType, 'csc');
+});
+
 test('legacy import normalizes missing, null and unrecognized programmes to CSC', () => {
   for (const value of [undefined, null, '', 'unknown', 'CSC']) {
     const result = prepareLegacyLeadForImport({ agentType: value });
