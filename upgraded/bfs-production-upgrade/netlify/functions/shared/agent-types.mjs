@@ -1,4 +1,10 @@
-export const normalizeAgentType = value => value === 'sales' ? 'sales' : 'csc';
+export const normalizeAgentType = (value, legacyAgent) => {
+  if (value === 'sales') return 'sales';
+  if (value === 'csc') return 'csc';
+  return typeof legacyAgent === 'string' && legacyAgent.trim().toLowerCase() === 'sales'
+    ? 'sales'
+    : 'csc';
+};
 
 export const agentTypeLabel = value => normalizeAgentType(value) === 'sales'
   ? 'Banking Sales Representative'
@@ -16,7 +22,7 @@ export function registrationFeeFromSettings(settings = {}, agentType = 'csc') {
   return fee;
 }
 
-// Legacy records without a recognised programme type belong to CSC.
+// Legacy records without a recognised programme type belong to CSC, unless their old agent label explicitly identifies Sales.
 export const isCanonicalAgentType = value => value === 'csc' || value === 'sales';
 
 export const needsAgentTypeBackfill = lead => !isCanonicalAgentType(lead?.agentType);
@@ -29,7 +35,7 @@ export function prepareLegacyLeadForImport(old = {}) {
   return {
     lead: {
       ...lead,
-      agentType: normalizeAgentType(lead.agentType),
+      agentType: normalizeAgentType(lead.agentType, lead.agent),
     },
     internalNote: typeof legacyInternal === 'string' && legacyInternal.trim().length > 0
       ? legacyInternal

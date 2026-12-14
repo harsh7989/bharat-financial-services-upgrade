@@ -95,7 +95,7 @@ The original demo stored an array in `bfs_demo/leads`. Back up Firestore first. 
 node scripts/migrate-legacy-leads.mjs
 ```
 
-The importer skips records marked as demo, skips records without a UID mapping, does not overwrite an existing lead with the same ID, and leaves the old `bfs_demo/leads` source document unchanged. Every imported lead gets a canonical `agentType` (`sales` remains Sales; missing or unrecognised values become CSC). A legacy `internal` note is written only to the backend-only `leads/{leadId}/adminNotes/current` subcollection and is never copied onto the readable lead document. Inspect the migration counts before switching users to the new collection.
+The importer skips records marked as demo, skips records without a UID mapping, does not overwrite an existing lead with the same ID, and leaves the old `bfs_demo/leads` source document unchanged. Every imported lead gets a canonical `agentType` (explicit `sales`/`csc` values take precedence; otherwise legacy `agent: 'Sales'` becomes Sales, and missing or unrecognised values default to CSC). A legacy `internal` note is written only to the backend-only `leads/{leadId}/adminNotes/current` subcollection and is never copied onto the readable lead document. Inspect the migration counts before switching users to the new collection.
 
 ### Manual Firestore export (free alternative to paid backup features)
 
