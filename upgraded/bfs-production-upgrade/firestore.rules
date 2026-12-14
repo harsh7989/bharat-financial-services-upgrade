@@ -47,9 +47,11 @@ service cloud.firestore {
     }
     function staffProgrammeMatchesLead() {
       let scope = get(staffRolePath()).data.agentTypeScope;
+      let leadAgentType = resource.data.get('agentType', 'csc');
+      // Match normalizeAgentType(): missing or unrecognized types default to CSC.
       return scope == 'all'
-        || resource.data.agentType == scope
-        || (!resource.data.keys().hasAny(['agentType']) && (leadOwner() || leadAssignedToStaff()));
+        || (leadAgentType == 'sales' && scope == 'sales')
+        || (leadAgentType != 'sales' && scope == 'csc');
     }
     function staffCanReadLead() {
       return staffProgrammeMatchesLead() && (

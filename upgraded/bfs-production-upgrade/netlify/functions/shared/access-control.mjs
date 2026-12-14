@@ -63,8 +63,9 @@ export function assertStaffLeadAccess(user, lead, requiredPermission = 'leads.re
   const assigned = lead.ownerUid === user.uid ||
     (Array.isArray(lead.assignedStaffUids) && lead.assignedStaffUids.includes(user.uid));
   const programmeScope = user.staffRole?.agentTypeScope || 'none';
-  const programmeMatches = programmeScope === 'all' || lead.agentType === programmeScope ||
-    (!lead.agentType && assigned);
+  // Match normalizeAgentType(): legacy or unrecognized lead types default to CSC.
+  const leadAgentType = lead.agentType === 'sales' ? 'sales' : 'csc';
+  const programmeMatches = programmeScope === 'all' || leadAgentType === programmeScope;
 
   if (!programmeMatches) throw denied('This lead belongs to a different agent programme.');
   if (requiredPermission === 'leads.internal_notes') {

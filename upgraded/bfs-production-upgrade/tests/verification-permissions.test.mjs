@@ -121,6 +121,67 @@ test('verification permissions do not allow access to an unassigned lead', async
     assertStaffLeadAccess(verified, anotherUsersLead, 'verification.create')));
 });
 
+test('legacy leads without agentType default to CSC for programme-scoped staff', () => {
+  const legacyLead = {
+    id: 'BFS-LEGACY-01',
+    ownerUid: 'sales-user',
+    assignedStaffUids: ['sales-user'],
+  };
+
+  const salesUser = staffUser('sales-user', {
+    'leads.read_assigned': true,
+    'leads.update_assigned': true,
+  }, { staffRole: { agentTypeScope: 'sales' } });
+
+  assert.throws(
+    () => assertStaffLeadAccess(salesUser, legacyLead, 'leads.read'),
+    error => error?.status === 403,
+    'Sales-scoped staff must not read an assigned legacy CSC lead'
+  );
+  assert.throws(
+    () => assertStaffLeadAccess(salesUser, legacyLead, 'leads.update_assigned'),
+    error => error?.status === 403,
+    'Sales-scoped staff must not update an assigned legacy CSC lead'
+  );
+
+  const cscUser = staffUser('csc-user', {
+    'leads.read_assigned': true,
+    'leads.update_assigned': true,
+  }, { staffRole: { agentTypeScope: 'csc' } });
+  const cscOwnedLegacyLead = {
+    ...legacyLead,
+    ownerUid: 'csc-user',
+    assignedStaffUids: ['csc-user'],
+  };
+
+  assert.doesNotThrow(() =>
+    assertStaffLeadAccess(cscUser, cscOwnedLegacyLead, 'leads.read'));
+  assert.doesNotThrow(() =>
+    assertStaffLeadAccess(cscUser, cscOwnedLegacyLead, 'leads.update_assigned'));
+});
+
+test('legacy leads with unknown agentType values also default to CSC', () => {
+  const cscUser = staffUser('csc-user-2', {
+    'leads.read_assigned': true,
+  }, { staffRole: { agentTypeScope: 'csc' } });
+  const salesUser = staffUser('sales-user-2', {
+    'leads.read_assigned': true,
+  }, { staffRole: { agentTypeScope: 'sales' } });
+  const malformedLegacyLead = {
+    id: 'BFS-LEGACY-02',
+    ownerUid: 'csc-user-2',
+    assignedStaffUids: ['csc-user-2', 'sales-user-2'],
+    agentType: null,
+  };
+
+  assert.doesNotThrow(() =>
+    assertStaffLeadAccess(cscUser, malformedLegacyLead, 'leads.read'));
+  assert.throws(
+    () => assertStaffLeadAccess(salesUser, malformedLegacyLead, 'leads.read'),
+    error => error?.status === 403
+  );
+});
+
 test('System Owner admin retains verification access regardless of staff permission arrays', async () => {
   const user = { uid: 'system-owner', email: 'owner@example.test', role: 'admin', staffRole: null };
   const firebase = mockFirebaseAdmin(user);
