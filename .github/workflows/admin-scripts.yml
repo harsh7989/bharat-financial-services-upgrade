@@ -1,0 +1,99 @@
+name: Admin scripts (backup and migration)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to run
+        type: choice
+        required: true
+        options:
+          - migrate-notes-dry-run
+          - backup-export
+          - backup-and-migrate-notes
+      ref:
+        description: Branch to take the scripts from
+        required: true
+        default: production-upgrade-review
+      confirm:
+        description: 'Only for backup-and-migrate-notes: type APPLY'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-scripts
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: upgraded/bfs-production-upgrade
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: upgraded/bfs-production-upgrade/package-lock.json
+
+      - name: Safety check for the migration
+        if: inputs.action == 'backup-and-migrate-notes'
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [ "$CONFIRM" = "APPLY" ] || { echo "::error::To run the real migration, type APPLY in the 'confirm' box."; exit 1; }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT_JSON:-}" ]; then
+            echo "::error::Secret BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON is not set."
+            exit 1
+          fi
+          APP="$GITHUB_WORKSPACE/upgraded/bfs-production-upgrade"
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$OUT"
+          case "$ACTION" in
+            migrate-notes-dry-run)
+              node "$APP/scripts/migrate-internal-notes.mjs"
+              ;;
+            backup-export)
+              (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              ;;
+            backup-and-migrate-notes)
+              (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              echo "=== Backup finished. Dry run first ==="
+              node "$APP/scripts/migrate-internal-notes.mjs"
+              echo "=== Applying the migration ==="
+              node "$APP/scripts/migrate-internal-notes.mjs" --apply
+              ;;
+            *)
+              echo "::error::Unknown action: $ACTION"
+              exit 1
+              ;;
+          esac
+
+      - name: Keep the backup file (3 days, repo collaborators only)
+        if: inputs.action == 'backup-export' || inputs.action == 'backup-and-migrate-notes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: firestore-backup
+          path: ${{ runner.temp }}/out/firestore-backup-*.json
+          retention-days: 3
+          if-no-files-found: error
