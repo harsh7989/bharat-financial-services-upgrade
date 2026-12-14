@@ -96,10 +96,18 @@ jobs:
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number: pull_number, per_page: 100
             });
+            // The summary marker is public text and can be forged by a contributor.
+            // Trust only the verified Codex GitHub bot account that publishes the real summary.
+            const codexBotLogin = 'chatgpt-codex-connector[bot]';
+            const codexBotId = 199175422;
             const summaries = comments
-              .filter(item => item.body?.includes('<!-- codex-pull-request-review-summary -->'))
+              .filter(item =>
+                item.user?.login === codexBotLogin
+                && item.user?.id === codexBotId
+                && item.body?.includes('<!-- codex-pull-request-review-summary -->')
+              )
               .sort((a, b) => Date.parse(b.updated_at || b.created_at) - Date.parse(a.updated_at || a.created_at));
-            if (!summaries.length) return await fail('no Codex Code Review summary exists for this PR');
+            if (!summaries.length) return await fail('no authenticated Codex Code Review summary from the trusted Codex bot exists for this PR');
             const stateMatch = summaries[0].body.match(/<!-- codex-review-state:v1\s+(\{[\s\S]*?\})\s+-->/);
             if (!stateMatch) return await fail('the latest Codex review summary could not be read');
             let reviewState;
