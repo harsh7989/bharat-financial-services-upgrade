@@ -5,6 +5,7 @@ import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { randomUUID } from 'node:crypto';
 import { reserveUpload, cleanupExpiredUploadReservations, releaseUploadReservation } from './shared/storage-usage.mjs';
+import { buildStagingObjectKey } from './shared/upload-security.mjs';
 
 const MAX_BYTES = 15 * 1024 * 1024;
 const TYPES = new Set(['application/pdf','image/jpeg','image/png','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
@@ -45,6 +46,7 @@ export default async (request) => {
     const contentType = safeString(body.contentType, 120).toLowerCase();
     const size = Number(body.size);
     const category = safeString(body.category, 80);
+    if (body.kind !== undefined && !['document', 'visit-image'].includes(body.kind)) return badRequest('Invalid upload category.');
     const kind = body.kind === 'visit-image' ? 'visit-images' : 'documents';
     if(applicationId && kind==='visit-images') return badRequest('Visit images are only available on customer leads.');
     if (!name || name.includes('/') || name.includes('\\') || !TYPES.has(contentType) || !Number.isSafeInteger(size) || size <= 0 || size > MAX_BYTES) {
@@ -54,12 +56,13 @@ export default async (request) => {
     if (kind === 'visit-images' && user.role !== 'admin') return badRequest('Only authorized administrators can upload visit photographs.', 403);
     if (kind === 'documents' && !CATEGORIES.has(category)) return badRequest('Choose a valid document category.');
     const fileId = randomUUID();
-    const objectKey = applicationId ? `private/applications/${applicationId}/documents/${fileId}.${ext}` : `private/leads/${lead.id}/${kind}/${fileId}.${ext}`;
+    const objectKey = buildStagingObjectKey(fileId);
     const uploadRef = db.collection('fileUploads').doc(fileId);
     await reserveUpload(uploadRef, {
       fileId, leadId: lead?.id || null, applicationId: applicationId || null, ownerUid: user.uid, objectKey, fileName: name,
       contentType, size, category: kind === 'visit-images' ? 'Visit Image' : category,
       kind, targetType:applicationId?'application':'lead', description: safeString(body.description, 300), status: 'pending',
+      stagingCleanupComplete: false,
       createdAt: FieldValue.serverTimestamp(), expiresAt: Date.now() + 5 * 60 * 1000,
     }, size);
     try {
