@@ -1,6 +1,10 @@
 name: Admin scripts (backup and migration)
 
 on:
+  push:
+    branches: [production-upgrade-review]
+    paths:
+      - '.github/firebase-ops/requests/*.json'
   workflow_dispatch:
     inputs:
       action:
@@ -56,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -64,16 +68,35 @@ jobs:
           cache: npm
           cache-dependency-path: upgraded/bfs-production-upgrade/package-lock.json
 
-      - name: Safety check for the migration
-        if: inputs.action == 'backup-and-migrate-notes'
+      - name: Resolve and validate the Firebase operation
+        id: operation
+        shell: bash
         env:
-          CONFIRM: ${{ inputs.confirm }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          [ "$CONFIRM" = "APPLY" ] || {
-            echo "::error::The migration workflow did not receive its explicit APPLY guard."
-            exit 1
-          }
+          APP="$GITHUB_WORKSPACE/upgraded/bfs-production-upgrade"
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            cd "$GITHUB_WORKSPACE"
+            mapfile -t request_files < <(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA" -- '.github/firebase-ops/requests/*.json')
+            if [ "${#request_files[@]}" -ne 1 ]; then
+              echo "::error::A Firebase operations PR must add or update exactly one request JSON file."
+              exit 1
+            fi
+            REQUEST_FILE="$GITHUB_WORKSPACE/${request_files[0]}"
+            if [ ! -f "$REQUEST_FILE" ]; then
+              echo "::error::The Firebase operation request file is missing from the merged commit."
+              exit 1
+            fi
+            node "$APP/scripts/validate-firebase-ops-request.mjs" --file "$REQUEST_FILE" >> "$GITHUB_OUTPUT"
+          else
+            node "$APP/scripts/validate-firebase-ops-request.mjs" --action "$INPUT_ACTION" --confirm "$INPUT_CONFIRM" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install dependencies
         run: npm ci
@@ -81,7 +104,7 @@ jobs:
       - name: Run backup and migration
         shell: bash
         env:
-          ACTION: ${{ inputs.action }}
+          ACTION: ${{ steps.operation.outputs.action }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON }}
         run: |
           set -euo pipefail
@@ -101,6 +124,12 @@ jobs:
               ;;
             backup-export)
               (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              backup_files=( "$OUT"/firestore-backup-*.json )
+              if [ "${#backup_files[@]}" -ne 1 ] || [ ! -s "${backup_files[0]}" ]; then
+                echo "::error::A complete Firestore backup was not produced."
+                exit 1
+              fi
+              chmod 600 "${backup_files[0]}"
               ;;
             backup-and-migrate-notes)
               (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
@@ -122,7 +151,7 @@ jobs:
           esac
 
       - name: Keep the pre-migration backup (3 days, repository collaborators only)
-        if: always() && (inputs.action == 'backup-export' || inputs.action == 'backup-and-migrate-notes')
+        if: always() && (steps.operation.outputs.action == 'backup-export' || steps.operation.outputs.action == 'backup-and-migrate-notes')
         uses: actions/upload-artifact@v4
         with:
           name: firestore-pre-migration-backup

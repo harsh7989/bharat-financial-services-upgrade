@@ -193,6 +193,28 @@ Use a Git repository connected to Netlify so the `netlify/functions` directory i
 
 Deploy to a **separate staging site** first. Do not overwrite the currently live demo until the staging checklist passes. Netlify Drop is not the preferred production route for this project because you need versioned source code and function deployment.
 
+## Mobile-first Firebase operations
+
+Firebase administration for this repository runs on GitHub-hosted runners using the Firebase Admin SDK and Firebase CLI. No Firebase service-account JSON, terminal or local npm installation is placed on a phone.
+
+For a one-off approved operation, add exactly one JSON request under `.github/firebase-ops/requests/` in a pull request targeting `production-upgrade-review`. The GitHub Actions workflow validates the action against a fixed allowlist and executes it only after that PR is merged. For an operation that applies the internal-notes migration, the request must also contain `"confirm": "APPLY"`. Arbitrary shell commands, scripts and extra request fields are rejected. Logs are available in the Actions run; backup exports are attached as private, three-day artifacts.
+
+Supported request examples:
+
+```json
+{ "action": "migrate-notes-dry-run" }
+```
+
+```json
+{ "action": "backup-export" }
+```
+
+```json
+{ "action": "backup-and-migrate-notes", "confirm": "APPLY" }
+```
+
+Extend this allowlist only by adding and testing a dedicated script for the requested Firebase operation. Never place service-account keys or other credentials in a request file. The existing Firestore deployment workflow remains automatic when Firestore rules or indexes change.
+
 ## 8. End-to-end staging checklist
 
 - [ ] Enable Firebase Email/Password authentication.
