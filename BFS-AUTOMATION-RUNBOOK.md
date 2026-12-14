@@ -31,7 +31,7 @@
 
 | Component | Trigger | Automated work | Still requires verification |
 |---|---|---|---|
-| `.github/workflows/codex-review-request.yml` | PR opened/reopened/synchronize/ready | Posts `@codex review` and `@codex security review` for exact current SHA; markers prevent duplicate requests | Confirm both comments and that Codex actually replies; read/fix findings |
+| Native Codex automatic review | PR opened (and selected review trigger) | Codex reviews the connected repository automatically; Security Review can run whenever Code Review runs | Owner must enable repository Code Review, Personal Automatic Review and Security Review preferences once; confirm Codex reply on each PR |
 | `.github/workflows/ci.yml` | PR and push to integration branch | Node 22, `npm ci`, checks, tests, Vite build, `node --check`, actionlint; PR comment states tested SHA | Not a live Firebase/Cashfree or UI test |
 | `.github/workflows/backup-pr-validation.yml` | PR touching app/backup paths | Checks, backup-script syntax and production build | Does not prove provider backup/restore |
 | Netlify Git integration | PR updates | Isolated deploy preview | Preview is not production and does not prove production env values/backend |
@@ -40,11 +40,20 @@
 | `.github/workflows/backup.yml` | Manual dispatch; daily 02:00 UTC schedule | Encrypts Firestore/Auth metadata and incremental private Filebase objects to private Tigris | Schedule is gated; enable only after manual backup and restore drill pass |
 | Netlify payment/file functions | Authenticated app activity or Cashfree webhook | Server-side orders/payment links, webhook verification, signed file access, metadata and PDF generation | Provider config and end-to-end website tests |
 
-### Codex request automation
+### Native Codex automatic review — one-time account/repository setup
 
-For each eligible PR head the workflow makes two separate issue comments: `@codex review` and `@codex security review`. Each comment carries a hidden identifier containing the SHA, so retries are idempotent. It checks the current PR head before commenting and has no Firebase/Netlify/payment secrets or PR-code checkout.
+Use Codex's built-in GitHub integration instead of a custom GitHub Actions comment bot. This avoids giving an Actions workflow permission to impersonate a human reviewer and uses the review service that already posts Codex findings.
 
-Acceptance test: after the workflow has merged into the PR base, a PR open/update must show both comments naming the current SHA, followed by a Codex reply. If comments post but Codex does not respond, GitHub Actions comment automation works but the Codex app trigger is not proven. Do not claim the end-to-end review process is automated until Codex replies.
+One-time setup in Codex settings (not GitHub Actions):
+1. Open https://chatgpt.com/codex/settings/code-review while signed in.
+2. Select `harsh7989/bharat-financial-services-upgrade` and enable Code Review for the repository.
+3. Enable **Automatic review** in Personal preferences and choose the PR review trigger that should apply. Use the open-for-review trigger for every new PR; use the most comprehensive update trigger available if the settings expose one.
+4. In the repository's **Review security vulnerabilities** preferences, enable **Auto security review**, choose which PRs receive it, and set its trigger to **Whenever code review runs**.
+5. Open a small test PR after saving settings. Confirm the Codex review summary appears and Code Review completes. Confirm Security Review also appears if the feature is enabled for the account.
+
+Codex also supports manual comments: `@codex review` and `@codex security review`. If an automatic review does not start, check the repository connection, repository Code Review toggle, Personal Automatic review toggle and trigger configuration, then use the exact manual comment.
+
+The root `AGENTS.md` contains BFS-specific review rules that Codex reads from the repository. These guide review coverage; they do not replace CI, human approval or live tests. Do not use a custom Actions bot to post @codex commands unless the native feature is unavailable and a real end-to-end trigger has been verified.
 
 ## 4. Mobile-first Firebase operations
 
@@ -116,8 +125,8 @@ The repository cannot silently create/rotate GitHub or Netlify secrets, configur
 
 ## 10. Release checklist and change discipline
 
-For every PR: inspect live base/head/files; verify CI and backup validation for exact latest SHA; confirm Netlify preview for same SHA; confirm both Codex request comments and Codex replies; read all findings and fix valid ones; re-run on new SHA; explain warnings/untested areas; owner merges; inspect post-merge Firebase/backup/Netlify workflow; owner performs live test.
+For every PR: inspect live base/head/files; verify CI and backup validation for exact latest SHA; confirm Netlify preview for same SHA; confirm native Codex Code Review and (when enabled) Security Review replies; read all findings and fix valid ones; re-run on new SHA; explain warnings/untested areas; owner merges; inspect post-merge Firebase/backup/Netlify workflow; owner performs live test.
 
-Historical snapshot (15 Dec 2026): PR #22 open/unmerged at `49d65c026ebb040704360ab03835f0a1583748b8`; CI and backup validation passed that SHA (25 tests, non-blocking large-bundle warning); Netlify preview ready; Codex found P1 unsafe ref checkout and P2 missing push history; Firebase deployment/staff login not yet tested. `main` still had legacy Admin Scripts ref input; PR #1 promotion is how hardened workflow reaches main. Backup schedule gated pending successful backup and restore. Re-query live state; this snapshot is not current truth.
+Historical snapshot (15 Dec 2026): PR #22 open/unmerged at `49d65c026ebb040704360ab03835f0a1583748b8`; CI and backup validation passed that SHA (25 tests, non-blocking large-bundle warning); Netlify preview ready; Codex found P1 unsafe ref checkout and P2 missing push history on the prior SHA; PR #22 now contains fixes and the latest review is still pending; Firebase deployment/staff login not yet tested. `main` still had legacy Admin Scripts ref input; PR #1 promotion is how hardened workflow reaches main. Backup schedule gated pending successful backup and restore. Re-query live state; this snapshot is not current truth.
 
 Whenever automation changes, update this runbook and `BFS-MASTER-PROMPT.md` in the same PR: workflow/triggers, trusted ref/SHA, permissions, secret names, automated/manual boundary, tests, failure behavior and owner actions. Never store secret values or customer data.

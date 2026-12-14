@@ -1,6 +1,6 @@
 # Bharat Financial Services — secured upgrade foundation
 
-> **Repository operations:** use the root-level [`BFS-AUTOMATION-RUNBOOK.md`](../../BFS-AUTOMATION-RUNBOOK.md) for the complete Firebase, Netlify, GitHub Actions, backup, deployment and recovery map, and [`BFS-MASTER-PROMPT.md`](../../BFS-MASTER-PROMPT.md) to resume safely after a ChatGPT context reset.
+> **Repository operations:** use the root-level [`BFS-AUTOMATION-RUNBOOK.md`](../../BFS-AUTOMATION-RUNBOOK.md) for the complete Firebase, Netlify, GitHub Actions, backup, deployment and recovery map, [`BFS-MASTER-PROMPT.md`](../../BFS-MASTER-PROMPT.md) to resume safely after a ChatGPT context reset, and root `AGENTS.md` for Codex review guidance.
 
 This project keeps the existing React/Vite interface and visual style. The supplied deployed ZIP is **React + Vite**, not Next.js. The upgrade does not convert it to Next.js or replace Firebase.
 

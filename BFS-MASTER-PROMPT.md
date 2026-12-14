@@ -29,7 +29,7 @@ Use this prompt in a new ChatGPT conversation for the Bharat Financial Services 
 2. Push to feature branch and PR into `production-upgrade-review`.
 3. Verify CI and backup PR validation on exact latest SHA; CI comment includes `Commit tested`.
 4. Verify Netlify preview same SHA.
-5. `.github/workflows/codex-review-request.yml` requests `@codex review` and `@codex security review` on PR open/reopen/synchronize/ready. Confirm comments and that Codex actually replies.
+5. Use native Codex GitHub automatic reviews: in Codex settings select this repository, enable Code Review, enable Personal Automatic review, and configure Security Review to run whenever Code Review runs. Confirm the Codex review summary/replies for the exact PR head. Root `AGENTS.md` provides BFS-specific review rules. Use `@codex review` / `@codex security review` manually only as a fallback.
 6. Read all findings, fix valid ones, re-run all validations on new SHA.
 7. Report exact CI/tests, Codex, preview, risks/unverified items and owner action. Never merge or claim ready with pending checks/findings.
 
