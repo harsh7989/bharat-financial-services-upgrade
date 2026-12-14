@@ -1,0 +1,159 @@
+name: BFS explicit merge gate
+
+# This workflow must be promoted to the repository default branch (main)
+# before issue_comment can trigger it. It never merges without an owner command.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  issues: read
+  pull-requests: write
+  statuses: read
+
+concurrency:
+  group: bfs-merge-gate-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: github.event.issue.pull_request != null && github.event.comment.body == '/bfs-merge' && github.event.comment.user.login == 'harsh7989'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate latest PR checks and merge only on explicit owner command
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pull_number = context.issue.number;
+            const comment = context.payload.comment;
+            const expectedOwner = 'harsh7989';
+            const baseBranch = 'production-upgrade-review';
+            const fail = async (message) => {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: pull_number,
+                body: 'BFS merge gate refused to merge: ' + message + '. Fix the blocker and post /bfs-merge again.'
+              });
+              core.setFailed(message);
+            };
+
+            if (comment.user?.login !== expectedOwner || comment.body?.trim() !== '/bfs-merge') {
+              core.info('Not an exact merge request from the repository owner. No action taken.');
+              return;
+            }
+
+            const { data: pull } = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (pull.state !== 'open' || pull.draft) return await fail('the pull request is not open and ready for review');
+            if (pull.base.ref !== baseBranch) return await fail('only PRs targeting ' + baseBranch + ' can use this gate');
+            if (!pull.head.repo || pull.head.repo.full_name !== owner + '/' + repo) return await fail('the PR head is not in this repository');
+            if (!pull.mergeable) return await fail('GitHub has not confirmed that the current PR is mergeable');
+
+            const headSha = pull.head.sha;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number, per_page: 100
+            });
+            const changedFirestore = files.some(file => [
+              'upgraded/bfs-production-upgrade/firestore.rules',
+              'upgraded/bfs-production-upgrade/firestore.indexes.json',
+              'upgraded/bfs-production-upgrade/firebase.json'
+            ].includes(file.filename));
+            const appChanged = files.some(file =>
+              file.filename.startsWith('upgraded/bfs-production-upgrade/')
+              || file.filename.startsWith('.github/workflows/backup')
+            );
+
+            const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+              owner, repo, head_sha: headSha, event: 'pull_request', per_page: 100
+            });
+            const latestRunFor = (workflowPath) => runs
+              .filter(run => run.path === workflowPath && run.head_sha === headSha)
+              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] || null;
+
+            const requiredPaths = ['.github/workflows/ci.yml'];
+            if (appChanged) requiredPaths.push('.github/workflows/backup-pr-validation.yml');
+            for (const path of requiredPaths) {
+              const run = latestRunFor(path);
+              if (!run || run.status !== 'completed' || run.conclusion !== 'success') {
+                return await fail('the latest run for ' + path + ' is not green on exact commit ' + headSha.slice(0, 7));
+              }
+            }
+
+            const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, {
+              owner, repo, ref: headSha, per_page: 100
+            });
+            const preview = statuses
+              .filter(status => status.context === 'netlify/bharatfinservadmin/deploy-preview' && status.sha === headSha)
+              .sort((a, b) => Date.parse(b.updated_at || b.created_at) - Date.parse(a.updated_at || a.created_at))[0];
+            if (!preview || preview.state !== 'success') {
+              return await fail('Netlify deploy preview is not successful for the exact current commit');
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: pull_number, per_page: 100
+            });
+            const summaries = comments
+              .filter(item => item.body?.includes('<!-- codex-pull-request-review-summary -->'))
+              .sort((a, b) => Date.parse(b.updated_at || b.created_at) - Date.parse(a.updated_at || a.created_at));
+            if (!summaries.length) return await fail('no Codex Code Review summary exists for this PR');
+            const stateMatch = summaries[0].body.match(/<!-- codex-review-state:v1\s+(\{[\s\S]*?\})\s+-->/);
+            if (!stateMatch) return await fail('the latest Codex review summary could not be read');
+            let reviewState;
+            try { reviewState = JSON.parse(stateMatch[1]); } catch { return await fail('the latest Codex review summary is invalid'); }
+            const codeReview = reviewState.code_review;
+            if (
+              !codeReview
+              || codeReview.commit_sha !== headSha
+              || codeReview.status !== 'completed'
+              || codeReview.has_unresolved_findings !== false
+            ) {
+              return await fail('Codex Code Review has not completed cleanly for the exact current commit; Security Review is not required on Free');
+            }
+
+            const query = 'query($owner: String!, $repo: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100, after: $after) { nodes { id isResolved } pageInfo { hasNextPage endCursor } } } } }';
+            let cursor = null;
+            let unresolved = 0;
+            do {
+              const result = await github.graphql(query, { owner, repo, number: pull_number, after: cursor });
+              const page = result.repository.pullRequest.reviewThreads;
+              unresolved += page.nodes.filter(thread => !thread.isResolved).length;
+              cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+            } while (cursor);
+            if (unresolved > 0) return await fail(unresolved + ' inline review thread(s) are still unresolved');
+
+            const { data: latestPull } = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (latestPull.head.sha !== headSha) return await fail('the PR head changed during validation; checks must be rerun');
+            if (!latestPull.mergeable) return await fail('the PR is no longer confirmed mergeable');
+
+            const merge = await github.rest.pulls.merge({
+              owner, repo, pull_number, merge_method: 'squash', sha: headSha
+            });
+            if (!merge.data.merged) return await fail('GitHub did not confirm the merge');
+
+            let firestoreDispatch = 'not needed';
+            if (changedFirestore) {
+              await github.rest.actions.createWorkflowDispatch({
+                owner, repo, workflow_id: 'deploy-firestore.yml', ref: baseBranch
+              });
+              firestoreDispatch = 'dispatched for the integration branch';
+            }
+
+            await github.rest.issues.createComment({
+              owner, repo, issue_number: pull_number,
+              body: [
+                'BFS merge gate merged this PR after the explicit owner command.',
+                '',
+                '- Merged head: ' + headSha,
+                '- CI and applicable backup validation: passed on exact SHA',
+                '- Netlify preview: passed on exact SHA',
+                '- Codex Code Review: completed with no unresolved findings',
+                '- Inline review threads: all resolved',
+                '- Firestore deployment: ' + firestoreDispatch,
+                '',
+                'Owner must still check post-merge Firebase/Netlify Actions runs and perform the required live website test.'
+              ].join('\n')
+            });

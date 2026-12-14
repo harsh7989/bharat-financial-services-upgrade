@@ -28,7 +28,7 @@ jobs:
       - name: Validate GitHub Actions automation
         uses: docker://rhysd/actionlint:1.7.7
         with:
-          args: -color .github/workflows/ci.yml .github/workflows/backup.yml .github/workflows/backup-pr-validation.yml .github/workflows/admin-scripts.yml .github/workflows/deploy-firestore.yml
+          args: -color .github/workflows/ci.yml .github/workflows/backup.yml .github/workflows/backup-pr-validation.yml .github/workflows/admin-scripts.yml .github/workflows/deploy-firestore.yml .github/workflows/bfs-merge-gate.yml
 
       - uses: actions/setup-node@v4
         with:
