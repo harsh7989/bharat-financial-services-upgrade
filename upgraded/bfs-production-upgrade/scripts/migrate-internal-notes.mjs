@@ -1,5 +1,6 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { needsLegacyAgentTypeNormalization, normalizeLegacyAgentType } from './legacy-lead-record.mjs';
 
 const APPLY = process.argv.includes('--apply');
 const unknownArgs = process.argv.slice(2).filter(arg => arg !== '--apply');
@@ -30,6 +31,8 @@ const counts = {
   mode: APPLY ? 'apply' : 'dry-run',
   scanned: 0,
   legacyFieldsFound: 0,
+  agentTypesNormalized: 0,
+  wouldNormalizeAgentTypes: 0,
   copied: 0,
   wouldCopy: 0,
   preservedExistingNotes: 0,
@@ -38,7 +41,24 @@ const counts = {
   wouldRemoveEmptyFields: 0,
   alreadyClean: 0,
   failed: 0,
+  verificationScanned: 0,
+  remainingLegacyFields: 0,
+  remainingInvalidAgentTypes: 0,
+  migrationMarkerCompleted: false,
 };
+
+const migrationMarkerRef = db.collection('settings').doc('leadInternalNotesMigration');
+
+// Close direct lead reads for staff and agents while the migration is running.
+// If the process stops or any document fails, the marker stays false.
+if (APPLY) {
+  await migrationMarkerRef.set({
+    completed: false,
+    status: 'running',
+    startedAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
 
 let cursor = null;
 
@@ -56,13 +76,16 @@ while (true) {
 
   for (const leadDoc of page.docs) {
     const initial = leadDoc.data();
+    const hasLegacyInternal = Object.prototype.hasOwnProperty.call(initial, 'internal');
+    const needsAgentTypeNormalization = needsLegacyAgentTypeNormalization(initial.agentType);
 
-    if (!Object.prototype.hasOwnProperty.call(initial, 'internal')) {
+    if (!hasLegacyInternal && !needsAgentTypeNormalization) {
       counts.alreadyClean++;
       continue;
     }
 
-    counts.legacyFieldsFound++;
+    if (hasLegacyInternal) counts.legacyFieldsFound++;
+    if (needsAgentTypeNormalization) counts.wouldNormalizeAgentTypes++;
 
     const legacyInternal = typeof initial.internal === 'string'
       ? initial.internal
@@ -72,71 +95,76 @@ while (true) {
 
     try {
       if (!APPLY) {
-        const existingNotes = await notesRef.get();
-        const existingValue = existingNotes.exists
-          ? existingNotes.data().internal
-          : '';
-        const hasCurrentNotes = typeof existingValue === 'string'
-          && existingValue.trim().length > 0;
+        if (hasLegacyInternal) {
+          const existingNotes = await notesRef.get();
+          const existingValue = existingNotes.exists
+            ? existingNotes.data().internal
+            : '';
+          const hasCurrentNotes = typeof existingValue === 'string'
+            && existingValue.trim().length > 0;
 
-        if (!hasLegacyContent) {
-          counts.wouldRemoveEmptyFields++;
-        } else if (hasCurrentNotes) {
-          counts.wouldPreserveExistingNotes++;
-        } else {
-          counts.wouldCopy++;
+          if (!hasLegacyContent) {
+            counts.wouldRemoveEmptyFields++;
+          } else if (hasCurrentNotes) {
+            counts.wouldPreserveExistingNotes++;
+          } else {
+            counts.wouldCopy++;
+          }
         }
         continue;
       }
 
       const outcome = await db.runTransaction(async tx => {
-        const [freshLead, existingNotes] = await Promise.all([
-          tx.get(leadDoc.ref),
-          tx.get(notesRef),
-        ]);
-
-        if (!freshLead.exists) return 'alreadyClean';
+        const freshLead = await tx.get(leadDoc.ref);
+        if (!freshLead.exists) return { action: 'alreadyClean', agentTypeNormalized: false };
 
         const freshData = freshLead.data();
-        if (!Object.prototype.hasOwnProperty.call(freshData, 'internal')) {
-          return 'alreadyClean';
+        const hasFreshLegacyInternal = Object.prototype.hasOwnProperty.call(freshData, 'internal');
+        const normalizeFreshAgentType = needsLegacyAgentTypeNormalization(freshData.agentType);
+        if (!hasFreshLegacyInternal && !normalizeFreshAgentType) {
+          return { action: 'alreadyClean', agentTypeNormalized: false };
         }
 
+        const existingNotes = hasFreshLegacyInternal ? await tx.get(notesRef) : null;
         const freshInternal = typeof freshData.internal === 'string'
           ? freshData.internal
           : '';
         const hasContent = freshInternal.trim().length > 0;
-        const existingValue = existingNotes.exists
+        const existingValue = existingNotes?.exists
           ? existingNotes.data().internal
           : '';
         const hasCurrentNotes = typeof existingValue === 'string'
           && existingValue.trim().length > 0;
 
-        if (hasContent && !hasCurrentNotes) {
+        const updates = {};
+        if (hasFreshLegacyInternal) updates.internal = FieldValue.delete();
+        if (normalizeFreshAgentType) updates.agentType = normalizeLegacyAgentType(freshData.agentType);
+
+        if (hasFreshLegacyInternal && hasContent && !hasCurrentNotes) {
           tx.set(notesRef, {
             internal: freshInternal,
             updatedAt: FieldValue.serverTimestamp(),
             updatedByUid: 'system:migrate-internal-notes',
           }, { merge: true });
-
-          tx.update(leadDoc.ref, {
-            internal: FieldValue.delete(),
-          });
-          return 'copied';
         }
 
-        tx.update(leadDoc.ref, {
-          internal: FieldValue.delete(),
-        });
+        tx.update(leadDoc.ref, updates);
 
-        return hasContent ? 'preservedExistingNotes' : 'emptyFieldsRemoved';
+        const action = !hasFreshLegacyInternal
+          ? null
+          : !hasContent
+            ? 'emptyFieldsRemoved'
+            : hasCurrentNotes
+              ? 'preservedExistingNotes'
+              : 'copied';
+
+        return { action, agentTypeNormalized: normalizeFreshAgentType };
       });
 
-      if (Object.prototype.hasOwnProperty.call(counts, outcome)) {
-        counts[outcome]++;
-      } else {
-        counts.failed++;
+      if (outcome.action && Object.prototype.hasOwnProperty.call(counts, outcome.action)) {
+        counts[outcome.action]++;
       }
+      if (outcome.agentTypeNormalized) counts.agentTypesNormalized++;
     } catch {
       // Do not print lead IDs, customer data, or document contents.
       counts.failed++;
@@ -145,6 +173,60 @@ while (true) {
 
   cursor = page.docs[page.docs.length - 1];
   if (page.size < PAGE_SIZE) break;
+}
+
+// Verify the entire collection after applying changes. The marker is only
+// opened when a second full scan proves that no lead still has the legacy
+// internal field on the agent-readable lead document.
+if (APPLY && counts.failed === 0) {
+  let verifyCursor = null;
+
+  while (true) {
+    let verifyQuery = db.collection('leads')
+      .orderBy(FieldPath.documentId())
+      .limit(PAGE_SIZE);
+
+    if (verifyCursor) verifyQuery = verifyQuery.startAfter(verifyCursor);
+
+    const page = await verifyQuery.get();
+    if (page.empty) break;
+
+    counts.verificationScanned += page.size;
+    for (const leadDoc of page.docs) {
+      const data = leadDoc.data();
+      if (Object.prototype.hasOwnProperty.call(data, 'internal')) {
+        counts.remainingLegacyFields++;
+      }
+      if (needsLegacyAgentTypeNormalization(data.agentType)) {
+        counts.remainingInvalidAgentTypes++;
+      }
+    }
+
+    verifyCursor = page.docs[page.docs.length - 1];
+    if (page.size < PAGE_SIZE) break;
+  }
+
+  if (counts.remainingLegacyFields === 0 && counts.remainingInvalidAgentTypes === 0) {
+    await migrationMarkerRef.set({
+      completed: true,
+      status: 'complete',
+      completedAt: FieldValue.serverTimestamp(),
+      verifiedAt: FieldValue.serverTimestamp(),
+      verifiedLeadCount: counts.verificationScanned,
+      migrationCounts: {
+        scanned: counts.scanned,
+        legacyFieldsFound: counts.legacyFieldsFound,
+        copied: counts.copied,
+        preservedExistingNotes: counts.preservedExistingNotes,
+        emptyFieldsRemoved: counts.emptyFieldsRemoved,
+        agentTypesNormalized: counts.agentTypesNormalized,
+      },
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    counts.migrationMarkerCompleted = true;
+  } else {
+    counts.failed++;
+  }
 }
 
 console.log(JSON.stringify(counts, null, 2));

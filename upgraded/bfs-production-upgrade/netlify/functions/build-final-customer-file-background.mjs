@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import { randomUUID } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser } from './shared/auth.mjs';
+import { requireAdminUser } from './shared/access-control.mjs';
 import { getObjectBytes, putObject, deleteObject } from './shared/r2.mjs';
 import { reserveGeneratedFile, finalizeGeneratedFile } from './shared/storage-usage.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
@@ -283,7 +284,7 @@ export default async (request) => {
   // Authentication is deliberately the first operation.
   // Unauthenticated and non-admin requests must never write to Firestore.
   try {
-    user = await requireUser(request, ['admin']);
+    user = await requireAdminUser(request, requireUser);
   } catch (error) {
     console.error('build-final-customer-file-background authentication failed', error);
     return;

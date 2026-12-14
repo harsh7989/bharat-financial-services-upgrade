@@ -1,10 +1,10 @@
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
+  getAuth, onIdTokenChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc,
+  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc, or,
   serverTimestamp,
 } from 'firebase/firestore';
 
@@ -25,25 +25,93 @@ export const db = app ? getFirestore(app) : null;
 
 export function watchAuth(callback, onError = console.error) {
   if (!auth) { callback(null); return () => {}; }
-  return onAuthStateChanged(auth, async firebaseUser => {
+  let revision = 0;
+  return onIdTokenChanged(auth, async firebaseUser => {
+    const currentRevision = ++revision;
     if (!firebaseUser) { callback(null); return; }
     try {
-      const token = await firebaseUser.getIdTokenResult(true);
-      const rawRole = token.claims.role || 'unassigned';
+      // Never force-refresh inside onIdTokenChanged. A forced refresh can
+      // trigger this listener again; callers refresh claims explicitly.
+      const token = await firebaseUser.getIdTokenResult();
+      let rawRole = typeof token.claims.role === 'string' ? token.claims.role : 'unassigned';
+      let accessIssue = null;
+      if (rawRole === 'admin') {
+        try {
+          const ownerStatus = await apiRequest('bootstrap-admin');
+          if (!ownerStatus.isBootstrapEmail || !ownerStatus.alreadyAdmin || ownerStatus.locked || !ownerStatus.emailVerified || !ownerStatus.ownerMarkerReady) {
+            // A legacy admin claim without the one-time owner marker must pass
+            // through AccountAccessGate so the fixed primary owner can repair it.
+            rawRole = 'unassigned';
+            accessIssue = ownerStatus.needsMarkerRepair ? 'owner_marker_repair' : 'sign_in_again';
+          }
+        } catch {
+          rawRole = 'unassigned';
+          accessIssue = 'suspended';
+        }
+      }
       const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
       const profile = profileSnap.exists() ? profileSnap.data() : {};
-      const role = rawRole === 'admin' ? 'admin' : rawRole === 'agent' ? (token.claims.agentType || profile.agentType || 'csc') : rawRole;
+
+      let staffRole = null;
+      if (rawRole === 'staff' && typeof token.claims.staffRoleId === 'string') {
+        const accessSnap = await getDoc(doc(db, 'staffAccess', firebaseUser.uid));
+        const access = accessSnap.exists() ? accessSnap.data() : null;
+        const authTime = Number(token.claims.auth_time || 0);
+        const accessIsCurrent = access?.active === true &&
+          access.roleId === token.claims.staffRoleId &&
+          Number.isFinite(Number(access.validAfter)) &&
+          authTime > Number(access.validAfter);
+        if (accessIsCurrent) {
+          const roleSnap = await getDoc(doc(db, 'staffRoles', token.claims.staffRoleId));
+          if (roleSnap.exists() && roleSnap.data().active === true) {
+            staffRole = { id: roleSnap.id, ...roleSnap.data() };
+          } else {
+            rawRole = 'unassigned';
+          }
+        } else {
+          // User-level access records invalidate stale sessions immediately.
+          accessIssue = access?.active === true && access.roleId === token.claims.staffRoleId
+            ? 'sign_in_again'
+            : 'suspended';
+          rawRole = 'unassigned';
+        }
+      } else if (rawRole === 'staff') {
+        rawRole = 'unassigned';
+      }
+
+      // Custom claims are authoritative. Firestore supplies descriptive role
+      // metadata and the permissions used to render UI; backend checks enforce
+      // the same permissions independently on every request.
+      const role = rawRole === 'admin' ? 'admin' : rawRole === 'agent'
+        ? (token.claims.agentType || profile.agentType || 'csc')
+        : rawRole === 'staff' ? 'staff' : rawRole;
+      const permissions = rawRole === 'admin'
+        ? ['*']
+        : staffRole
+          ? Object.keys(staffRole.permissions || {}).filter(key => staffRole.permissions[key] === true)
+          : [];
+      if (currentRevision !== revision || auth.currentUser?.uid !== firebaseUser.uid) return;
       callback({
         uid: firebaseUser.uid, email: firebaseUser.email || '', username: firebaseUser.email || '',
         name: profile.displayName || firebaseUser.displayName || firebaseUser.email || 'User',
         role, rawRole, agentId: token.claims.agentId || profile.agentId || null,
-        label: rawRole === 'admin' ? 'Main Admin' : rawRole === 'agent' ? (role === 'sales' ? 'Sales Agent' : 'CSC Agent') : 'Applicant',
+        staffRoleId: staffRole?.id || null,
+        staffRole,
+        permissions,
+        agentTypeScope: staffRole?.agentTypeScope || 'all',
+        leadScope: staffRole?.leadScope || 'assigned',
+        label: rawRole === 'admin' ? 'System Owner'
+          : rawRole === 'staff' ? (staffRole?.name || 'BFS Staff')
+            : rawRole === 'agent' ? (role === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)')
+              : rawRole === 'applicant' ? 'Applicant' : 'Account not assigned',
         emailVerified: firebaseUser.emailVerified,
+        accessIssue,
       });
-    } catch (error) { onError(error); callback(null); }
+    } catch (error) {
+      if (currentRevision === revision) { onError(error); callback(null); }
+    }
   }, onError);
 }
-
 export async function loginWithEmail(email, password) {
   if (!auth) throw new Error('Firebase is not configured.');
   const result = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
@@ -83,7 +151,24 @@ function normaliseLead(snap) {
 export function subscribeLeads(user, onData, onError) {
   if (!db || !user?.uid) return () => {};
   const ref = collection(db, 'leads');
-  const q = user.rawRole === 'admin' ? query(ref) : query(ref, where('ownerUid', '==', user.uid));
+  let q;
+  if (user.rawRole === 'admin') {
+    q = query(ref);
+  } else if (user.rawRole === 'staff') {
+    const scope = user.agentTypeScope || 'all';
+    const scopeFilters = scope === 'all' ? [] : [where('agentType', '==', scope)];
+    if (user.permissions?.includes('leads.read_all')) {
+      // Apply programme scope before broad-read permission.
+      q = query(ref, ...scopeFilters);
+    } else if (user.permissions?.includes('leads.read_assigned')) {
+      q = query(ref, ...scopeFilters, or(
+        where('ownerUid', '==', user.uid),
+        where('assignedStaffUids', 'array-contains', user.uid)
+      ));
+    } else return () => {};
+  } else {
+    q = query(ref, where('ownerUid', '==', user.uid));
+  }
   return onSnapshot(q, snapshot => onData(snapshot.docs.map(normaliseLead)), onError);
 }
 export function subscribeNotifications(user, onData, onError) {
