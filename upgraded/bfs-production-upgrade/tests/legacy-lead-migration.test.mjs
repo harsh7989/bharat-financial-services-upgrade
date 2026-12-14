@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  legacyLeadImportExitCode,
+  recordLegacyLeadWriteFailure,
+} from '../scripts/legacy-lead-import-status.mjs';
+import {
   isCanonicalAgentType,
   needsAgentTypeBackfill,
   normalizeAgentType,
@@ -66,4 +70,19 @@ test('programme backfill is required only for missing or unrecognized values', (
 
   assert.equal(needsAgentTypeBackfill({ agentType: 'csc' }), false);
   assert.equal(needsAgentTypeBackfill({ agentType: 'sales' }), false);
+});
+
+test('legacy lead write failures are counted separately from skipped records', () => {
+  const counts = { skippedNoUid: 3, failedWrites: 0 };
+
+  assert.equal(legacyLeadImportExitCode(counts), 0);
+  recordLegacyLeadWriteFailure(counts);
+
+  assert.equal(counts.failedWrites, 1);
+  assert.equal(counts.skippedNoUid, 3);
+  assert.equal(legacyLeadImportExitCode(counts), 1);
+});
+
+test('legacy importer exits successfully when there are no lead write failures', () => {
+  assert.equal(legacyLeadImportExitCode({ failedWrites: 0 }), 0);
 });
