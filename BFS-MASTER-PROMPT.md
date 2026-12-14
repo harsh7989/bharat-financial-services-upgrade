@@ -29,12 +29,12 @@ Use this prompt in a new ChatGPT conversation for the Bharat Financial Services 
 2. Push to feature branch and PR into `production-upgrade-review`.
 3. Verify CI and backup PR validation on exact latest SHA; CI comment includes `Commit tested`.
 4. Verify Netlify preview same SHA.
-5. Use native Codex GitHub automatic reviews: in Codex settings select this repository, enable Code Review, enable Personal Automatic review, and configure Security Review to run whenever Code Review runs. Confirm the Codex review summary/replies for the exact PR head. Root `AGENTS.md` provides BFS-specific review rules. Use `@codex review` / `@codex security review` manually only as a fallback.
+5. On Free, use a manual `@codex review` comment in the PR. Confirm the Code Review summary names the exact latest head SHA. Security Review is not required on the Free plan. Automatic-review settings are optional; do not require an Android settings screen. Root `AGENTS.md` provides BFS-specific review rules.
 6. Read all findings, fix valid ones, re-run all validations on new SHA.
 7. Report exact CI/tests, Codex, preview, risks/unverified items and owner action. Never merge or claim ready with pending checks/findings.
 
 ## Firebase automation
-`.github/workflows/admin-scripts.yml` runs for one JSON request merged to integration branch or as a reusable workflow. It must checkout exact `github.sha`, never user-supplied ref, and use `fetch-depth: 0` to get push `before` commit; if missing, fail closed. Allowed actions only: `migrate-notes-dry-run`, `backup-export`, `backup-and-migrate-notes` with exact `"confirm":"APPLY"`. One JSON file under `.github/firebase-ops/requests/` per merge. No arbitrary command/path/secret.
+`.github/workflows/admin-scripts.yml` runs for one JSON request merged to integration branch or as a reusable workflow. It must checkout exact `github.sha`, never user-supplied ref, and use `fetch-depth: 0` to get push `before` commit; if missing, fail closed. Allowed actions only: `migrate-notes-dry-run`, `backup-export`, `backup-and-migrate-notes`, `legacy-leads-dry-run`, `backup-and-import-legacy-leads` (apply requires exact `"confirm":"APPLY"`). One JSON file under `.github/firebase-ops/requests/` per merge. No arbitrary command/path/secret. Legacy import also requires optional `BFS_LEGACY_AGENT_UID_MAP` with username→`{uid,email}`, matching pre-import export, dry-run SHA-256, Auth account/email checks and post-write verification.
 - Migration secret: `BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON`.
 - Rules deployment secret: `FIREBASE_DEPLOY_SERVICE_ACCOUNT`.
 - Netlify Functions secret: `FIREBASE_SERVICE_ACCOUNT_JSON`.
@@ -54,6 +54,14 @@ Provider secrets/config, Firebase provider/IAM, Cashfree merchant/webhooks, Tigr
 
 ## For every new task
 Inspect first. Treat privileged workflow YAML and all scripts receiving secrets as trusted code. Review server authorization and Firestore rules. For payments verify signature and reconciliation; for files test cross-user denial; for backups test encryption/retention/cleanup/restore. Update both runbook and this prompt in the same PR whenever automation changes.
+
+## Android Operations Center and persistent task intake
+
+The admin-only Operations Center creates a GitHub issue from a mobile form and links the current PR, preview, Actions, Firebase workflows, backup guide, runbook and prompt. The owner shares the created issue URL in this ChatGPT conversation; the assistant reads the ticket, implements it and opens/updates a PR. The site does not call ChatGPT via API. ChatGPT Free allowance is not a free API; API billing is separate.
+
+## Free explicit merge gate
+
+The repo is private and GitHub Auto-merge is not enabled on the current Free setup. A custom issue-comment workflow bfs-merge-gate.yml uses exact owner comment /bfs-merge after it has been promoted onto default branch main. It checks exact-head CI, applicable backup validation, Netlify preview, completed clean Codex Code Review and all review threads resolved before squash merge. Firestore changes trigger explicit workflow_dispatch for deploy-firestore.yml on production-upgrade-review after merge. PR #22 and PR #1 are the manual bootstrap merges; the merge gate is not active until PR #1 promotes it to main. Never merge without the explicit owner command.
 
 ## Final report
 Give exact PR and branch, changed files, latest SHA verification, CI/test/Codex/Netlify evidence, manual/unverified items, risks/blockers and precisely what owner must do next. No stale status, background-work promises or merging.

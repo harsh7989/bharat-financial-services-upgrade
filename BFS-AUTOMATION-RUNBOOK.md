@@ -31,7 +31,7 @@
 
 | Component | Trigger | Automated work | Still requires verification |
 |---|---|---|---|
-| Native Codex automatic review | PR opened (and selected review trigger) | Codex reviews the connected repository automatically; Security Review can run whenever Code Review runs | Owner must enable repository Code Review, Personal Automatic Review and Security Review preferences once; confirm Codex reply on each PR |
+| Codex Code Review (Free) | Owner comments `@codex review` on PR | Codex reviews the exact PR diff and follows root `AGENTS.md` | Read latest summary/findings for exact head SHA. Automatic-review settings are optional and not assumed accessible on Android. Security Review is not a Free-plan requirement |
 | `.github/workflows/ci.yml` | PR and push to integration branch | Node 22, `npm ci`, checks, tests, Vite build, `node --check`, actionlint; PR comment states tested SHA | Not a live Firebase/Cashfree or UI test |
 | `.github/workflows/backup-pr-validation.yml` | PR touching app/backup paths | Checks, backup-script syntax and production build | Does not prove provider backup/restore |
 | Netlify Git integration | PR updates | Isolated deploy preview | Preview is not production and does not prove production env values/backend |
@@ -40,20 +40,20 @@
 | `.github/workflows/backup.yml` | Manual dispatch; daily 02:00 UTC schedule | Encrypts Firestore/Auth metadata and incremental private Filebase objects to private Tigris | Schedule is gated; enable only after manual backup and restore drill pass |
 | Netlify payment/file functions | Authenticated app activity or Cashfree webhook | Server-side orders/payment links, webhook verification, signed file access, metadata and PDF generation | Provider config and end-to-end website tests |
 
-### Native Codex automatic review — one-time account/repository setup
+### Codex Code Review on the Free plan
 
-Use Codex's built-in GitHub integration instead of a custom GitHub Actions comment bot. This avoids giving an Actions workflow permission to impersonate a human reviewer and uses the review service that already posts Codex findings.
+The dependable Free-plan path is manual review from the GitHub PR conversation:
+1. Open the PR on Android.
+2. Add the exact comment @codex review.
+3. Wait for Codex to post its Code Review summary and findings.
+4. Check that the summary names the current PR head SHA. After any new commit, request a new review.
+5. Fix valid findings and resolve each review thread only after verifying its fix.
 
-One-time setup in Codex settings (not GitHub Actions):
-1. Open https://chatgpt.com/codex/settings/code-review while signed in.
-2. Select `harsh7989/bharat-financial-services-upgrade` and enable Code Review for the repository.
-3. Enable **Automatic review** in Personal preferences and choose the PR review trigger that should apply. Use the open-for-review trigger for every new PR; use the most comprehensive update trigger available if the settings expose one.
-4. In the repository's **Review security vulnerabilities** preferences, enable **Auto security review**, choose which PRs receive it, and set its trigger to **Whenever code review runs**.
-5. Open a small test PR after saving settings. Confirm the Codex review summary appears and Code Review completes. Confirm Security Review also appears if the feature is enabled for the account.
+The OpenAI settings documentation describes automatic-review preferences, but it does not document a confirmed Android-app settings path. The official settings route redirected to the ChatGPT home page in the last verification. Chrome's Desktop site mode may expose controls, but it is an optional experiment, not a release dependency.
 
-Codex also supports manual comments: `@codex review` and `@codex security review`. If an automatic review does not start, check the repository connection, repository Code Review toggle, Personal Automatic review toggle and trigger configuration, then use the exact manual comment.
+Security Review is not required for the owner's Free plan. Code Review can identify some security-related issues, but it does not replace CI, permission tests, human review or live tests. Never claim a Security Review result when no result exists.
 
-The root `AGENTS.md` contains BFS-specific review rules that Codex reads from the repository. These guide review coverage; they do not replace CI, human approval or live tests. Do not use a custom Actions bot to post @codex commands unless the native feature is unavailable and a real end-to-end trigger has been verified.
+The root AGENTS.md contains project-specific review rules. Keep it current as architecture and workflows change.
 
 ## 4. Mobile-first Firebase operations
 
@@ -125,8 +125,66 @@ The repository cannot silently create/rotate GitHub or Netlify secrets, configur
 
 ## 10. Release checklist and change discipline
 
-For every PR: inspect live base/head/files; verify CI and backup validation for exact latest SHA; confirm Netlify preview for same SHA; confirm native Codex Code Review and (when enabled) Security Review replies; read all findings and fix valid ones; re-run on new SHA; explain warnings/untested areas; owner merges; inspect post-merge Firebase/backup/Netlify workflow; owner performs live test.
+For every PR: inspect live base/head/files; verify CI and backup validation for exact latest SHA; confirm Netlify preview for same SHA; confirm Code Review for the exact SHA; do not require Security Review on Free; read all findings and fix valid ones; re-run on new SHA; explain warnings/untested areas; owner merges; inspect post-merge Firebase/backup/Netlify workflow; owner performs live test.
 
-Historical snapshot (15 Dec 2026): PR #22 open/unmerged at `49d65c026ebb040704360ab03835f0a1583748b8`; CI and backup validation passed that SHA (25 tests, non-blocking large-bundle warning); Netlify preview ready; Codex found P1 unsafe ref checkout and P2 missing push history on the prior SHA; PR #22 now contains fixes and the latest review is still pending; Firebase deployment/staff login not yet tested. `main` still had legacy Admin Scripts ref input; PR #1 promotion is how hardened workflow reaches main. Backup schedule gated pending successful backup and restore. Re-query live state; this snapshot is not current truth.
+Inventory snapshot 15 December 2026: PR #22 remains open/unmerged. Its latest Codex review of 99f0124 raised the Firestore deployment moving-ref issue and the optional legacy-importer safety issue. The branch now adds fixes for those findings, an admin-only Operations Center and an explicit merge-gate workflow; recheck live SHA, CI, Netlify and Codex results. Firestore deployment and staff login remain unverified until after owner-controlled merge. PR #1 is the required promotion path to main before issue_comment merge automation can work. Tigris schedule stays gated pending a successful backup and isolated restore. This is a historical snapshot, not current truth.
 
 Whenever automation changes, update this runbook and `BFS-MASTER-PROMPT.md` in the same PR: workflow/triggers, trusted ref/SHA, permissions, secret names, automated/manual boundary, tests, failure behavior and owner actions. Never store secret values or customer data.
+
+
+## Legacy lead import safeguards
+
+The optional legacy importer defaults to read-only dry-run. Applying requires a private pre-import Firestore export, an exact source-data match, an Auth UID/email mapping, an identical dry-run plan SHA-256, exact APPLY confirmation and post-write read-back verification. Optional secret name: BFS_LEGACY_AGENT_UID_MAP.
+## Android Operations Center and task intake
+
+The authenticated admin dashboard includes an Operations Center. It is a mobile-first control panel, not a public website. It links the PR, preview, Actions, Firebase operations, backup/restore guide, runbook and master prompt.
+
+To submit a task:
+1. Open the admin dashboard and choose Operations Center.
+2. Enter a task title, desired result and optional acceptance criteria.
+3. Tap Create private GitHub task and submit the pre-filled issue.
+4. Copy the issue URL and paste it into the BFS ChatGPT conversation. The assistant reads the issue and repository instructions, implements the task through the connected GitHub tools, opens/updates a PR and reports verified results.
+5. The GitHub issue remains the persistent task record even if the ChatGPT conversation is lost.
+
+This is the no-extra-cost Android task-intake route. The page does not embed a ChatGPT model. ChatGPT Free message allowance cannot be consumed from a custom webpage as a free API; OpenAI API billing is separate. No API key is used by the Operations Center.
+
+## Free explicit merge gate
+
+GitHub native Auto-merge is not enabled for this private Free repository. Repository metadata reports allow_auto_merge=false; GitHub's documented feature availability for private repositories requires Pro, Team or Enterprise. Do not upgrade or make the repo public for this project.
+
+The free alternative is .github/workflows/bfs-merge-gate.yml. It runs on issue_comment events once the file is on the repository default branch main. The owner can comment exactly:
+
+/bfs-merge
+
+on an eligible PR targeting production-upgrade-review. It verifies:
+- the comment is from the repository owner and the PR is open, same-repository, non-draft and targets production-upgrade-review;
+- the latest CI and applicable backup validation are green on the exact PR head SHA;
+- the Netlify deploy preview is green on the same SHA;
+- the latest Codex Code Review summary is complete for that SHA and reports zero unresolved findings;
+- all inline review threads are resolved and GitHub confirms the PR is mergeable;
+- the PR head is unchanged immediately before merge.
+
+Only then does it squash-merge. If Firestore rules/indexes/firebase.json changed, it explicitly dispatches deploy-firestore.yml on production-upgrade-review after merging. This is needed because workflows triggered by GitHub's GITHUB_TOKEN do not automatically trigger normal push workflows. The owner must still inspect the post-merge deployment and test the application.
+
+Bootstrap limitation: the issue_comment workflow must exist on main before it can respond. PR #22 must first be reviewed and manually merged into production-upgrade-review. Then the existing PR #1 must promote the updated integration branch (including bfs-merge-gate.yml) to main. Those two initial merges are manual bootstrap steps. After PR #1 has merged, /bfs-merge can be used on later PRs. The gate is not active for PR #22 while its findings remain unresolved and never merges without the exact owner comment.
+
+## Automation audit checklist
+
+| Automation | Source | Trigger / automated work | What still needs human verification |
+|---|---|---|---|
+| Build, tests and syntax checks | .github/workflows/ci.yml | PR and integration push; Node 22, npm ci, npm check/test/build, Node syntax | Confirm the latest run tested the current SHA |
+| Workflow syntax | ci.yml actionlint | Runs during CI for the listed workflow YAML | Add every new workflow to the actionlint list |
+| Backup-code PR validation | .github/workflows/backup-pr-validation.yml | App/backup PR paths, package check and build | Does not prove Tigris backup/restore |
+| Netlify deploy preview | Netlify Git integration | PR updates create a preview | Confirm success status for exact PR SHA and test the UI |
+| Codex Code Review | Manual @codex review PR comment | Codex reviews diff and follows AGENTS.md | Free plan requires the manual trigger; check exact reviewed SHA and resolve real findings. Security Review is not required on Free |
+| Firebase admin operations | admin-scripts.yml + strict request validator | One approved request JSON on integration branch, or trusted reusable call | Inspect Actions result, exact SHA, logs and artifact |
+| Firestore rules/index deployment | deploy-firestore.yml | Backup, migration dry-run/apply/verification, then deploy | Deployment now checks out the exact triggering SHA; test staff login afterward |
+| Optional legacy importer | migrate-legacy-leads.mjs + admin-scripts.yml | Dry-run default; apply only with export, checked Auth mapping, matching plan hash and APPLY | Independently verify username→UID/email mapping; inspect backup artifact and import result |
+| Encrypted off-site backup | backup.yml | Manual dispatch and gated 02:00 UTC schedule | Keep schedule off until manual backup and isolated restore drill pass |
+| Cashfree | Netlify functions and webhooks | Server-side order/link management, signed webhook reconciliation | Merchant settings, sandbox/provider tests and production activation |
+| Private files and PDF | Netlify functions and Firestore rules | Signed private upload/download, document metadata, PDF background work | End-to-end cross-user access, deletion and PDF testing |
+| Operations Center | Admin-only dashboard + GitHub issue template | Creates a persistent task issue and links all workflows/docs | Share the issue URL in ChatGPT so the assistant can implement it |
+| Merge gate | bfs-merge-gate.yml | Exact owner comment /bfs-merge after promotion to main | PR #22 and PR #1 bootstrap merges are manual; each later merge still requires the owner command |
+
+A configured workflow is not proof of a successful provider operation. CI is not Firebase deployment, Netlify production deploy, Cashfree settlement, Tigris backup/restore or live login verification.
+
