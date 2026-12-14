@@ -1,13 +1,13 @@
 name: Request Codex code and security reviews
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
   issues: write
-  pull-requests: read
+  pull-requests: write
 
 concurrency:
   group: codex-review-request-${{ github.event.pull_request.number }}
@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # This uses pull_request_target so the token can comment. It never checks out or executes PR code.
       - name: Request Codex reviews for the latest PR head
         uses: actions/github-script@v7
         with:
