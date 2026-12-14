@@ -1,7 +1,7 @@
 import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { signedPut, getBucketCors, bucket } from './shared/r2.mjs';
-import { allowsFilebasePutCors } from './shared/storage-cors.mjs';
+import { allowsFilebasePutCors, probeFilebasePutPreflight } from './shared/storage-cors.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { randomUUID } from 'node:crypto';
@@ -68,6 +68,31 @@ export default async (request) => {
     const fileId = randomUUID();
     const ext = name.includes('.') ? name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g,'') : 'bin';
     const objectKey = applicationId ? `private/applications/${applicationId}/documents/${fileId}.${ext}` : `private/leads/${lead.id}/${kind}/${fileId}.${ext}`;
+
+    // Generate the short-lived URL, then probe the exact provider OPTIONS
+    // response before creating any reservation. The probe uses the same
+    // object URL and CORS request headers that the browser will use.
+    const uploadUrl = await signedPut(objectKey, contentType, size, 300);
+    if (requestOrigin) {
+      let preflight;
+      try {
+        preflight = await probeFilebasePutPreflight(uploadUrl, requestOrigin, ['content-type']);
+      } catch (probeError) {
+        console.error('Filebase browser PUT preflight probe failed', {
+          name: probeError?.name || 'UnknownError',
+          code: probeError?.code || null,
+        });
+        return json(502, {
+          error: 'Netlify could not complete the Filebase OPTIONS preflight probe. The live bucket CORS rule matched, but Filebase did not return a readable preflight response. Check the Filebase S3 endpoint and provider availability.',
+        });
+      }
+      if (!preflight.ok) {
+        return json(502, {
+          error: `Filebase rejected the browser upload preflight (HTTP ${preflight.status || 'no response'}). Origin allowed: ${preflight.originAllowed ? 'yes' : 'no'}; PUT allowed: ${preflight.methodsAllowed ? 'yes' : 'no'}; Content-Type allowed: ${preflight.headersAllowed ? 'yes' : 'no'}. No upload reservation was created. The Filebase console policy must include the exact origin ${requestOrigin}, PUT, and AllowedHeaders ["*"].`,
+        });
+      }
+    }
+
     const uploadRef = db.collection('fileUploads').doc(fileId);
     await reserveUpload(uploadRef, {
       fileId, leadId: lead?.id || null, applicationId: applicationId || null, ownerUid: user.uid, objectKey, fileName: name,
@@ -75,10 +100,7 @@ export default async (request) => {
       kind, targetType:applicationId?'application':'lead', description: safeString(body.description, 300), status: 'pending',
       createdAt: FieldValue.serverTimestamp(), expiresAt: Date.now() + 5 * 60 * 1000,
     }, size);
-    try {
-      const uploadUrl = await signedPut(objectKey, contentType, size, 300);
-      return json(200, { fileId, uploadUrl, method: 'PUT', expiresIn: 300, headers: { 'Content-Type': contentType } });
-    } catch(error) { await releaseUploadReservation(fileId,'failed').catch(()=>{}); throw error; }
+    return json(200, { fileId, uploadUrl, method: 'PUT', expiresIn: 300, headers: { 'Content-Type': contentType } });
   } catch (error) {
     console.error('create-upload-url', error);
     return json(errorStatus(error), { error: error.message || 'Could not prepare the upload.' });

@@ -5,7 +5,8 @@
         "https://bharatfinance.capital",
         "https://www.bharatfinance.capital",
         "https://bharatfinservadmin.netlify.app",
-        "https://deploy-preview-*--bharatfinservadmin.netlify.app"
+        "https://deploy-preview-19--bharatfinservadmin.netlify.app",
+        "https://deploy-preview-21--bharatfinservadmin.netlify.app"
       ],
       "AllowedMethods": [
         "GET",

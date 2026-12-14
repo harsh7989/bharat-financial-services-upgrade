@@ -83,7 +83,7 @@ It writes a JSON export in the current folder with restrictive local file permis
 1. Keep the existing Filebase Object Storage bucket private. Do not enable public bucket access.
 2. The application currently uses legacy environment-variable names beginning with `R2_`, but it can connect to Filebase through its S3-compatible API. Set `R2_ENDPOINT=https://s3.filebase.io`; the S3 region is `auto`.
 3. Configure these server-only Netlify variables: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` and `R2_ENDPOINT`. `R2_ACCOUNT_ID` is not read by the current storage client. Filebase access keys are account-level credentials with broad bucket permissions, so protect them as high-privilege secrets and never expose them in browser variables or source code.
-4. Apply the Filebase-compatible CORS policy in `docs/r2-cors.json` to the private Filebase bucket used by the Netlify deploy context being tested. It retains the three production origins and adds the site-scoped Netlify pull-request preview pattern (`https://deploy-preview-*--bharatfinservadmin.netlify.app`). Filebase uses the AWS S3 CORS rule schema, which permits one wildcard in an origin pattern. The application now reads the bucket's active CORS rules before issuing an upload URL and reports a clear error if the current origin, `PUT`, or `Content-Type` is not allowed. This does not make the bucket public; uploads still require a short-lived signed URL. From a trusted shell with AWS CLI configured for your Filebase credentials, run:
+4. Apply the Filebase-compatible CORS policy in `docs/r2-cors.json` to the private Filebase bucket used by the Netlify deploy context being tested. It retains the three production origins and adds the exact HTTPS origins for the active test previews (`https://deploy-preview-19--bharatfinservadmin.netlify.app` and `https://deploy-preview-21--bharatfinservadmin.netlify.app`). Filebase documents `AllowedOrigins` as a full origin or `*`; do not assume partial hostname wildcards are supported. Add each new Deploy Preview's exact origin when testing another PR. The application reads the bucket's active CORS rules and probes the actual Filebase OPTIONS response before issuing an upload reservation. This does not make the bucket public; uploads still require a short-lived signed URL. From a trusted shell with AWS CLI configured for your Filebase credentials, run:
 
 ```bash
 aws --endpoint-url https://s3.filebase.io --region auto s3api put-bucket-cors \
@@ -91,7 +91,7 @@ aws --endpoint-url https://s3.filebase.io --region auto s3api put-bucket-cors \
   --cors-configuration file://docs/r2-cors.json
 ```
 
-The command replaces the bucket's complete CORS policy. Apply the full checked-in JSON to the private bucket identified by the preview's `R2_BUCKET_NAME`. Verify it with the `get-bucket-cors` command below; the application also checks the live CORS rules before generating a signed upload URL.
+The command replaces the bucket's complete CORS policy. Apply the full checked-in JSON to the private bucket identified by the preview's `R2_BUCKET_NAME`. Verify it with the `get-bucket-cors` command below; the application also checks the live CORS rules and issues a provider-side OPTIONS probe against the signed URL before it reserves storage.
 
 5. Verify the policy:
 
