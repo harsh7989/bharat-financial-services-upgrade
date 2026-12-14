@@ -1,9 +1,12 @@
 name: BFS encrypted off-site backup
 
+# Manual backup requests use issue_comment so GitHub runs this workflow from the default branch.
+# Do not add workflow_dispatch: it allows the caller to select a branch containing untrusted workflow code.
 on:
   schedule:
     - cron: '0 2 * * *'
-  workflow_dispatch:
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -15,8 +18,16 @@ concurrency:
 jobs:
   backup:
     name: Export, encrypt, and back up BFS data
-    # Manual dispatch is always available; the 02:00 UTC schedule stays off until a restore drill passes.
-    if: github.event_name == 'workflow_dispatch' || vars.BFS_BACKUP_SCHEDULE_ENABLED == 'true'
+    # Both accepted events must execute the trusted workflow on main. Manual runs require the exact owner command.
+    if: >-
+      (github.event_name == 'schedule' &&
+       github.ref == 'refs/heads/main' &&
+       vars.BFS_BACKUP_SCHEDULE_ENABLED == 'true') ||
+      (github.event_name == 'issue_comment' &&
+       github.ref == 'refs/heads/main' &&
+       github.event.comment.body == '/bfs-backup' &&
+       github.event.comment.user.login == 'harsh7989' &&
+       github.event.comment.user.id == 99976994)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -24,8 +35,10 @@ jobs:
         shell: bash
         working-directory: upgraded/bfs-production-upgrade
     steps:
-      - name: Check out private repository
+      - name: Check out trusted default-branch backup code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
