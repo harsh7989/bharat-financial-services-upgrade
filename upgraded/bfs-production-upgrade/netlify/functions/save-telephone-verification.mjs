@@ -7,11 +7,11 @@ import { json, parseJson, safeString, badRequest, methodNotAllowed } from './sha
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const user = await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin','staff']);
     await rateLimit(user, 'telephone-verification', 20, 60 * 60 * 1000);
     const body = await parseJson(request);
     if (!body?.leadId || !Array.isArray(body.answers)) return badRequest('Lead ID and verification answers are required.');
-    const { ref } = await getLeadForUser(user, body.leadId);
+    const { ref } = await getLeadForUser(user, body.leadId, 'verification.create');
     const questionsSnap = await db.collection('verificationQuestions').where('active','==',true).get();
     const allowed = new Map(questionsSnap.docs.map(d => [d.id, { label: d.data().label || d.id, options: new Set((d.data().options || []).map(o => typeof o === 'string' ? o : o.value)), order: d.data().order || 100 }]));
     if (allowed.size === 0) return badRequest('No active telephone verification questions are configured.');

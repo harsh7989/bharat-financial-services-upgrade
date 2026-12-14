@@ -4,7 +4,7 @@ import { json, methodNotAllowed } from './shared/http.mjs';
 export default async (request) => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    await requireUser(request, ['admin']);
+    await requireUser(request, ['admin','staff']);
     const url=new URL(request.url);
     const includeDisabled=url.searchParams.get('includeDisabled')==='1';
     const snap = includeDisabled ? await db.collection('verificationQuestions').get() : await db.collection('verificationQuestions').where('active','==',true).get();

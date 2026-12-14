@@ -1,5 +1,7 @@
 # Bharat Financial Services — secured upgrade foundation
 
+> **Repository operations:** use the root-level [`BFS-AUTOMATION-RUNBOOK.md`](../../BFS-AUTOMATION-RUNBOOK.md) for the A–Z automation and recovery checklist, [`BFS-MASTER-PROMPT.md`](../../BFS-MASTER-PROMPT.md) to resume after a context reset, and root `AGENTS.md` for engineering/review rules. The signed-in admin dashboard includes an Android-friendly Operations Center for task tickets and workflow links.
+
 This project keeps the existing React/Vite interface and visual style. The supplied deployed ZIP is **React + Vite**, not Next.js. The upgrade does not convert it to Next.js or replace Firebase.
 
 The package now includes Firebase Authentication, Firebase custom-claim role checks, Firestore-backed lead records, Netlify server functions, private Filebase S3-compatible object storage, Cashfree server-side order/payment verification, lead sharing, document and visit-image management, telephone verification history, applicant registration/review, and background PDF generation.
@@ -44,19 +46,25 @@ No paid application subscription is required by this source code. This does **no
 5. Deploy indexes with `firebase deploy --only firestore:rules,firestore:indexes` if using Firebase CLI. There are no required composite indexes in this revision; the index file is included for consistency.
 6. Create the first admin user in **Authentication → Users** (or register through the application after the first staging deployment). Copy that user's Firebase UID.
 7. Create a Firebase service-account private key from **Project settings → Service accounts**. Store the entire JSON securely as the Netlify variable `FIREBASE_SERVICE_ACCOUNT_JSON`; never put it in `VITE_` variables, the source repository, or this chat.
-8. Assign the initial `admin` role only from a trusted local shell/Cloud Shell using `scripts/set-user-role.mjs`. This is a **break-glass procedure for initial setup or account recovery only**; do not expose role assignment through a public endpoint or browser UI. Set `FIREBASE_SERVICE_ACCOUNT_JSON` in that trusted shell, then run:
+8. Activate the primary administrator through the dashboard's one-time **Administrator account setup** screen after the first deployment. The only eligible email is the fixed owner mailbox `harsh.sharma@bharatfinance.capital`. The server checks the current Firebase Authentication user record, email verification and enabled state; an atomic Firestore marker prevents another UID from claiming initial setup. No `ADMIN_BOOTSTRAP_EMAIL` environment variable is required. Do not widen the allowlist or grant the primary-admin bootstrap to another account.
 
-```bash
-node scripts/set-user-role.mjs FIREBASE_AUTH_UID admin "Admin Name"
-```
+After the System Owner is active, assign Neeraj's existing verified account (`neerajsaxena@bharatfinance.capital`) the built-in **Business Administrator** role from **Staff & Permissions**. If that account was previously granted a legacy `admin` claim, the System Owner can migrate it to the Business Administrator staff role from the same screen. Existing passwords are preserved. Neeraj can then invite employees, assign built-in or custom roles, and suspend/revoke employee access without Firebase Console or code changes.
 
-The user must sign out and sign back in to refresh the custom claim. Never allow a browser user to set their own role.
+The built-in roles include Business Administrator, Operations Manager, Lead Manager, Loan Officer / Processor, Digital Seva / CSC Manager, Digital Seva / CSC Coordinator, Banking Sales Manager, Finance & Payments Officer, Verification Officer, Customer Support Executive, Telecaller / Customer Relationship Executive, and Read-only Auditor. Business Administrators can create custom permission combinations but cannot grant the protected System Owner role. Agent programme scope and lead assignment scope are enforced separately from the UI.
 
-Seed the editable telephone verification questionnaire once:
+Employee onboarding: choose **Add an employee**, enter the employee's name and work email, and choose a role. Existing verified Firebase accounts keep their password and can be assigned immediately. New or unverified accounts remain pending until the matching email is verified; new accounts receive a one-time password-setup link. The employee receives access only after the administrator activates the selected role. The employee must sign out and back in to refresh the Firebase custom claim.
 
-```bash
-node scripts/seed-verification-questions.mjs
-```
+The `staffRoles` documents are authoritative for employee permissions. Custom claims carry only the staff role identifier; server functions and Firestore rules independently validate permissions, programme scope and assigned-record scope. A backend-only `staffAccess/{uid}` record also tracks whether the employee is active, which role is current, and the earliest permitted authentication time. Suspension, revocation and role changes invalidate old sessions at both the Netlify and Firestore layers. Changes to staff roles are audit logged.
+
+### Required legacy lead-note security migration
+
+**This step is automated by GitHub Actions when the Firestore rules/indexes PR is merged into `production-upgrade-review`.** The Firestore deployment workflow first runs the reusable Admin Scripts workflow, which exports a pre-migration Firestore backup artifact, runs a dry-run, applies the migration, and verifies the result. Only after that workflow succeeds does the deploy job publish the Firestore rules and indexes. A failed backup or migration blocks the rules deployment.
+
+The migration moves legacy `leads.internal` fields into backend-only `leads/{leadId}/adminNotes/current` subcollections and normalizes missing or unrecognized `agentType` values to `csc` while preserving explicit `sales`. The rules fail closed: staff and agents cannot directly read leads until a full verification scan proves that no legacy `internal` field or invalid programme type remains.
+
+The workflow uses the existing GitHub Actions secret `BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON`; it does not require a local credential, a new secret, or a local npm command. The pre-migration backup is retained as a private GitHub Actions artifact for three days. The privileged runner checks out only the exact triggering commit and fetches full history; it no longer accepts a caller-supplied ref. One-off operations use the allowlisted JSON request flow below. Do not use the legacy manual-dispatch copy on `main` until the hardened workflow has been promoted through the existing production-review-to-main PR.
+
+Do not manually create or edit `settings/leadInternalNotesMigration`. If the workflow fails, the Firestore deployment is blocked and the staff/agent lead reads remain closed. Inspect the failed job logs; the migration script avoids logging lead IDs, customer data or note contents.
 
 ### Optional legacy lead migration
 
@@ -113,7 +121,13 @@ File constraints: PDF/JPG/PNG/DOC/DOCX, max 15 MB per file. PDFs and JPG/PNG ima
 https://YOUR-SITE.netlify.app/.netlify/functions/cashfree-webhook
 ```
 
-3. Configure the webhook signing secret to match the Cashfree client secret used by the corresponding environment. Subscribe to payment success and failure notifications.
+3. Add a separate Cashfree **Payment Link** webhook for:
+```text
+https://YOUR-SITE.netlify.app/.netlify/functions/cashfree-payment-link-webhook
+```
+Subscribe to `PAYMENT_LINK_EVENT`. Keep both webhook URLs: `cashfree-webhook` handles website-created PG orders, while `cashfree-payment-link-webhook` handles dashboard-created Payment Links. Configure each webhook in the matching Sandbox or Production merchant environment.
+
+4. Configure the webhook signing secret to match the Cashfree client secret used by the corresponding environment.
 4. The registration form reads the current fee from a read-only endpoint; the backend still decides the payable amount. The backend verifies the Cashfree webhook signature from the raw request body and independently fetches the Cashfree order before marking it successful. Never mark a payment successful from the browser redirect.
 5. Test successful, failed and pending payment paths in Sandbox. Only after these tests should production keys be installed.
 6. Set the admin registration fee through the admin Payments area; default is ₹499.
@@ -156,7 +170,8 @@ Optional `VITE_PUBLIC_SUPPORT_EMAIL`, `VITE_PUBLIC_SUPPORT_PHONE`, `VITE_PUBLIC_
 - `CASHFREE_ENV` — `sandbox` initially; use `production` only after tests.
 - `CASHFREE_CLIENT_ID`
 - `CASHFREE_CLIENT_SECRET`
-- `CASHFREE_API_VERSION` — `2023-08-01`
+- `CASHFREE_API_VERSION` — website PG-order API version; `2023-08-01` remains the existing default.
+- `CASHFREE_PAYMENT_LINK_API_VERSION` — optional Payment Links API version; defaults independently to `2026-01-01` so the two API families do not override each other.
 
 ### Optional email variables
 
@@ -179,6 +194,28 @@ Use a Git repository connected to Netlify so the `netlify/functions` directory i
 - Node.js 20
 
 Deploy to a **separate staging site** first. Do not overwrite the currently live demo until the staging checklist passes. Netlify Drop is not the preferred production route for this project because you need versioned source code and function deployment.
+
+## Mobile-first Firebase operations
+
+Firebase administration for this repository runs on GitHub-hosted runners using the Firebase Admin SDK and Firebase CLI. No Firebase service-account JSON, terminal or local npm installation is placed on a phone.
+
+For a one-off approved operation, add exactly one JSON request under `.github/firebase-ops/requests/` in a pull request targeting `production-upgrade-review`. The GitHub Actions workflow validates the action against a fixed allowlist and executes it only after that PR is merged. For an operation that applies the internal-notes migration, the request must also contain `"confirm": "APPLY"`. Arbitrary shell commands, scripts and extra request fields are rejected. Logs are available in the Actions run; backup exports are attached as private, three-day artifacts.
+
+Supported request examples:
+
+```json
+{ "action": "migrate-notes-dry-run" }
+```
+
+```json
+{ "action": "backup-export" }
+```
+
+```json
+{ "action": "backup-and-migrate-notes", "confirm": "APPLY" }
+```
+
+Extend this allowlist only by adding and testing a dedicated script for the requested Firebase operation. Never place service-account keys or other credentials in a request file. The existing Firestore deployment workflow remains automatic when Firestore rules or indexes change.
 
 ## 8. End-to-end staging checklist
 
@@ -212,3 +249,8 @@ Deploy to a **separate staging site** first. Do not overwrite the currently live
 - SMS and WhatsApp Business API notifications are not included because they are not reliably free. In-app notifications are built in; email is optional.
 - Firestore Spark does not include paid backup/PITR features. Use the manual JSON export script and separately back up Filebase objects.
 - If a provider's free quota is exceeded, a service can stop or charges may apply under its terms. No application can guarantee permanent zero cost while processing real payments and storing unlimited files.
+
+
+## Cashfree dashboard Payment Links
+
+Follow [`docs/CASHFREE-PAYMENT-LINKS.md`](docs/CASHFREE-PAYMENT-LINKS.md) to attach a unique external Cashfree Link ID to an application or customer lead, configure the signed Payment Link webhook, and test Sandbox reconciliation. UPI is available as a payment method through the Cashfree link where enabled by the merchant account. This source does not implement a separate raw UPI VPA/QR/UTR reconciliation flow.

@@ -1,5 +1,6 @@
 import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { assertAdminRole } from './shared/access-control.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { audit } from './shared/audit.mjs';
 
@@ -9,11 +10,20 @@ export default async (request) => {
   if (request.method !== 'PATCH') return methodNotAllowed('PATCH');
 
   try {
-    const user = await requireUser(request, ['admin']);
+    const user = await requireUser(request, ['admin', 'staff']);
     const body = await parseJson(request);
     if (!body) return badRequest('Invalid request body.');
+    if (body.status === undefined && body.internal === undefined) return badRequest('No supported fields were supplied.');
 
-    const { ref, lead } = await getLeadForUser(user, body.leadId);
+    if (body.internal !== undefined) assertAdminRole(user);
+
+    const staffPermissions = user.role === 'staff' ? (user.staffRole?.permissions || {}) : null;
+    const requiredLeadPermission = body.internal !== undefined && body.status === undefined
+      ? 'leads.internal_notes'
+      : user.role === 'staff' && staffPermissions['leads.update_all'] === true
+        ? 'leads.update_all'
+        : 'leads.update_assigned';
+    const { ref, lead } = await getLeadForUser(user, body.leadId, requiredLeadPermission);
 
     const leadPatch = {
       // Remove any legacy copy from the agent-readable lead document.

@@ -3,14 +3,70 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function role() { return signedIn() ? request.auth.token.role : null; }
-    function isAdmin() { return role() == 'admin'; }
+    function systemOwnerMarkerPath() {
+      return /databases/$(database)/documents/settings/adminBootstrap;
+    }
+    function leadInternalNotesMigrationPath() {
+      return /databases/$(database)/documents/settings/leadInternalNotesMigration;
+    }
+    function leadInternalNotesMigrationComplete() {
+      return exists(leadInternalNotesMigrationPath())
+        && get(leadInternalNotesMigrationPath()).data.get('completed', false) == true;
+    }
+    function isAdmin() {
+      return role() == 'admin'
+        && exists(systemOwnerMarkerPath())
+        && get(systemOwnerMarkerPath()).data.uid == request.auth.uid;
+    }
     function isAgent() { return role() == 'agent'; }
+    function staffAccessPath() {
+      return /databases/$(database)/documents/staffAccess/$(request.auth.uid);
+    }
+    function staffAccessValid() {
+      return role() == 'staff'
+        && request.auth.token.staffRoleId is string
+        && exists(staffAccessPath())
+        && get(staffAccessPath()).data.active == true
+        && get(staffAccessPath()).data.roleId == request.auth.token.staffRoleId
+        && request.auth.token.auth_time >= get(staffAccessPath()).data.validAfter;
+    }
+    function isStaff() { return staffAccessValid(); }
+    function staffRolePath() {
+      return /databases/$(database)/documents/staffRoles/$(request.auth.token.staffRoleId);
+    }
+    function staffRoleExists() { return isStaff() && exists(staffRolePath()); }
+    function staffHas(permission) {
+      return staffRoleExists()
+        && get(staffRolePath()).data.active == true
+        && get(staffRolePath()).data.permissions.get(permission, false) == true;
+    }
     function leadOwner() { return signedIn() && resource.data.ownerUid == request.auth.uid; }
+    function leadAssignedToStaff() {
+      return signedIn() && resource.data.assignedStaffUids is list
+        && resource.data.assignedStaffUids.hasAny([request.auth.uid]);
+    }
+    function staffProgrammeMatchesLead() {
+      let scope = get(staffRolePath()).data.agentTypeScope;
+      let leadAgentType = resource.data.get('agentType', 'csc');
+      // Match normalizeAgentType(): missing or unrecognized types default to CSC.
+      return scope == 'all'
+        || (leadAgentType == 'sales' && scope == 'sales')
+        || (leadAgentType != 'sales' && scope == 'csc');
+    }
+    function staffCanReadLead() {
+      return staffProgrammeMatchesLead() && (
+        staffHas('leads.read_all')
+        || (staffHas('leads.read_assigned') && (leadOwner() || leadAssignedToStaff()))
+      );
+    }
 
-    // Customer data is read through Firestore listeners, but all privileged writes
-    // are performed by verified Netlify Functions using the Firebase Admin SDK.
     match /leads/{leadId} {
-      allow read: if isAdmin() || (isAgent() && leadOwner());
+      // Non-owner reads stay closed until every legacy lead.internal field has
+      // been moved into backend-only adminNotes subcollections and verified.
+      allow read: if isAdmin() || (
+        leadInternalNotesMigrationComplete()
+        && ((isAgent() && leadOwner()) || (isStaff() && staffCanReadLead()))
+      );
       allow create, update, delete: if false;
       match /{subcollection}/{documentId} {
         allow read, write: if false;
@@ -21,22 +77,33 @@ service cloud.firestore {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list, create, update, delete: if false;
     }
+    match /staffAccess/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+    match /staffRoles/{roleId} {
+      allow get: if isAdmin() || (isStaff() && request.auth.token.staffRoleId == roleId);
+      allow list, create, update, delete: if false;
+    }
     match /agentProfiles/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid || isAdmin();
+      allow get: if (signedIn() && request.auth.uid == uid) || isAdmin();
       allow list, create, update, delete: if false;
     }
     match /notifications/{notificationId} {
-      allow read: if signedIn() && (resource.data.recipientUid == request.auth.uid || (resource.data.recipientRole == 'admin' && isAdmin()));
+      allow read: if signedIn() && (
+        resource.data.recipientUid == request.auth.uid ||
+        (resource.data.recipientRole == 'admin' && isAdmin())
+      );
       allow update: if signedIn()
         && (resource.data.recipientUid == request.auth.uid || (resource.data.recipientRole == 'admin' && isAdmin()))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt']);
       allow create, delete: if false;
     }
     match /verificationQuestions/{questionId} {
-      allow read: if isAdmin();
+      allow read: if isAdmin() || staffHas('verification.read') || staffHas('verification.manage_questions');
       allow write: if false;
     }
-    // Applications, payments, documents, settings and audit logs are backend-only.
+    // Applications, payments, files metadata, settings and audit logs are backend-only.
     match /{document=**} {
       allow read, write: if false;
     }

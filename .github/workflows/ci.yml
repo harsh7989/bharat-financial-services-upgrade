@@ -22,6 +22,13 @@ jobs:
         working-directory: upgraded/bfs-production-upgrade
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Validate GitHub Actions automation
+        uses: docker://rhysd/actionlint:1.7.7
+        with:
+          args: -color .github/workflows/ci.yml .github/workflows/backup.yml .github/workflows/backup-pr-validation.yml .github/workflows/admin-scripts.yml .github/workflows/deploy-firestore.yml .github/workflows/bfs-merge-gate.yml
 
       - uses: actions/setup-node@v4
         with:
@@ -37,6 +44,7 @@ jobs:
           {
             echo "== npm ci";          npm ci
             echo "== npm run check";   npm run check
+            echo "== npm test";        npm test
             echo "== npm run build";   npm run build
             echo "== node --check (functions, shared modules, scripts)"
             for f in netlify/functions/*.mjs netlify/functions/shared/*.mjs scripts/*.mjs; do
@@ -51,6 +59,7 @@ jobs:
         env:
           CI_OUTCOME: ${{ steps.ci.outcome }}
           LOG_PATH: ${{ runner.temp }}/ci-output.log
+          TESTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         with:
           script: |
             const fs = require('fs');
@@ -58,19 +67,19 @@ jobs:
             let log = '';
             try { log = fs.readFileSync(process.env.LOG_PATH, 'utf8'); } catch (e) { log = '(no log captured)'; }
             const lines = log.trim().split('\n');
-            const tail = lines.slice(passed ? -12 : -80).join('\n').slice(0, 55000);
+            const tail = lines.slice(passed ? -45 : -80).join('\n').slice(0, 55000);
             const marker = '<!-- bfs-ci-result -->';
             const body = [
               marker,
               passed ? '## ✅ BFS CI passed' : '## ❌ BFS CI FAILED',
               passed
-                ? 'npm run check, npm run build and the server-file syntax checks all passed.'
+                ? 'npm run check, npm test, npm run build and the server-file syntax checks all passed.'
                 : 'Fix the errors below, push again, and this comment will update. Do not merge until it passes.',
               '',
               '```',
               tail,
               '```',
-              `Commit: ${context.sha.slice(0, 7)}`,
+              `Commit tested: ${process.env.TESTED_SHA.slice(0, 7)}`,
             ].join('\n');
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;

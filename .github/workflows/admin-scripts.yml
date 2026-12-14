@@ -1,0 +1,185 @@
+name: Admin scripts (backup and migration)
+
+on:
+  push:
+    branches: [production-upgrade-review]
+    paths:
+      - '.github/firebase-ops/requests/*.json'
+  workflow_call:
+    inputs:
+      action:
+        description: Admin script action to run
+        required: true
+        type: string
+      confirm:
+        description: Explicit approval token for the apply action
+        required: false
+        type: string
+        default: ''
+    secrets:
+      BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON:
+        required: true
+      BFS_LEGACY_AGENT_UID_MAP:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-scripts
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/production-upgrade-review' && github.workflow_ref == 'harsh7989/bharat-financial-services-upgrade/.github/workflows/admin-scripts.yml@refs/heads/production-upgrade-review') || github.workflow_ref == 'harsh7989/bharat-financial-services-upgrade/.github/workflows/deploy-firestore.yml@refs/heads/production-upgrade-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: upgraded/bfs-production-upgrade
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: upgraded/bfs-production-upgrade/package-lock.json
+
+      - name: Resolve and validate the Firebase operation
+        id: operation
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          APP="$GITHUB_WORKSPACE/upgraded/bfs-production-upgrade"
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            cd "$GITHUB_WORKSPACE"
+            if ! git cat-file -e "$EVENT_BEFORE^{commit}" 2>/dev/null; then
+              echo "::error::The push's before commit is unavailable; refusing to guess the request diff."
+              exit 1
+            fi
+            mapfile -t request_files < <(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA" -- '.github/firebase-ops/requests/*.json')
+            if [ "${#request_files[@]}" -ne 1 ]; then
+              echo "::error::A Firebase operations PR must add or update exactly one request JSON file."
+              exit 1
+            fi
+            REQUEST_FILE="$GITHUB_WORKSPACE/${request_files[0]}"
+            if [ ! -f "$REQUEST_FILE" ]; then
+              echo "::error::The Firebase operation request file is missing from the merged commit."
+              exit 1
+            fi
+            node "$APP/scripts/validate-firebase-ops-request.mjs" --file "$REQUEST_FILE" >> "$GITHUB_OUTPUT"
+          else
+            node "$APP/scripts/validate-firebase-ops-request.mjs" --action "$INPUT_ACTION" --confirm "$INPUT_CONFIRM" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run backup and migration
+        shell: bash
+        env:
+          ACTION: ${{ steps.operation.outputs.action }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          LEGACY_AGENT_UID_MAP: ${{ secrets.BFS_LEGACY_AGENT_UID_MAP }}
+          CONFIRM: ${{ steps.operation.outputs.confirm }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT_JSON:-}" ]; then
+            echo "::error::Secret BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON is not set."
+            exit 1
+          fi
+
+          APP="$GITHUB_WORKSPACE/upgraded/bfs-production-upgrade"
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$OUT"
+          umask 077
+
+          case "$ACTION" in
+            migrate-notes-dry-run)
+              node "$APP/scripts/migrate-internal-notes.mjs"
+              ;;
+            backup-export)
+              (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              backup_files=( "$OUT"/firestore-backup-*.json )
+              if [ "${#backup_files[@]}" -ne 1 ] || [ ! -s "${backup_files[0]}" ]; then
+                echo "::error::A complete Firestore backup was not produced."
+                exit 1
+              fi
+              chmod 600 "${backup_files[0]}"
+              ;;
+            backup-and-migrate-notes)
+              (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              backup_files=( "$OUT"/firestore-backup-*.json )
+              if [ "${#backup_files[@]}" -ne 1 ] || [ ! -s "${backup_files[0]}" ]; then
+                echo "::error::A complete Firestore pre-migration backup was not produced."
+                exit 1
+              fi
+              chmod 600 "${backup_files[0]}"
+              echo "=== Verified pre-migration backup created. Running dry-run ==="
+              node "$APP/scripts/migrate-internal-notes.mjs"
+              echo "=== Dry-run succeeded. Applying the verified migration ==="
+              node "$APP/scripts/migrate-internal-notes.mjs" --apply
+              ;;
+            legacy-leads-dry-run)
+              if [ -z "${LEGACY_AGENT_UID_MAP:-}" ]; then
+                echo "::error::Secret BFS_LEGACY_AGENT_UID_MAP is required for this legacy import operation."
+                exit 1
+              fi
+              node "$APP/scripts/migrate-legacy-leads.mjs" --dry-run
+              ;;
+            backup-and-import-legacy-leads)
+              if [ -z "${LEGACY_AGENT_UID_MAP:-}" ]; then
+                echo "::error::Secret BFS_LEGACY_AGENT_UID_MAP is required for this legacy import operation."
+                exit 1
+              fi
+              if [ "$CONFIRM" != "APPLY" ]; then
+                echo "::error::Legacy import requires the exact APPLY confirmation."
+                exit 1
+              fi
+              (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              backup_files=( "$OUT"/firestore-backup-*.json )
+              if [ "${#backup_files[@]}" -ne 1 ] || [ ! -s "${backup_files[0]}" ]; then
+                echo "::error::A complete pre-import Firestore backup was not produced."
+                exit 1
+              fi
+              chmod 600 "${backup_files[0]}"
+              echo "=== Pre-import backup verified. Creating dry-run plan ==="
+              dry_run="$(node "$APP/scripts/migrate-legacy-leads.mjs" --dry-run)"
+              printf '%s\n' "$dry_run"
+              eligible="$(printf '%s\n' "$dry_run" | jq -r '.eligible // 0')"
+              plan_sha="$(printf '%s\n' "$dry_run" | jq -r '.planSha256 // empty')"
+              if [ "$eligible" -le 0 ] || [[ ! "$plan_sha" =~ ^[a-f0-9]{64}$ ]]; then
+                echo "::error::No eligible leads or no valid dry-run plan hash; refusing to import."
+                exit 1
+              fi
+              echo "=== Dry-run validated. Applying only this exact plan ==="
+              node "$APP/scripts/migrate-legacy-leads.mjs" --apply \
+                --confirm "$CONFIRM" \
+                --backup-file "${backup_files[0]}" \
+                --expected-plan-sha256 "$plan_sha"
+              ;;
+            *)
+              echo "::error::Unknown admin action."
+              exit 1
+              ;;
+          esac
+
+      - name: Keep the pre-migration backup (3 days, repository collaborators only)
+        if: always() && (steps.operation.outputs.action == 'backup-export' || steps.operation.outputs.action == 'backup-and-migrate-notes' || steps.operation.outputs.action == 'backup-and-import-legacy-leads')
+        uses: actions/upload-artifact@v4
+        with:
+          name: firestore-pre-migration-backup
+          path: ${{ runner.temp }}/out/firestore-backup-*.json
+          retention-days: 3
+          if-no-files-found: warn

@@ -1,5 +1,5 @@
 import { db, FieldValue } from './shared/admin.mjs';
-import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getLeadForUser, getApplicationForUser, errorStatus } from './shared/auth.mjs';
 import { headObject, getObjectBytes, deleteObject } from './shared/r2.mjs';
 import { cleanupExpiredUploadReservations } from './shared/storage-usage.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
@@ -10,7 +10,7 @@ import { audit } from './shared/audit.mjs';
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const user = await requireUser(request, ['admin','agent','applicant']);
+    const user = await requireUser(request, ['admin','agent','applicant','staff']);
     await cleanupExpiredUploadReservations().catch(error=>console.error('upload reservation cleanup',error));
     const body = await parseJson(request);
     if (!body?.fileId) return badRequest('File ID is required.');
@@ -20,11 +20,22 @@ export default async (request) => {
     const pending = snap.data();
     let targetRef;
     if(pending.targetType==='application') {
-      const appRef=db.collection('agentApplications').doc(pending.applicationId); const appSnap=await appRef.get();
-      if(!appSnap.exists || (user.role!=='admin' && appSnap.data().uid!==user.uid)) return badRequest('Application not found or access denied.',403);
-      targetRef=appRef;
+      if (user.role === 'admin') {
+        targetRef=db.collection('agentApplications').doc(pending.applicationId);
+        const appSnap=await targetRef.get();
+        if(!appSnap.exists)return badRequest('Application not found or access denied.',403);
+      } else if (user.role === 'applicant') {
+        targetRef=db.collection('agentApplications').doc(pending.applicationId);
+        const appSnap=await targetRef.get();
+        if(!appSnap.exists||appSnap.data().uid!==user.uid)return badRequest('Application not found or access denied.',403);
+      } else if (user.role === 'staff') {
+        const scoped=await getApplicationForUser(user,pending.applicationId,'files.upload');
+        targetRef=scoped.ref;
+      } else {
+        return badRequest('Application not found or access denied.',403);
+      }
     } else {
-      const result=await getLeadForUser(user,pending.leadId); targetRef=result.ref;
+      const result=await getLeadForUser(user,pending.leadId,'files.upload'); targetRef=result.ref;
     }
     if (pending.ownerUid !== user.uid && user.role !== 'admin') return badRequest('You cannot confirm this upload.', 403);
     if (pending.status !== 'pending' || pending.expiresAt < Date.now()) return badRequest('Upload link expired or already used.', 409);
