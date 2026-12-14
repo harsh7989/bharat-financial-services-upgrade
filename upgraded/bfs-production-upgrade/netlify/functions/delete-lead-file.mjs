@@ -4,6 +4,7 @@ import { deleteObject } from './shared/r2.mjs';
 import { reduceUsedStorage } from './shared/storage-usage.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, methodNotAllowed } from './shared/http.mjs';
+import { assertFileDeleteKind } from './shared/access-control.mjs';
 
 export default async request => {
   if (request.method !== 'DELETE') return methodNotAllowed('DELETE');
@@ -14,6 +15,7 @@ export default async request => {
     let parentRef;
     let targetType;
     const kind = body.kind === 'visit-image' ? 'visitImages' : body.kind === 'generated' ? 'generatedFiles' : 'documents';
+    assertFileDeleteKind(user, kind);
     if (body.applicationId) {
       if (kind !== 'documents') return json(400, { error: 'Only application documents can be removed here.' });
       if (user.role === 'admin') {
