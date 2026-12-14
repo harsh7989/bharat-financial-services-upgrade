@@ -2,7 +2,7 @@
 
 This runbook describes a zero-add-on-cost backup design for the production BFS project. It keeps **Firestore and Filebase as the live services** and uses a separate private Tigris bucket for encrypted backup copies. It does not migrate live data or change the customer-facing application.
 
-The workflow is .github/workflows/backup.yml. It is scheduled daily at **02:00 UTC** and also supports **Actions → BFS encrypted off-site backup → Run workflow**. GitHub only runs scheduled workflows from the repository's default branch. A green workflow run is the evidence that a dated Firestore backup completed; a missed or failed run is not a backup.
+The workflow is `.github/workflows/backup.yml`. It is scheduled daily at **02:00 UTC** and supports an owner-only manual request using the exact issue/PR comment **`/bfs-backup`**. The manual event is an `issue_comment` trigger, which GitHub runs from the repository's default branch; the job checks the exact repository-owner login and numeric account ID and checks out the default-branch event SHA. The workflow deliberately has no `workflow_dispatch` trigger because a caller-selected feature ref could change the workflow code that receives backup credentials. This manual trigger becomes available only after the updated workflow is promoted to `main`. A green workflow run is the evidence that a dated Firestore backup completed; a missed or failed run is not a backup.
 
 ## Architecture and trust boundaries
 
@@ -127,7 +127,7 @@ Do not run the workflow until all setup steps are complete and the backup functi
 
 1. Verify that https://bharatfinance.capital/.netlify/functions/backup-export does **not** return a list of files without an Authorization token. An unauthenticated request must return 401 (or 503 before the token is configured).
 2. Merge/deploy this branch through the normal review process so Netlify deploys the new function. The workflow schedule only activates after the workflow reaches the repository's default branch.
-3. Start **Actions → BFS encrypted off-site backup → Run workflow** manually once, after all secrets and variables exist.
+3. After the updated workflow is present on `main`, post the exact comment `/bfs-backup` as the repository owner on an issue or PR. The workflow must start from the default branch; do not select a feature branch or reintroduce `workflow_dispatch`.
 4. Confirm the run succeeds. In the private Tigris bucket, verify it contains firestore/<UTC-date>.json.gz.age, documents/*.age, and meta/filebase-object-manifest.json. Do not make the bucket public to test it.
 5. Verify that the workflow did not exceed its own guards and that the Tigris bucket's usage remains below 4.5 GiB.
 6. Perform the restore drill below before treating the backups as proven.
