@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from './firebase';
+import { uploadToSignedUrl } from './storage-upload';
 import { Share2, Copy, MessageCircle, Download, Upload, Trash2, FileText, Image as ImageIcon, ShieldCheck, RefreshCw, FileDown, Eye, Replace } from 'lucide-react';
 
 const CATEGORIES=['PAN Card','Aadhaar Card','Photograph','Bank Statement','Salary Slip','ITR','Address Proof','Identity Proof','Property Documents','Business Documents','Loan Application Form','Other'];
@@ -73,8 +74,7 @@ export default function LeadTools({lead,user,onToast}) {
       leadId:lead.id, fileName:file.name, contentType:file.type, size:file.size,
       category:fileCategory, kind, description:options.description ?? description,
     }});
-    const result = await fetch(prepared.uploadUrl, { method:'PUT', headers:prepared.headers, body:file });
-    if (!result.ok) throw new Error(`Storage rejected ${file.name} (${result.status}). Check the R2 bucket CORS setup.`);
+    await uploadToSignedUrl(prepared.uploadUrl, prepared.headers, file);
     await apiRequest('confirm-upload', { method:'POST', body:{fileId:prepared.fileId} });
     return prepared.fileId;
   }
