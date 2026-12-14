@@ -58,6 +58,8 @@ try {
   users.otherAgent = await createFixtureUser('other-agent', { role: 'agent', agentType: 'csc' });
   users.cscStaff = await createFixtureUser('csc-staff', { role: 'staff', staffRoleId: 'csc_reader' });
   users.salesStaff = await createFixtureUser('sales-staff', { role: 'staff', staffRoleId: 'sales_reader' });
+  users.suspendedStaff = await createFixtureUser('suspended-staff', { role: 'staff', staffRoleId: 'csc_reader' });
+  users.staleStaff = await createFixtureUser('stale-staff', { role: 'staff', staffRoleId: 'csc_reader' });
 
   await adminDb.collection('settings').doc('adminBootstrap').set({ uid: users.owner.uid });
   await adminDb.collection('settings').doc('leadInternalNotesMigration').set({ completed: true });
@@ -67,6 +69,12 @@ try {
   });
   await adminDb.collection('staffAccess').doc(users.salesStaff.uid).set({
     active: true, roleId: 'sales_reader', validAfter,
+  });
+  await adminDb.collection('staffAccess').doc(users.suspendedStaff.uid).set({
+    active: false, roleId: 'csc_reader', validAfter,
+  });
+  await adminDb.collection('staffAccess').doc(users.staleStaff.uid).set({
+    active: true, roleId: 'csc_reader', validAfter: Math.floor(Date.now() / 1000) + 3600,
   });
   await adminDb.collection('staffRoles').doc('csc_reader').set({
     active: true, agentTypeScope: 'csc',
@@ -127,12 +135,35 @@ try {
   assert.equal((await read('leads/BFS-SALES-LEAD')).exists(), true);
   await expectDenied(read('leads/BFS-CSC-ASSIGNED'), 'Sales-scoped staff must not read CSC leads');
 
+  // Suspension, stale auth_time and disabled role templates immediately close reads.
+  await signIn(users.suspendedStaff);
+  await expectDenied(read('leads/BFS-CSC-ASSIGNED'), 'suspended staff must not read leads');
+  await signIn(users.staleStaff);
+  await expectDenied(read('leads/BFS-CSC-ASSIGNED'), 'staff tokens older than validAfter must not read leads');
+
+  await adminDb.collection('staffAccess').doc(users.cscStaff.uid).update({ active: false });
+  await signIn(users.cscStaff);
+  await expectDenied(read('leads/BFS-CSC-ASSIGNED'), 'suspending an active staff account invalidates its existing session');
+  await adminDb.collection('staffAccess').doc(users.cscStaff.uid).update({ active: true });
+  await adminDb.collection('staffRoles').doc('csc_reader').update({ active: false });
+  await signIn(users.cscStaff);
+  await expectDenied(read('leads/BFS-CSC-ASSIGNED'), 'disabling a staff role immediately closes reads');
+  await adminDb.collection('staffRoles').doc('csc_reader').update({ active: true });
+  await adminDb.collection('staffAccess').doc(users.cscStaff.uid).update({ roleId: 'sales_reader' });
+  await signIn(users.cscStaff);
+  await expectDenied(read('leads/BFS-CSC-ASSIGNED'), 'a mismatched staff access role invalidates the session');
+  await adminDb.collection('staffAccess').doc(users.cscStaff.uid).update({ roleId: 'csc_reader' });
+
   // Notifications stay recipient-specific; only the System Owner reads admin notifications.
   await signIn(users.agent);
   assert.equal((await read('notifications/for-agent')).exists(), true);
   await expectDenied(read('notifications/for-other-agent'), 'users must not read another user\'s notifications');
   await expectDenied(read('notifications/for-admin'), 'agents must not read admin notifications');
 
+  await adminDb.collection('settings').doc('adminBootstrap').set({ uid: users.otherAgent.uid });
+  await signIn(users.owner);
+  await expectDenied(read('leads/BFS-CSC-UNASSIGNED'), 'an admin claim without the matching System Owner marker is not privileged');
+  await adminDb.collection('settings').doc('adminBootstrap').set({ uid: users.owner.uid });
   await signIn(users.owner);
   assert.equal((await read('leads/BFS-CSC-UNASSIGNED')).exists(), true);
   await expectDenied(read('leads/BFS-AGENT-OWNED/adminNotes/current'), 'private notes stay backend-only even for client admin');

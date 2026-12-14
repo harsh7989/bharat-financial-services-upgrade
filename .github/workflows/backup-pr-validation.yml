@@ -5,8 +5,6 @@ on:
     branches:
       - feature/tigris-backup-production
   pull_request:
-    branches:
-      - production-upgrade-review
     paths:
       - '.github/workflows/backup.yml'
       - '.github/workflows/backup-pr-validation.yml'
