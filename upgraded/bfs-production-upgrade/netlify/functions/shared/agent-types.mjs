@@ -15,3 +15,24 @@ export function registrationFeeFromSettings(settings = {}, agentType = 'csc') {
   }
   return fee;
 }
+
+// Legacy records without a recognised programme type belong to CSC.
+export const isCanonicalAgentType = value => value === 'csc' || value === 'sales';
+
+export const needsAgentTypeBackfill = lead => !isCanonicalAgentType(lead?.agentType);
+
+// Keep legacy private notes out of the customer-readable lead document.
+export function prepareLegacyLeadForImport(old = {}) {
+  const source = old && typeof old === 'object' && !Array.isArray(old) ? old : {};
+  const { internal: legacyInternal, ...lead } = source;
+
+  return {
+    lead: {
+      ...lead,
+      agentType: normalizeAgentType(lead.agentType),
+    },
+    internalNote: typeof legacyInternal === 'string' && legacyInternal.trim().length > 0
+      ? legacyInternal
+      : '',
+  };
+}
