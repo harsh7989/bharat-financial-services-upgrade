@@ -38,7 +38,7 @@ jobs:
             echo "== npm ci";          npm ci
             echo "== npm run check";   npm run check
             echo "== npm test";        npm test
-            echo "== production dependency security audit"; npm audit --omit=dev --audit-level=high
+            echo "== full dependency security audit"; npm audit --audit-level=high
             echo "== Firestore/Auth Emulator rules integration tests"
             npx --yes firebase-tools@14.24.0 emulators:exec --only auth,firestore --project demo-bfs-rules "node tests/firestore-rules-emulator.mjs"
             echo "== npm run build";   npm run build
