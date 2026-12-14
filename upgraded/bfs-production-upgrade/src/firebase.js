@@ -109,7 +109,7 @@ export function watchAuth(callback, onError = console.error) {
     } catch (error) {
       if (currentRevision === revision) {
         const reportedError = rawRole === 'staff' && error?.code === 'permission-denied'
-          ? Object.assign(new Error('Staff access rules are not deployed to the connected Firestore project yet. Complete the staff-access Firestore deployment, then sign in again.'), { code: error.code })
+          ? Object.assign(new Error('Firestore denied a staff-access lookup. Confirm that the staffAccess/staffRoles rules are deployed and that this account's active role and sign-in session are current, then sign out and sign in again.'), { code: error.code })
           : error;
         onError(reportedError);
         callback(null);
