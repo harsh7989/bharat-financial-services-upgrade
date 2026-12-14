@@ -83,13 +83,15 @@ It writes a JSON export in the current folder with restrictive local file permis
 1. Keep the existing Filebase Object Storage bucket private. Do not enable public bucket access.
 2. The application currently uses legacy environment-variable names beginning with `R2_`, but it can connect to Filebase through its S3-compatible API. Set `R2_ENDPOINT=https://s3.filebase.io`; the S3 region is `auto`.
 3. Configure these server-only Netlify variables: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` and `R2_ENDPOINT`. `R2_ACCOUNT_ID` is not read by the current storage client. Filebase access keys are account-level credentials with broad bucket permissions, so protect them as high-privilege secrets and never expose them in browser variables or source code.
-4. Apply the Filebase-compatible CORS policy in `docs/r2-cors.json` to the production bucket. From a trusted shell with AWS CLI configured for your Filebase credentials, run:
+4. Apply the Filebase-compatible CORS policy in `docs/r2-cors.json` to the private Filebase bucket used by the Netlify deploy context you are testing. The policy retains the three existing BFS production origins and adds only the site-scoped Netlify pull-request preview pattern (`https://deploy-preview-*--bharatfinservadmin.netlify.app`). Deploy Previews use a distinct hostname, and the browser uploads bytes directly to Filebase with a signed `PUT`; the bucket must allow that preview origin for the browser's CORS preflight. This does not make the bucket public: uploads still require a short-lived signed URL. Do not replace the scoped entry with `*` or enable public bucket access. From a trusted shell with AWS CLI configured for your Filebase credentials, run:
 
 ```bash
 aws --endpoint-url https://s3.filebase.io --region auto s3api put-bucket-cors \
   --bucket YOUR_FILEBASE_BUCKET_NAME \
   --cors-configuration file://docs/r2-cors.json
 ```
+
+`put-bucket-cors` replaces the bucket's complete CORS policy. Apply the full checked-in JSON (not just the new origin) to the private bucket used by this deploy context. If the Deploy Preview inherits the production `R2_BUCKET_NAME`, the same bucket is used; if the preview has separate Netlify environment variables, apply the policy to its test bucket instead. Re-run the `get-bucket-cors` command below and confirm the preview pattern is present.
 
 5. Verify the policy:
 

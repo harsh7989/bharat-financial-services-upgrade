@@ -25,9 +25,14 @@ export function originAllowed(request) {
     process.env.APP_ORIGIN || '',
   ].map(normalise).filter(Boolean);
 
-  if (!allowedOrigins.length) return false;
+  const normalizedOrigin = normalise(origin);
+  // Netlify gives each PR its own preview hostname. Limit this exception to
+  // HTTPS previews for the BFS dashboard site; protected functions still
+  // require a valid Firebase bearer token.
+  const isBfsDeployPreview = /^https:\/\/deploy-preview-\d+--bharatfinservadmin\.netlify\.app$/i.test(normalizedOrigin);
+  if (!allowedOrigins.length) return Boolean(origin) && isBfsDeployPreview;
   if (!origin) return true; // Non-browser callers still need a valid Firebase bearer token.
-  return allowedOrigins.includes(normalise(origin));
+  return allowedOrigins.includes(normalizedOrigin) || isBfsDeployPreview;
 }
 
 export function methodNotAllowed(allowed) {
