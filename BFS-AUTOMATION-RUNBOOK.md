@@ -46,7 +46,7 @@ The owner has confirmed these Codex settings through the desktop web interface o
 - Automatic reviews: enabled.
 - Trigger: On PR open.
 - Exhaustive code review: enabled.
-- Security-review audience: Team PRs.
+- Automatic-review scope: Team PRs (the review-scope option selected in Codex settings).
 
 For each PR, confirm the completed review summary names the exact current head SHA. Because the selected trigger is On PR open, do not assume every later push to an already-open PR has been reviewed automatically. After a new commit, check the Codex summary; if it does not name the new head SHA, post the exact comment `@codex review`. Fix valid findings and resolve each review thread only after verifying its fix.
 
