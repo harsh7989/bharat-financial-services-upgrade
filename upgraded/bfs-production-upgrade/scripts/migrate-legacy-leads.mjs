@@ -1,6 +1,10 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { prepareLegacyLeadForImport } from '../netlify/functions/shared/agent-types.mjs';
+import {
+  legacyLeadImportExitCode,
+  recordLegacyLeadWriteFailure,
+} from './legacy-lead-import-status.mjs';
 
 const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
 if (!raw) throw new Error('Set FIREBASE_SERVICE_ACCOUNT_JSON locally.');
@@ -32,6 +36,7 @@ const counts = {
   skippedDemo: 0,
   skippedNoUid: 0,
   skippedExisting: 0,
+  failedWrites: 0,
 };
 
 for (const old of legacy) {
@@ -111,8 +116,14 @@ for (const old of legacy) {
     }
   } catch {
     // Do not log customer identifiers or imported customer data.
-    counts.skippedNoUid++;
+    recordLegacyLeadWriteFailure(counts);
   }
 }
 
 console.log(JSON.stringify({ ...counts, sourcePreserved: true }, null, 2));
+
+const exitCode = legacyLeadImportExitCode(counts);
+if (exitCode !== 0) {
+  console.error('Import incomplete: one or more lead writes failed. Resolve the underlying errors and rerun the importer.');
+}
+process.exitCode = exitCode;
