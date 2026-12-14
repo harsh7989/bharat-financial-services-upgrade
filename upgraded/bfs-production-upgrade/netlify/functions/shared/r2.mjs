@@ -28,7 +28,7 @@ export async function signedPut(key, contentType, contentLength, expiresIn = 300
     ContentLength: contentLength,
   }), {
     expiresIn,
-    signableHeaders: new Set(['content-length']),
+    signableHeaders: new Set(['content-length', 'content-type']),
   });
 }
 
