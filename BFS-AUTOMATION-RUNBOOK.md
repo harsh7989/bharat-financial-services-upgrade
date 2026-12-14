@@ -31,25 +31,24 @@
 
 | Component | Trigger | Automated work | Still requires verification |
 |---|---|---|---|
-| Codex Code Review (Free) | Owner comments `@codex review` on PR | Codex reviews the exact PR diff and follows root `AGENTS.md` | Read latest summary/findings for exact head SHA. Automatic-review settings are optional and not assumed accessible on Android. Security Review is not a Free-plan requirement |
+| Codex Code Review (Free) | Automatic review on PR open (owner has exhaustive review enabled); manual `@codex review` when a later head needs a fresh review | Codex reviews the PR diff and follows root `AGENTS.md` | Confirm the latest completed review names the exact head SHA; do not infer that a later push was reviewed. Security Review is not a Free-plan requirement |
 | `.github/workflows/ci.yml` | PR and push to integration branch | Node 22, `npm ci`, checks, tests, Vite build, `node --check`, actionlint; PR comment states tested SHA | Not a live Firebase/Cashfree or UI test |
 | `.github/workflows/backup-pr-validation.yml` | PR touching app/backup paths | Checks, backup-script syntax and production build | Does not prove provider backup/restore |
 | Netlify Git integration | PR updates | Isolated deploy preview | Preview is not production and does not prove production env values/backend |
 | `.github/workflows/admin-scripts.yml` | Request JSON pushed to integration branch; reusable call | Strictly validates one allowlisted Firebase operation and runs it on GitHub runner | Check Actions result, exact SHA, logs and artifact |
 | `.github/workflows/deploy-firestore.yml` | Integration push changing rules/indexes/firebase.json | Backup → migration dry-run → apply/verify → rules/index deploy | Owner must test staff login after deploy |
-| `.github/workflows/backup.yml` | Manual dispatch; daily 02:00 UTC schedule | Encrypts Firestore/Auth metadata and incremental private Filebase objects to private Tigris | Schedule is gated; enable only after manual backup and restore drill pass |
+| `.github/workflows/backup.yml` | Owner-only exact `/bfs-backup` issue comment from default branch; daily 02:00 UTC schedule gated by repo variable | Encrypts Firestore/Auth metadata and incremental private Filebase objects to private Tigris | Manual trigger works only after workflow is promoted to `main`; schedule stays off until backup and isolated restore drill pass |
 | Netlify payment/file functions | Authenticated app activity or Cashfree webhook | Server-side orders/payment links, webhook verification, signed file access, metadata and PDF generation | Provider config and end-to-end website tests |
 
 ### Codex Code Review on the Free plan
 
-The dependable Free-plan path is manual review from the GitHub PR conversation:
-1. Open the PR on Android.
-2. Add the exact comment @codex review.
-3. Wait for Codex to post its Code Review summary and findings.
-4. Check that the summary names the current PR head SHA. After any new commit, request a new review.
-5. Fix valid findings and resolve each review thread only after verifying its fix.
+The owner has confirmed these Codex settings through the desktop web interface opened on Android:
+- Automatic reviews: enabled.
+- Trigger: On PR open.
+- Exhaustive code review: enabled.
+- Security-review audience: Team PRs.
 
-The OpenAI settings documentation describes automatic-review preferences, but it does not document a confirmed Android-app settings path. The official settings route redirected to the ChatGPT home page in the last verification. Chrome's Desktop site mode may expose controls, but it is an optional experiment, not a release dependency.
+For each PR, confirm the completed review summary names the exact current head SHA. Because the selected trigger is On PR open, do not assume every later push to an already-open PR has been reviewed automatically. After a new commit, check the Codex summary; if it does not name the new head SHA, post the exact comment `@codex review`. Fix valid findings and resolve each review thread only after verifying its fix.
 
 Security Review is not required for the owner's Free plan. Code Review can identify some security-related issues, but it does not replace CI, permission tests, human review or live tests. Never claim a Security Review result when no result exists.
 
@@ -108,12 +107,14 @@ Configure correct Sandbox/Production merchant environment. Backend sets amount, 
 
 Read `upgraded/bfs-production-upgrade/docs/BACKUP-AND-RESTORE.md` before changing backup/restore.
 
-GitHub default branch is `main`. Its `backup.yml` is scheduled daily at 02:00 UTC (08:00 India time) but scheduled runs are intentionally blocked unless repo variable `BFS_BACKUP_SCHEDULE_ENABLED` is exactly `true`. It checks out `production-upgrade-review`.
+GitHub default branch is `main`. Its `backup.yml` is scheduled daily at 02:00 UTC (08:00 India time), but scheduled runs are blocked unless repo variable `BFS_BACKUP_SCHEDULE_ENABLED` is exactly `true`. Both scheduled and manual jobs execute the trusted workflow from `main` and check out the event SHA on `main`.
+
+Manual backup does not use `workflow_dispatch`, because that trigger allows a caller to select an untrusted feature ref whose workflow code could expose repository secrets. Instead, after this workflow is promoted to `main`, the repository owner can post the exact comment `/bfs-backup` on an issue or PR. The workflow accepts it only when the comment author is the verified owner login and numeric GitHub account ID. Issue-comment workflows execute from the default branch; the job never checks out PR code.
 
 Before enabling schedule:
 1. Netlify `backup-export` is deployed and unauthenticated access fails closed.
 2. Six GitHub Actions secrets are configured and matching Netlify token exists: `BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON`, `BFS_BACKUP_AGE_RECIPIENT` (public recipient only), `BFS_BACKUP_EXPORT_TOKEN`, `BFS_BACKUP_DEST_S3_BUCKET`, `BFS_BACKUP_DEST_S3_ACCESS_KEY_ID`, `BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY`.
-3. Manual `BFS encrypted off-site backup` workflow succeeds and encrypted objects are confirmed in private Tigris.
+3. After the secure backup workflow is present on `main`, the owner posts the exact comment `/bfs-backup`; the job succeeds and encrypted objects are confirmed in private Tigris.
 4. Restore drill succeeds against isolated Firebase test project, including decrypting a sample Filebase document.
 5. Only then set `BFS_BACKUP_SCHEDULE_ENABLED=true` and verify next scheduled run.
 
@@ -127,7 +128,7 @@ The repository cannot silently create/rotate GitHub or Netlify secrets, configur
 
 For every PR: inspect live base/head/files; verify CI and backup validation for exact latest SHA; confirm Netlify preview for same SHA; confirm Code Review for the exact SHA; do not require Security Review on Free; read all findings and fix valid ones; re-run on new SHA; explain warnings/untested areas; owner merges; inspect post-merge Firebase/backup/Netlify workflow; owner performs live test.
 
-Inventory snapshot 15 December 2026: PR #22 remains open/unmerged. Its latest Codex review of 99f0124 raised the Firestore deployment moving-ref issue and the optional legacy-importer safety issue. The branch now adds fixes for those findings, an admin-only Operations Center and an explicit merge-gate workflow; recheck live SHA, CI, Netlify and Codex results. Firestore deployment and staff login remain unverified until after owner-controlled merge. PR #1 is the required promotion path to main before issue_comment merge automation can work. Tigris schedule stays gated pending a successful backup and isolated restore. This is a historical snapshot, not current truth.
+Inventory snapshot 15 December 2026: PR #22 remains open/unmerged. The current follow-up changes address the new Codex findings by removing branch-selectable backup dispatch, authenticating the Codex summary author in the merge gate, and correcting the backup checkout documentation. Recheck live SHA, CI, Netlify and Codex results after each update. Firestore deployment, manual backup, restore drill and staff login remain unverified. PR #1 is still the required promotion path to `main` before the owner-only `/bfs-backup` and `/bfs-merge` issue-comment triggers can run from the default branch. Keep the Tigris schedule gated pending a successful backup and isolated restore. This is a historical snapshot, not current truth.
 
 Whenever automation changes, update this runbook and `BFS-MASTER-PROMPT.md` in the same PR: workflow/triggers, trusted ref/SHA, permissions, secret names, automated/manual boundary, tests, failure behavior and owner actions. Never store secret values or customer data.
 
@@ -176,11 +177,11 @@ Bootstrap limitation: the issue_comment workflow must exist on main before it ca
 | Workflow syntax | ci.yml actionlint | Runs during CI for the listed workflow YAML | Add every new workflow to the actionlint list |
 | Backup-code PR validation | .github/workflows/backup-pr-validation.yml | App/backup PR paths, package check and build | Does not prove Tigris backup/restore |
 | Netlify deploy preview | Netlify Git integration | PR updates create a preview | Confirm success status for exact PR SHA and test the UI |
-| Codex Code Review | Manual @codex review PR comment | Codex reviews diff and follows AGENTS.md | Free plan requires the manual trigger; check exact reviewed SHA and resolve real findings. Security Review is not required on Free |
+| Codex Code Review | Automatic on PR open (exhaustive enabled); manual @codex review for later heads if needed | Codex reviews diff and follows AGENTS.md | Check completed review SHA and resolve real findings. Security Review is not required on Free |
 | Firebase admin operations | admin-scripts.yml + strict request validator | One approved request JSON on integration branch, or trusted reusable call | Inspect Actions result, exact SHA, logs and artifact |
 | Firestore rules/index deployment | deploy-firestore.yml | Backup, migration dry-run/apply/verification, then deploy | Deployment now checks out the exact triggering SHA; test staff login afterward |
 | Optional legacy importer | migrate-legacy-leads.mjs + admin-scripts.yml | Dry-run default; apply only with export, checked Auth mapping, matching plan hash and APPLY | Independently verify username→UID/email mapping; inspect backup artifact and import result |
-| Encrypted off-site backup | backup.yml | Manual dispatch and gated 02:00 UTC schedule | Keep schedule off until manual backup and isolated restore drill pass |
+| Encrypted off-site backup | backup.yml | Owner-only /bfs-backup issue comment from main; gated 02:00 UTC schedule | Manual issue-comment trigger works after promotion to main; keep schedule off until manual backup and isolated restore drill pass |
 | Cashfree | Netlify functions and webhooks | Server-side order/link management, signed webhook reconciliation | Merchant settings, sandbox/provider tests and production activation |
 | Private files and PDF | Netlify functions and Firestore rules | Signed private upload/download, document metadata, PDF background work | End-to-end cross-user access, deletion and PDF testing |
 | Operations Center | Admin-only dashboard + GitHub issue template | Creates a persistent task issue and links all workflows/docs | Share the issue URL in ChatGPT so the assistant can implement it |
