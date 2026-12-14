@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, GetBucketCorsCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const required = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET_NAME', 'R2_ENDPOINT'];
@@ -15,10 +15,25 @@ export const s3 = new S3Client({
     accessKeyId: process.env.R2_ACCESS_KEY_ID,
     secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
   },
+  // Filebase supports SHA-256 object checksums, not the optional CRC32 checksum
+  // the AWS SDK otherwise adds to presigned PutObject requests by default.
+  requestChecksumCalculation: 'WHEN_REQUIRED',
 });
 
-export async function signedPut(key, contentType, _contentLength, expiresIn = 300) {
-  return getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn });
+export async function signedPut(key, contentType, contentLength, expiresIn = 300) {
+  return getSignedUrl(s3, new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    ContentType: contentType,
+    ContentLength: contentLength,
+  }), {
+    expiresIn,
+    signableHeaders: new Set(['content-length']),
+  });
+}
+
+export async function getBucketCors() {
+  return s3.send(new GetBucketCorsCommand({ Bucket: bucket }));
 }
 
 export async function signedGet(key, downloadName, expiresIn = 60, disposition = 'attachment') {

@@ -1,6 +1,7 @@
 import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
-import { signedPut } from './shared/r2.mjs';
+import { signedPut, getBucketCors, bucket } from './shared/r2.mjs';
+import { allowsFilebasePutCors } from './shared/storage-cors.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { randomUUID } from 'node:crypto';
@@ -40,6 +41,30 @@ export default async (request) => {
     if (kind === 'visit-images' && !['image/jpeg','image/png'].includes(contentType)) return badRequest('Visit images must be JPG or PNG.');
     if (kind === 'visit-images' && user.role !== 'admin') return badRequest('Only authorized administrators can upload visit photographs.', 403);
     if (kind === 'documents' && !CATEGORIES.has(category)) return badRequest('Choose a valid document category.');
+
+    // Read the live CORS rules from the exact Filebase bucket used by this
+    // deploy context. This turns a browser-only "Failed to fetch" into an
+    // actionable server response when the preview origin is not configured.
+    const requestOrigin = request.headers.get('origin');
+    if (requestOrigin) {
+      let corsConfiguration;
+      try {
+        corsConfiguration = await getBucketCors();
+      } catch (corsError) {
+        console.error('Filebase upload CORS verification failed', {
+          name: corsError?.name || 'UnknownError',
+          statusCode: corsError?.$metadata?.httpStatusCode || null,
+        });
+        return json(503, {
+          error: `The active CORS policy for the configured private Filebase bucket "${bucket}" could not be read. No upload was reserved. Check that R2_ENDPOINT and the Filebase bucket access are correct.`,
+        });
+      }
+      if (!allowsFilebasePutCors(corsConfiguration, requestOrigin, ['content-type'])) {
+        return json(503, {
+          error: `The active CORS policy on private Filebase bucket "${bucket}" does not allow PUT uploads from ${requestOrigin} with the Content-Type header. Save a bucket CORS rule that includes this origin, PUT, and AllowedHeaders ["*"], then retry.`,
+        });
+      }
+    }
     const fileId = randomUUID();
     const ext = name.includes('.') ? name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g,'') : 'bin';
     const objectKey = applicationId ? `private/applications/${applicationId}/documents/${fileId}.${ext}` : `private/leads/${lead.id}/${kind}/${fileId}.${ext}`;

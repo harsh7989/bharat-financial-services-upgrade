@@ -4,11 +4,23 @@
       "AllowedOrigins": [
         "https://bharatfinance.capital",
         "https://www.bharatfinance.capital",
-        "https://bharatfinservadmin.netlify.app"
+        "https://bharatfinservadmin.netlify.app",
+        "https://deploy-preview-*--bharatfinservadmin.netlify.app"
       ],
-      "AllowedMethods": ["GET", "PUT", "HEAD"],
-      "AllowedHeaders": ["*"],
-      "ExposeHeaders": ["ETag", "Content-Length", "Content-Type", "x-amz-request-id"],
+      "AllowedMethods": [
+        "GET",
+        "PUT",
+        "HEAD"
+      ],
+      "AllowedHeaders": [
+        "*"
+      ],
+      "ExposeHeaders": [
+        "ETag",
+        "Content-Length",
+        "Content-Type",
+        "x-amz-request-id"
+      ],
       "MaxAgeSeconds": 3600
     }
   ]
