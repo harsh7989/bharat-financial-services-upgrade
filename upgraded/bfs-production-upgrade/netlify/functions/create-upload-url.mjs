@@ -5,7 +5,7 @@ import { allowsFilebasePutCors, probeFilebasePutPreflight } from './shared/stora
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { randomUUID } from 'node:crypto';
-import { reserveUpload, cleanupExpiredUploadReservations, releaseUploadReservation } from './shared/storage-usage.mjs';
+import { reserveUpload, cleanupExpiredUploadReservations } from './shared/storage-usage.mjs';
 
 const MAX_BYTES = 15 * 1024 * 1024;
 const TYPES = new Set(['application/pdf','image/jpeg','image/png','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document']);

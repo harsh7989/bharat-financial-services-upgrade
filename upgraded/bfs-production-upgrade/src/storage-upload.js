@@ -23,7 +23,7 @@ export function uploadToSignedUrl(uploadUrl, headers, file) {
       ));
     };
     request.onerror = () => reject(new Error(
-      'The browser could not read a response from Filebase. The server checked the active bucket CORS rule for this preview origin, PUT, and Content-Type. This points to a browser/network or signed-request response failure; the generic "Failed to fetch" has been replaced with this stage-specific message.',
+      'Netlify verified Filebase\'s actual OPTIONS preflight for this signed upload URL and received the required CORS allow headers, but the browser could not read the actual PUT response. The remaining failure is in the signed PUT response or the browser/network path (for example, a signature/header rejection or a connection interruption).',
     ));
     request.onabort = () => reject(new Error('The Filebase upload was cancelled before completion.'));
     request.send(file);
