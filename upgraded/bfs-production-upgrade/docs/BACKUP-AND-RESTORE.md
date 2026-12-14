@@ -2,7 +2,7 @@
 
 This runbook describes a zero-add-on-cost backup design for the production BFS project. It keeps **Firestore and Filebase as the live services** and uses a separate private Tigris bucket for encrypted backup copies. It does not migrate live data or change the customer-facing application.
 
-The workflow is .github/workflows/backup.yml. It is scheduled daily at **02:00 UTC** and also supports **Actions → BFS encrypted off-site backup → Run workflow**. GitHub only runs scheduled workflows from the repository's default branch. A green workflow run is the evidence that a dated Firestore backup completed; a missed or failed run is not a backup.
+The workflow is .github/workflows/backup.yml. It calls the stable internal dashboard host `bharatfinservadmin.netlify.app` rather than the customer apex domain, which is reserved for the public website. It is scheduled daily at **02:00 UTC** and also supports **Actions → BFS encrypted off-site backup → Run workflow**. GitHub only runs scheduled workflows from the repository's default branch. A green workflow run is the evidence that a dated Firestore backup completed; a missed or failed run is not a backup.
 
 ## Architecture and trust boundaries
 
@@ -125,7 +125,7 @@ This uses any included GitHub Actions compute first; the zero-dollar stop preven
 
 Do not run the workflow until all setup steps are complete and the backup function has been deployed to the production Netlify site.
 
-1. Verify that https://bharatfinance.capital/.netlify/functions/backup-export does **not** return a list of files without an Authorization token. An unauthenticated request must return 401 (or 503 before the token is configured).
+1. Verify that https://bharatfinservadmin.netlify.app/.netlify/functions/backup-export does **not** return a list of files without an Authorization token. An unauthenticated request must return 401 (or 503 before the token is configured).
 2. Merge/deploy this branch through the normal review process so Netlify deploys the new function. The workflow schedule only activates after the workflow reaches the repository's default branch.
 3. Start **Actions → BFS encrypted off-site backup → Run workflow** manually once, after all secrets and variables exist.
 4. Confirm the run succeeds. In the private Tigris bucket, verify it contains firestore/<UTC-date>.json.gz.age, documents/*.age, and meta/filebase-object-manifest.json. Do not make the bucket public to test it.

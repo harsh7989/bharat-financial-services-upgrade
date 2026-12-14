@@ -1,9 +1,11 @@
 import { db, FieldValue } from './admin.mjs';
 import { deleteObject } from './r2.mjs';
+import { SAFE_FREE_STORAGE_BYTES } from './storage-limits.mjs';
 
-// Keep application-controlled use below Cloudflare R2's published 10 GB-month
-// no-cost storage allowance, leaving a 2 GiB safety margin for accounting/overhead.
-export const SAFE_FREE_STORAGE_BYTES = 8 * 1024 * 1024 * 1024;
+export { SAFE_FREE_STORAGE_BYTES };
+
+// Filebase Free documents a 5 GB storage allowance; the shared quota leaves
+// at least 1 GB of headroom for provider accounting and operational overhead.
 const usageRef = () => db.collection('settings').doc('r2Storage');
 
 export async function reserveUpload(uploadRef, uploadData, size) {
@@ -38,9 +40,29 @@ export async function cleanupExpiredUploadReservations(limit = 50) {
   const expired = await db.collection('fileUploads').where('expiresAt', '<', Date.now()).limit(limit).get();
   for (const item of expired.docs) {
     const data = item.data();
-    if (data.status !== 'pending') continue;
-    await releaseUploadReservation(item.id, 'expired').catch(error => console.error('release expired upload reservation', error));
+    if (data.status === 'confirmed') {
+      // The original PUT URL remains valid until expiresAt. Remove a replayed
+      // staging object, but never delete the permanent object attached to a file.
+      if (data.stagingObjectKey) await deleteObject(data.stagingObjectKey).catch(() => {});
+      await item.ref.update({
+        stagingObjectKey: FieldValue.delete(),
+        stagingCleanupComplete: true,
+        stagingCleanupAt: FieldValue.serverTimestamp(),
+        expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+      }).catch(error => console.error('mark confirmed staging cleanup', error));
+      continue;
+    }
+    if (!['pending', 'rejected', 'duplicate', 'failed', 'expired'].includes(data.status)) continue;
+    if (data.status === 'pending') {
+      await releaseUploadReservation(item.id, 'expired').catch(error => console.error('release expired upload reservation', error));
+    }
     if (data.objectKey) await deleteObject(data.objectKey).catch(() => {});
+    await item.ref.update({
+      objectKey: FieldValue.delete(),
+      stagingCleanupComplete: true,
+      stagingCleanupAt: FieldValue.serverTimestamp(),
+      expiresAt: Date.now() + 10 * 365 * 24 * 60 * 60 * 1000,
+    }).catch(error => console.error('mark expired staging cleanup', error));
   }
 }
 

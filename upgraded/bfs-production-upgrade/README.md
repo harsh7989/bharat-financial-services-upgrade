@@ -28,7 +28,7 @@ The Vite development server is for local UI work. Authenticated API functions re
 | Frontend hosting and API | Netlify | Free plan, subject to 300 monthly credits and hard usage limits |
 | Authentication | Firebase Authentication | Email/password; avoid phone OTP/SMS |
 | Database | Cloud Firestore | Firebase Spark free quota; one free database per project |
-| Private files | Filebase S3-compatible Object Storage | Free-tier capacity is 5 GB; the app's 8 GiB guardrail is a separate application limit and does not prevent provider quota exhaustion |
+| Private files | Filebase S3-compatible Object Storage | Free-tier capacity is 5 GB; the app stops new uploads at 4,000,000,000 bytes to preserve about 1 GB of headroom |
 | Payments | Existing Cashfree account | Keep the current gateway; transaction fees/offer eligibility are controlled by Cashfree |
 | Email | Firebase verification + optional Brevo | Brevo is optional; without it, in-app notifications still work |
 | PDF | `pdf-lib` | Free/open-source library; no external conversion API |
@@ -129,7 +129,7 @@ aws --endpoint-url https://s3.filebase.io --region auto s3api get-bucket-cors \
 
 6. Keep the bucket private. Browser uploads/downloads use short-lived, backend-signed URLs. Metadata and verified Lead/Application IDs are stored in Firestore.
 
-The code stops new uploads when its accounting reaches 8 GiB. This is an application-level ceiling, not a Filebase quota or a guarantee that the free tier will accommodate the full amount. Filebase's published free tier includes 5 GB of object storage and 5 GB of monthly object-storage bandwidth; verify your current account limits before using real customer files. This cap assumes the bucket starts empty and that all application objects are created/deleted through these functions. Manually adding or removing objects will make the accounting inaccurate; reconcile the counter before using a pre-populated bucket.
+The code stops new uploads when its accounting reaches 4,000,000,000 bytes (4 GB decimal), below Filebase's documented 5 GB free storage allowance. This is an application-level ceiling, not a provider quota or a guarantee that the free tier will accommodate the full amount. Filebase's published free tier also includes 5 GB of monthly object-storage bandwidth; verify the current account limits before using real customer files. The storage counter assumes objects are created and deleted through these functions. Manually adding or removing objects makes the counter inaccurate; reconcile it before using a pre-populated bucket.\n\nBrowser upload URLs now write only to a temporary `staging/uploads/` object key. The backend checks the uploaded size and file signature, copies the verified bytes to a unique server-owned key under `private/`, and records the verified hash. Reusing the original five-minute URL can only rewrite the temporary object; it cannot replace the permanent file linked to the record. Expired staging objects are cleaned on subsequent upload/confirmation requests.
 
 File constraints: PDF/JPG/PNG/DOC/DOCX, max 15 MB per file. PDFs and JPG/PNG images can be embedded in the final PDF. DOC/DOCX originals remain downloadable and are listed as not embedded; no paid conversion service is used. The built-in PDF standard fonts have limited Unicode support, so non-Latin text (including Devanagari) may render as `?`; verify names/addresses before relying on generated files.
 

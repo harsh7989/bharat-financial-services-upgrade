@@ -54,7 +54,6 @@ export default async (request) => {
     if (kind === 'visit-images' && user.role !== 'admin') return badRequest('Only authorized administrators can upload visit photographs.', 403);
     if (kind === 'documents' && !CATEGORIES.has(category)) return badRequest('Choose a valid document category.');
     const fileId = randomUUID();
-    const ext = name.includes('.') ? name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g,'') : 'bin';
     const objectKey = applicationId ? `private/applications/${applicationId}/documents/${fileId}.${ext}` : `private/leads/${lead.id}/${kind}/${fileId}.${ext}`;
     const uploadRef = db.collection('fileUploads').doc(fileId);
     await reserveUpload(uploadRef, {
