@@ -20,7 +20,7 @@ const lead = ownerUid => ({ id: 'BFS-UNIT-TEST-01', ownerUid, assignedStaffUids:
 const forbidden = error => error?.status === 403;
 
 test('staff with files.delete passes the route permission and may delete accessible customer documents', () => {
-  const user = staff({ 'files.delete': true, 'leads.read_assigned': true });
+  const user = staff({ 'files.read': true, 'files.delete': true, 'leads.read_assigned': true });
   assert.equal(assertStaffRoutePermission(user, 'delete-lead-file'), true);
   assert.equal(assertStaffLeadAccess(user, lead(user.uid), 'files.delete'), true);
   assert.equal(assertFileDeleteKind(user, 'documents'), true);
@@ -37,6 +37,11 @@ test('staff cannot delete generated PDFs or administrator visit photographs', ()
   const user = staff({ 'files.delete': true, 'leads.read_assigned': true });
   assert.throws(() => assertFileDeleteKind(user, 'generatedFiles'), forbidden);
   assert.throws(() => assertFileDeleteKind(user, 'visitImages'), forbidden);
+});
+
+test('files.delete without files.read is denied at the backend', () => {
+  const user = staff({ 'files.delete': true, 'leads.read_assigned': true });
+  assert.throws(() => assertFileDeleteKind(user, 'documents'), forbidden);
 });
 
 test('staff without files.delete cannot invoke the delete route or delete customer documents', () => {
