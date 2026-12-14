@@ -74,7 +74,7 @@ Then, after backing up Firestore and confirming the dry-run results, apply the m
 node scripts/migrate-internal-notes.mjs --apply
 ```
 
-The apply run closes the migration marker before changing records, preserves any existing non-empty adminNotes, removes legacy `internal` fields, then scans the full leads collection again. It sets `settings/leadInternalNotesMigration.completed = true` only when the verification scan finds zero remaining legacy fields and no migration failures. Confirm the output shows `failed: 0`, `remainingLegacyFields: 0` and `migrationMarkerCompleted: true`. Do not manually create or edit this marker. If the script fails, staff and agent direct lead reads remain blocked; inspect the credential/permission problem and safely rerun the script.
+The apply run closes the migration marker before changing records, preserves any existing non-empty adminNotes, moves legacy `internal` fields out of readable lead documents, and backfills missing or unrecognised `agentType` values to `csc` (explicit `sales` values are preserved). It then scans the full leads collection again. The marker is opened only when the verification scan finds zero remaining legacy `internal` fields, zero unnormalised programme types, and no migration failures. Confirm the output shows `failed: 0`, `remainingLegacyFields: 0`, `remainingUnnormalizedAgentTypes: 0` and `migrationMarkerCompleted: true`. Do not manually create or edit this marker. If the script fails, staff and agent direct lead reads remain blocked; inspect the credential/permission problem and safely rerun the script.
 
 After verifying success, unset the local credential variable. Do not share or upload it.
 
@@ -95,7 +95,7 @@ The original demo stored an array in `bfs_demo/leads`. Back up Firestore first. 
 node scripts/migrate-legacy-leads.mjs
 ```
 
-The migration skips records marked as demo, skips records without a UID mapping, does not overwrite an existing lead with the same ID, and leaves the old `bfs_demo/leads` source document unchanged. Inspect the migration counts before switching users to the new collection.
+The importer skips records marked as demo, skips records without a UID mapping, does not overwrite an existing lead with the same ID, and leaves the old `bfs_demo/leads` source document unchanged. Every imported lead gets a canonical `agentType` (explicit `sales`/`csc` values take precedence; otherwise legacy `agent: 'Sales'` becomes Sales, and missing or unrecognised values default to CSC). A legacy `internal` note is written only to the backend-only `leads/{leadId}/adminNotes/current` subcollection and is never copied onto the readable lead document. Inspect the migration counts before switching users to the new collection.
 
 ### Manual Firestore export (free alternative to paid backup features)
 

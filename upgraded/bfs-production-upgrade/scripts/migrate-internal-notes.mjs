@@ -1,5 +1,9 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
+import {
+  isCanonicalAgentType,
+  normalizeAgentType,
+} from '../netlify/functions/shared/agent-types.mjs';
 
 const APPLY = process.argv.includes('--apply');
 const unknownArgs = process.argv.slice(2).filter(arg => arg !== '--apply');
@@ -36,16 +40,20 @@ const counts = {
   wouldPreserveExistingNotes: 0,
   emptyFieldsRemoved: 0,
   wouldRemoveEmptyFields: 0,
+  agentTypesNeedingBackfill: 0,
+  agentTypesBackfilled: 0,
+  wouldBackfillAgentTypes: 0,
   alreadyClean: 0,
   failed: 0,
   verificationScanned: 0,
   remainingLegacyFields: 0,
+  remainingUnnormalizedAgentTypes: 0,
   migrationMarkerCompleted: false,
 };
 
 const migrationMarkerRef = db.collection('settings').doc('leadInternalNotesMigration');
 
-// Close direct lead reads for staff and agents while the migration is running.
+// Close direct lead reads while both private notes and programme types are repaired.
 // If the process stops or any document fails, the marker stays false.
 if (APPLY) {
   await migrationMarkerRef.set({
@@ -72,35 +80,42 @@ while (true) {
 
   for (const leadDoc of page.docs) {
     const initial = leadDoc.data();
+    const hasLegacyInternal = Object.prototype.hasOwnProperty.call(initial, 'internal');
+    const needsTypeBackfill = !isCanonicalAgentType(initial.agentType);
 
-    if (!Object.prototype.hasOwnProperty.call(initial, 'internal')) {
+    if (hasLegacyInternal) counts.legacyFieldsFound++;
+    if (needsTypeBackfill) counts.agentTypesNeedingBackfill++;
+
+    if (!hasLegacyInternal && !needsTypeBackfill) {
       counts.alreadyClean++;
       continue;
     }
 
-    counts.legacyFieldsFound++;
-
-    const legacyInternal = typeof initial.internal === 'string'
-      ? initial.internal
-      : '';
-    const hasLegacyContent = legacyInternal.trim().length > 0;
     const notesRef = leadDoc.ref.collection('adminNotes').doc('current');
 
     try {
       if (!APPLY) {
-        const existingNotes = await notesRef.get();
-        const existingValue = existingNotes.exists
-          ? existingNotes.data().internal
-          : '';
-        const hasCurrentNotes = typeof existingValue === 'string'
-          && existingValue.trim().length > 0;
+        if (needsTypeBackfill) counts.wouldBackfillAgentTypes++;
 
-        if (!hasLegacyContent) {
-          counts.wouldRemoveEmptyFields++;
-        } else if (hasCurrentNotes) {
-          counts.wouldPreserveExistingNotes++;
-        } else {
-          counts.wouldCopy++;
+        if (hasLegacyInternal) {
+          const existingNotes = await notesRef.get();
+          const existingValue = existingNotes.exists
+            ? existingNotes.data().internal
+            : '';
+          const hasCurrentNotes = typeof existingValue === 'string'
+            && existingValue.trim().length > 0;
+          const legacyInternal = typeof initial.internal === 'string'
+            ? initial.internal
+            : '';
+          const hasLegacyContent = legacyInternal.trim().length > 0;
+
+          if (!hasLegacyContent) {
+            counts.wouldRemoveEmptyFields++;
+          } else if (hasCurrentNotes) {
+            counts.wouldPreserveExistingNotes++;
+          } else {
+            counts.wouldCopy++;
+          }
         }
         continue;
       }
@@ -111,48 +126,61 @@ while (true) {
           tx.get(notesRef),
         ]);
 
-        if (!freshLead.exists) return 'alreadyClean';
+        if (!freshLead.exists) {
+          return { noteOutcome: null, agentTypeBackfilled: false, alreadyClean: true };
+        }
 
         const freshData = freshLead.data();
-        if (!Object.prototype.hasOwnProperty.call(freshData, 'internal')) {
-          return 'alreadyClean';
+        const hasFreshInternal = Object.prototype.hasOwnProperty.call(freshData, 'internal');
+        const needsFreshTypeBackfill = !isCanonicalAgentType(freshData.agentType);
+        const updates = {};
+        let noteOutcome = null;
+
+        if (needsFreshTypeBackfill) {
+          updates.agentType = normalizeAgentType(freshData.agentType, freshData.agent);
         }
 
-        const freshInternal = typeof freshData.internal === 'string'
-          ? freshData.internal
-          : '';
-        const hasContent = freshInternal.trim().length > 0;
-        const existingValue = existingNotes.exists
-          ? existingNotes.data().internal
-          : '';
-        const hasCurrentNotes = typeof existingValue === 'string'
-          && existingValue.trim().length > 0;
+        if (hasFreshInternal) {
+          const freshInternal = typeof freshData.internal === 'string'
+            ? freshData.internal
+            : '';
+          const hasContent = freshInternal.trim().length > 0;
+          const existingValue = existingNotes.exists
+            ? existingNotes.data().internal
+            : '';
+          const hasCurrentNotes = typeof existingValue === 'string'
+            && existingValue.trim().length > 0;
 
-        if (hasContent && !hasCurrentNotes) {
-          tx.set(notesRef, {
-            internal: freshInternal,
-            updatedAt: FieldValue.serverTimestamp(),
-            updatedByUid: 'system:migrate-internal-notes',
-          }, { merge: true });
+          if (hasContent && !hasCurrentNotes) {
+            tx.set(notesRef, {
+              internal: freshInternal,
+              updatedAt: FieldValue.serverTimestamp(),
+              updatedByUid: 'system:migrate-internal-notes',
+            }, { merge: true });
+            noteOutcome = 'copied';
+          } else if (hasContent) {
+            noteOutcome = 'preservedExistingNotes';
+          } else {
+            noteOutcome = 'emptyFieldsRemoved';
+          }
 
-          tx.update(leadDoc.ref, {
-            internal: FieldValue.delete(),
-          });
-          return 'copied';
+          updates.internal = FieldValue.delete();
         }
 
-        tx.update(leadDoc.ref, {
-          internal: FieldValue.delete(),
-        });
+        if (Object.keys(updates).length > 0) {
+          tx.update(leadDoc.ref, updates);
+        }
 
-        return hasContent ? 'preservedExistingNotes' : 'emptyFieldsRemoved';
+        return {
+          noteOutcome,
+          agentTypeBackfilled: needsFreshTypeBackfill,
+          alreadyClean: Object.keys(updates).length === 0,
+        };
       });
 
-      if (Object.prototype.hasOwnProperty.call(counts, outcome)) {
-        counts[outcome]++;
-      } else {
-        counts.failed++;
-      }
+      if (outcome.noteOutcome) counts[outcome.noteOutcome]++;
+      if (outcome.agentTypeBackfilled) counts.agentTypesBackfilled++;
+      if (outcome.alreadyClean) counts.alreadyClean++;
     } catch {
       // Do not print lead IDs, customer data, or document contents.
       counts.failed++;
@@ -163,9 +191,8 @@ while (true) {
   if (page.size < PAGE_SIZE) break;
 }
 
-// Verify the entire collection after applying changes. The marker is only
-// opened when a second full scan proves that no lead still has the legacy
-// internal field on the agent-readable lead document.
+// Verify the entire collection after applying changes. The marker opens only
+// when every lead has a canonical programme type and no legacy internal field.
 if (APPLY && counts.failed === 0) {
   let verifyCursor = null;
 
@@ -181,8 +208,12 @@ if (APPLY && counts.failed === 0) {
 
     counts.verificationScanned += page.size;
     for (const leadDoc of page.docs) {
-      if (Object.prototype.hasOwnProperty.call(leadDoc.data(), 'internal')) {
+      const data = leadDoc.data();
+      if (Object.prototype.hasOwnProperty.call(data, 'internal')) {
         counts.remainingLegacyFields++;
+      }
+      if (!isCanonicalAgentType(data.agentType)) {
+        counts.remainingUnnormalizedAgentTypes++;
       }
     }
 
@@ -190,7 +221,7 @@ if (APPLY && counts.failed === 0) {
     if (page.size < PAGE_SIZE) break;
   }
 
-  if (counts.remainingLegacyFields === 0) {
+  if (counts.remainingLegacyFields === 0 && counts.remainingUnnormalizedAgentTypes === 0) {
     await migrationMarkerRef.set({
       completed: true,
       status: 'complete',
@@ -203,6 +234,8 @@ if (APPLY && counts.failed === 0) {
         copied: counts.copied,
         preservedExistingNotes: counts.preservedExistingNotes,
         emptyFieldsRemoved: counts.emptyFieldsRemoved,
+        agentTypesNeedingBackfill: counts.agentTypesNeedingBackfill,
+        agentTypesBackfilled: counts.agentTypesBackfilled,
       },
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
