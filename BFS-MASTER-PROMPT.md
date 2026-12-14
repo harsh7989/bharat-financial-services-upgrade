@@ -22,14 +22,14 @@ Use this prompt in a new ChatGPT conversation for the Bharat Financial Services 
 - Netlify site `bharatfinservadmin`; verify production branch, don't assume.
 - `bharatfinance.capital` is public website; planned portal is `portal.bharatfinance.capital`. Cloudflare DNS; do not change Zoho mail records.
 - Firebase desktop plugin unnecessary; use repository's mobile-first request workflow.
-- Scheduled Tigris backup is gated by `BFS_BACKUP_SCHEDULE_ENABLED=true`; do not set until manual backup and isolated restore drill succeed.
+- Scheduled Tigris backup is gated by `BFS_BACKUP_SCHEDULE_ENABLED=true`; do not set until manual backup and isolated restore drill succeed. Secure manual runs use the exact owner comment `/bfs-backup` on an issue/PR after the updated workflow is promoted to `main`; do not use branch-selectable `workflow_dispatch`.
 
 ## PR/review procedure
 1. Inspect current PR and code, correct base/head, current SHA and changed files.
 2. Push to feature branch and PR into `production-upgrade-review`.
 3. Verify CI and backup PR validation on exact latest SHA; CI comment includes `Commit tested`.
 4. Verify Netlify preview same SHA.
-5. On Free, use a manual `@codex review` comment in the PR. Confirm the Code Review summary names the exact latest head SHA. Security Review is not required on the Free plan. Automatic-review settings are optional; do not require an Android settings screen. Root `AGENTS.md` provides BFS-specific review rules.
+5. The owner has enabled Codex Automatic reviews, trigger On PR open, and Exhaustive code review through the desktop website on Android. For each PR, confirm that the completed Code Review summary names the exact latest head SHA. Since the trigger is On PR open, manually comment `@codex review` when a later push has not received a review for its new SHA. Security Review is not required on the Free plan. Root `AGENTS.md` provides BFS-specific review rules.
 6. Read all findings, fix valid ones, re-run all validations on new SHA.
 7. Report exact CI/tests, Codex, preview, risks/unverified items and owner action. Never merge or claim ready with pending checks/findings.
 
@@ -44,7 +44,7 @@ When rules/indexes/firebase.json change, `deploy-firestore.yml` runs backup → 
 - Read `docs/BACKUP-AND-RESTORE.md` before backup/restore changes.
 - GitHub backup secrets: `BFS_BACKUP_FIREBASE_SERVICE_ACCOUNT_JSON`, `BFS_BACKUP_AGE_RECIPIENT` (public recipient), `BFS_BACKUP_EXPORT_TOKEN`, `BFS_BACKUP_DEST_S3_BUCKET`, `BFS_BACKUP_DEST_S3_ACCESS_KEY_ID`, `BFS_BACKUP_DEST_S3_SECRET_ACCESS_KEY`.
 - Netlify `BFS_BACKUP_EXPORT_TOKEN` must match GitHub; private age identity offline only.
-- Main backup schedule 02:00 UTC only after manual backup, private Tigris verification and isolated Firebase/file restore drill; then set `BFS_BACKUP_SCHEDULE_ENABLED=true`.
+- Main backup schedule 02:00 UTC only after manual backup, private Tigris verification and isolated Firebase/file restore drill; then set `BFS_BACKUP_SCHEDULE_ENABLED=true`. The updated workflow's manual path is an exact owner-only `/bfs-backup` issue comment processed from default branch `main`; no caller-selectable workflow_dispatch ref is allowed.
 - Netlify server vars include Firebase service account, `APP_ORIGINS`, Filebase `R2_*`, Cashfree secrets, optional Brevo. Public `VITE_FIREBASE_*` only for browser config. Verify `.env.example` and source reads.
 - Cashfree verifies signatures/reconciles server-side. Keep Sandbox/Production separate and test complete payment cases before live.
 - Do not point root domain at internal portal; storage stays private.
@@ -61,7 +61,7 @@ The admin-only Operations Center creates a GitHub issue from a mobile form and l
 
 ## Free explicit merge gate
 
-The repo is private and GitHub Auto-merge is not enabled on the current Free setup. A custom issue-comment workflow bfs-merge-gate.yml uses exact owner comment /bfs-merge after it has been promoted onto default branch main. It checks exact-head CI, applicable backup validation, Netlify preview, completed clean Codex Code Review and all review threads resolved before squash merge. Firestore changes trigger explicit workflow_dispatch for deploy-firestore.yml on production-upgrade-review after merge. PR #22 and PR #1 are the manual bootstrap merges; the merge gate is not active until PR #1 promotes it to main. Never merge without the explicit owner command.
+The repo is private and GitHub Auto-merge is not enabled on the current Free setup. A custom issue-comment workflow bfs-merge-gate.yml uses exact owner comment /bfs-merge after it has been promoted onto default branch main. It checks exact-head CI, applicable backup validation, Netlify preview, a completed clean Codex Code Review summary authored by the verified Codex GitHub bot account, and all review threads resolved before squash merge. Firestore changes trigger explicit workflow_dispatch for deploy-firestore.yml on production-upgrade-review after merge. The backup workflow similarly accepts only an exact owner /bfs-backup comment from main, never a caller-selected ref. PR #22 and PR #1 are the manual bootstrap merges; these issue-comment workflows are not active until PR #1 promotes them to main. Never merge without the explicit owner command.
 
 ## Final report
 Give exact PR and branch, changed files, latest SHA verification, CI/test/Codex/Netlify evidence, manual/unverified items, risks/blockers and precisely what owner must do next. No stale status, background-work promises or merging.
