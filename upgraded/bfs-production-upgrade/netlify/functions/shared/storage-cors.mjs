@@ -5,7 +5,7 @@ function escapeRegex(value) {
 function matchesS3Pattern(value, pattern) {
   if (typeof pattern !== 'string') return false;
   if (pattern === '*') return true;
-  if ((pattern.match(/\\*/g) || []).length > 1) return false;
+  if ((pattern.match(/\*/g) || []).length > 1) return false;
   const expression = pattern.split('*').map(escapeRegex).join('.*');
   return new RegExp(`^${expression}$`, 'i').test(value);
 }

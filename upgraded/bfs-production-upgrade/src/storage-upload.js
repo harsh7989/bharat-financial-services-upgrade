@@ -1,6 +1,6 @@
 function providerErrorDetail(responseText) {
-  const code = /<Code>\\s*([^<]+)\\s*<\\/Code>/i.exec(responseText || '')?.[1]?.trim();
-  const message = /<Message>\\s*([^<]+)\\s*<\\/Message>/i.exec(responseText || '')?.[1]?.trim();
+  const code = /<Code>\s*([^<]+)\s*<\/Code>/i.exec(responseText || '')?.[1]?.trim();
+  const message = /<Message>\s*([^<]+)\s*<\/Message>/i.exec(responseText || '')?.[1]?.trim();
   return { code, message: message ? message.slice(0, 180) : '' };
 }
 
