@@ -2,42 +2,13 @@ import { adminAuth, db } from './admin.mjs';
 import { originAllowed } from './http.mjs';
 import { getStaffRole, hasStaffPermission } from './staff-access.mjs';
 import { normalizeAgentType } from './agent-types.mjs';
-
-const STAFF_ROUTE_PERMISSIONS = {
-  'admin-dashboard-summary': ['dashboard.read'],
-  'admin-agent-applications': ['applications.read'],
-  'admin-create-agent-application': ['applications.create'],
-  'admin-reset-agent-claim-code': ['applications.invitations'],
-  'review-agent-application': ['applications.review'],
-  'admin-payment-records': ['payments.read'],
-  'admin-sync-payment-link': ['payments.attach_external'],
-  'update-registration-fee': ['payments.manage_fees'],
-  'list-verification-questions': ['verification.read', 'verification.manage_questions'],
-  'manage-verification-question': ['verification.manage_questions'],
-  'save-telephone-verification': ['verification.create'],
-  'list-telephone-verifications': ['verification.read'],
-  'create-lead': ['leads.create'],
-  'update-lead': ['leads.update_all', 'leads.update_assigned', 'leads.internal_notes'],
-  'get-lead-internal-notes': ['leads.internal_notes'],
-  'list-lead-files': ['files.read'],
-  'create-upload-url': ['files.upload'],
-  'confirm-upload': ['files.upload'],
-  'create-download-url': ['files.read'],
-  'delete-lead-file': ['files.delete'],
-  'file-job-status': ['files.read'],
-  'log-lead-share': ['leads.read_all', 'leads.read_assigned'],
-  'list-application-files': ['applications.read', 'files.read'],
-  'admin-staff-access': ['staff.read', 'staff.manage', 'roles.manage'],
-};
+import { assertStaffRoutePermission, assertStaffLeadAccess } from './access-control.mjs';
 
 function denied(message = 'You do not have permission to perform this action.') {
   return Object.assign(new Error(message), { status: 403 });
 }
 function functionName(request) {
   return new URL(request.url).pathname.split('/').filter(Boolean).pop() || '';
-}
-function matchesAny(permissions, required) {
-  return required.some(permission => permissions?.[permission] === true);
 }
 
 export async function requireUser(request, allowedRoles = []) {
@@ -62,8 +33,7 @@ export async function requireUser(request, allowedRoles = []) {
     }
     const staffRole = await getStaffRole(roleId);
     if (!staffRole) throw denied('Your staff role is missing or disabled. Contact the Business Administrator.');
-    const required = STAFF_ROUTE_PERMISSIONS[functionName(request)];
-    if (!required || !matchesAny(staffRole.permissions || {}, required)) throw denied();
+    assertStaffRoutePermission({ role: 'staff', staffRole }, functionName(request));
     return {
       uid: decoded.uid,
       email: decoded.email || '',
@@ -101,28 +71,7 @@ export async function getLeadForUser(user, leadId, requiredPermission = 'leads.r
     return { ref, lead: { ...lead, id: leadId } };
   }
   if (user.role === 'staff') {
-    const p = user.staffRole?.permissions || {};
-    const assigned = lead.ownerUid === user.uid ||
-      (Array.isArray(lead.assignedStaffUids) && lead.assignedStaffUids.includes(user.uid));
-    const programmeScope = user.staffRole?.agentTypeScope || 'none';
-    const programmeMatches = programmeScope === 'all' || lead.agentType === programmeScope ||
-      (!lead.agentType && assigned);
-    if (!programmeMatches) throw denied('This lead belongs to a different agent programme.');
-    if (requiredPermission === 'leads.update_all') {
-      if (p['leads.update_all'] !== true || p['leads.read_all'] !== true) throw denied();
-    } else if (requiredPermission === 'leads.update_assigned') {
-      if (p['leads.update_assigned'] !== true || p['leads.read_assigned'] !== true || !assigned) {
-        throw denied('You can update only leads assigned to your account.');
-      }
-    } else if (requiredPermission === 'leads.internal_notes') {
-      if (p['leads.internal_notes'] !== true) throw denied();
-      if (p['leads.read_all'] !== true && !(p['leads.read_assigned'] === true && assigned)) throw denied('You do not have access to this lead.');
-    } else {
-      if (requiredPermission !== 'leads.read' && p[requiredPermission] !== true) throw denied();
-      const canReadAll = p['leads.read_all'] === true;
-      const canReadAssigned = p['leads.read_assigned'] === true && assigned;
-      if (!canReadAll && !canReadAssigned) throw denied('This lead is not assigned to your account.');
-    }
+    assertStaffLeadAccess(user, lead, requiredPermission);
     return { ref, lead: { ...lead, id: leadId } };
   }
   throw denied('You do not have permission to access this customer lead.');

@@ -37,6 +37,7 @@ jobs:
           {
             echo "== npm ci";          npm ci
             echo "== npm run check";   npm run check
+            echo "== npm test";        npm test
             echo "== npm run build";   npm run build
             echo "== node --check (functions, shared modules, scripts)"
             for f in netlify/functions/*.mjs netlify/functions/shared/*.mjs scripts/*.mjs; do

@@ -1,5 +1,6 @@
 import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { assertAdminRole } from './shared/access-control.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { audit } from './shared/audit.mjs';
 
@@ -14,10 +15,9 @@ export default async (request) => {
     if (!body) return badRequest('Invalid request body.');
     if (body.status === undefined && body.internal === undefined) return badRequest('No supported fields were supplied.');
 
+    if (body.internal !== undefined) assertAdminRole(user);
+
     const staffPermissions = user.role === 'staff' ? (user.staffRole?.permissions || {}) : null;
-    if (user.role === 'staff' && body.internal !== undefined && staffPermissions['leads.internal_notes'] !== true) {
-      return badRequest('You do not have permission to view or edit private lead notes.', 403);
-    }
     const requiredLeadPermission = body.internal !== undefined && body.status === undefined
       ? 'leads.internal_notes'
       : user.role === 'staff' && staffPermissions['leads.update_all'] === true

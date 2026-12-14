@@ -7,7 +7,6 @@ export const PERMISSION_CATALOG = [
   { id: 'leads.create', group: 'Customer leads', label: 'Create leads', description: 'Create customer lead records.' },
   { id: 'leads.update_all', group: 'Customer leads', label: 'Update all leads', description: 'Update status and permitted fields on all leads.' },
   { id: 'leads.update_assigned', group: 'Customer leads', label: 'Update assigned leads', description: 'Update status and permitted fields only on assigned leads.' },
-  { id: 'leads.internal_notes', group: 'Customer leads', label: 'Read and edit private notes', description: 'Access admin-only internal notes on leads.' },
   { id: 'applications.read', group: 'Agent applications', label: 'View agent applications', description: 'View applications within the assigned programme scope.' },
   { id: 'applications.create', group: 'Agent applications', label: 'Create candidate records', description: 'Create a manual candidate application.' },
   { id: 'applications.review', group: 'Agent applications', label: 'Review applications', description: 'Request information, reject or approve eligible applications.' },
@@ -39,13 +38,13 @@ const DEFAULT_STAFF_ROLES = [
     id: 'operations_manager', name: 'Operations Manager',
     description: 'Oversees lead operations, agent onboarding, application reviews and day-to-day verification across the company.',
     agentTypeScope: 'all', leadScope: 'all',
-    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','leads.internal_notes','applications.read','applications.create','applications.review','applications.invitations','payments.read','verification.read','verification.create','files.read','files.upload','files.delete'),
+    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','applications.read','applications.create','applications.review','applications.invitations','payments.read','verification.read','verification.create','files.read','files.upload','files.delete'),
   },
   {
     id: 'lead_manager', name: 'Lead Manager',
     description: 'Manages and monitors the full customer lead pipeline across the company.',
     agentTypeScope: 'all', leadScope: 'all',
-    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','leads.internal_notes','files.read','files.upload','verification.read','verification.create'),
+    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','files.read','files.upload','verification.read','verification.create'),
   },
   {
     id: 'loan_officer', name: 'Loan Officer / Processor',
