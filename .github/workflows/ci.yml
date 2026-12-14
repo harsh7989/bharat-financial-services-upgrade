@@ -59,6 +59,7 @@ jobs:
         env:
           CI_OUTCOME: ${{ steps.ci.outcome }}
           LOG_PATH: ${{ runner.temp }}/ci-output.log
+          TESTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         with:
           script: |
             const fs = require('fs');
@@ -78,7 +79,7 @@ jobs:
               '```',
               tail,
               '```',
-              `Commit: ${context.sha.slice(0, 7)}`,
+              `Commit tested: ${process.env.TESTED_SHA.slice(0, 7)}`,
             ].join('\n');
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
