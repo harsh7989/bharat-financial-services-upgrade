@@ -169,9 +169,6 @@ export function validateRoleDefinition(body, actor) {
   if (requested.includes('leads.update_assigned') && !requested.includes('leads.read_assigned')) {
     throw Object.assign(new Error('Updating assigned leads also requires permission to read assigned leads.'), { status: 400 });
   }
-  if (requested.includes('leads.internal_notes') && !requested.includes('leads.read_all') && !requested.includes('leads.read_assigned')) {
-    throw Object.assign(new Error('Private lead notes require an explicit lead visibility permission.'), { status: 400 });
-  }
   if (requested.includes('system.manage')) {
     throw Object.assign(new Error('System Owner permissions cannot be assigned to staff roles.'), { status: 403 });
   }

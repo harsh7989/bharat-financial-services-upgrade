@@ -59,13 +59,13 @@ jobs:
             let log = '';
             try { log = fs.readFileSync(process.env.LOG_PATH, 'utf8'); } catch (e) { log = '(no log captured)'; }
             const lines = log.trim().split('\n');
-            const tail = lines.slice(passed ? -12 : -80).join('\n').slice(0, 55000);
+            const tail = lines.slice(passed ? -45 : -80).join('\n').slice(0, 55000);
             const marker = '<!-- bfs-ci-result -->';
             const body = [
               marker,
               passed ? '## ✅ BFS CI passed' : '## ❌ BFS CI FAILED',
               passed
-                ? 'npm run check, npm run build and the server-file syntax checks all passed.'
+                ? 'npm run check, npm test, npm run build and the server-file syntax checks all passed.'
                 : 'Fix the errors below, push again, and this comment will update. Do not merge until it passes.',
               '',
               '```',
