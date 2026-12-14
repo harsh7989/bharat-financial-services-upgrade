@@ -41,8 +41,8 @@ export default function LeadTools({lead,user,onToast}) {
   const canManageVerificationQuestions = user.role === 'admin' || user.permissions?.includes('verification.manage_questions');
   const canCreateVerification = user.role === 'admin' || user.permissions?.includes('verification.create');
   const canLoadVerificationQuestions = canReadVerification || canManageVerificationQuestions || canCreateVerification;
-  const canUploadDocuments = user.role === 'admin' || user.rawRole === 'agent' || user.permissions?.includes('files.upload');
-  const canDeleteDocuments = user.role === 'admin' || (user.rawRole === 'staff' && user.permissions?.includes('files.delete'));
+  const canUploadDocuments = user.role === 'admin' || user.rawRole === 'agent' || (user.rawRole === 'staff' && user.permissions?.includes('files.read') && user.permissions?.includes('files.upload'));
+  const canDeleteDocuments = user.role === 'admin' || (user.rawRole === 'staff' && user.permissions?.includes('files.read') && user.permissions?.includes('files.delete'));
   const canReplaceDocuments = user.role === 'admin' || (user.rawRole === 'staff' && canUploadDocuments && canDeleteDocuments);
 
   async function refreshFiles(){
