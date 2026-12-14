@@ -19,6 +19,8 @@ on:
     secrets:
       BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON:
         required: true
+      BFS_LEGACY_AGENT_UID_MAP:
+        required: false
 
 permissions:
   contents: read
@@ -89,6 +91,8 @@ jobs:
         env:
           ACTION: ${{ steps.operation.outputs.action }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.BFS_ADMIN_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          LEGACY_AGENT_UID_MAP: ${{ secrets.BFS_LEGACY_AGENT_UID_MAP }}
+          CONFIRM: ${{ steps.operation.outputs.confirm }}
         run: |
           set -euo pipefail
           if [ -z "${FIREBASE_SERVICE_ACCOUNT_JSON:-}" ]; then
@@ -127,6 +131,44 @@ jobs:
               echo "=== Dry-run succeeded. Applying the verified migration ==="
               node "$APP/scripts/migrate-internal-notes.mjs" --apply
               ;;
+            legacy-leads-dry-run)
+              if [ -z "${LEGACY_AGENT_UID_MAP:-}" ]; then
+                echo "::error::Secret BFS_LEGACY_AGENT_UID_MAP is required for this legacy import operation."
+                exit 1
+              fi
+              node "$APP/scripts/migrate-legacy-leads.mjs" --dry-run
+              ;;
+            backup-and-import-legacy-leads)
+              if [ -z "${LEGACY_AGENT_UID_MAP:-}" ]; then
+                echo "::error::Secret BFS_LEGACY_AGENT_UID_MAP is required for this legacy import operation."
+                exit 1
+              fi
+              if [ "$CONFIRM" != "APPLY" ]; then
+                echo "::error::Legacy import requires the exact APPLY confirmation."
+                exit 1
+              fi
+              (cd "$OUT" && node "$APP/scripts/export-firestore-backup.mjs")
+              backup_files=( "$OUT"/firestore-backup-*.json )
+              if [ "${#backup_files[@]}" -ne 1 ] || [ ! -s "${backup_files[0]}" ]; then
+                echo "::error::A complete pre-import Firestore backup was not produced."
+                exit 1
+              fi
+              chmod 600 "${backup_files[0]}"
+              echo "=== Pre-import backup verified. Creating dry-run plan ==="
+              dry_run="$(node "$APP/scripts/migrate-legacy-leads.mjs" --dry-run)"
+              printf '%s\n' "$dry_run"
+              eligible="$(printf '%s\n' "$dry_run" | jq -r '.eligible // 0')"
+              plan_sha="$(printf '%s\n' "$dry_run" | jq -r '.planSha256 // empty')"
+              if [ "$eligible" -le 0 ] || [[ ! "$plan_sha" =~ ^[a-f0-9]{64}$ ]]; then
+                echo "::error::No eligible leads or no valid dry-run plan hash; refusing to import."
+                exit 1
+              fi
+              echo "=== Dry-run validated. Applying only this exact plan ==="
+              node "$APP/scripts/migrate-legacy-leads.mjs" --apply \
+                --confirm "$CONFIRM" \
+                --backup-file "${backup_files[0]}" \
+                --expected-plan-sha256 "$plan_sha"
+              ;;
             *)
               echo "::error::Unknown admin action."
               exit 1
@@ -134,7 +176,7 @@ jobs:
           esac
 
       - name: Keep the pre-migration backup (3 days, repository collaborators only)
-        if: always() && (steps.operation.outputs.action == 'backup-export' || steps.operation.outputs.action == 'backup-and-migrate-notes')
+        if: always() && (steps.operation.outputs.action == 'backup-export' || steps.operation.outputs.action == 'backup-and-migrate-notes' || steps.operation.outputs.action == 'backup-and-import-legacy-leads')
         uses: actions/upload-artifact@v4
         with:
           name: firestore-pre-migration-backup

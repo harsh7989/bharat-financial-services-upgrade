@@ -120,7 +120,6 @@ console.log(JSON.stringify({
 }, null, 2));
 
 if (!APPLY) {
-  console.log('Dry-run only. No Firestore writes were made.');
   process.exit(0);
 }
 
