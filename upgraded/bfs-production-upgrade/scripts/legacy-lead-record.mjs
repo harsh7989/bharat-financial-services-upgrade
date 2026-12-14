@@ -7,7 +7,13 @@ export function needsLegacyAgentTypeNormalization(value) {
 }
 
 export function prepareLegacyLeadRecord(old, ownerUid, fallbackCreatedAt) {
-  const { internal: legacyInternal, ...publicFields } = old;
+  // Legacy staff assignments are authorization grants, not trusted import data.
+  // Rebuild them only through the current staff-assignment workflow.
+  const {
+    internal: legacyInternal,
+    assignedStaffUids: _legacyAssignedStaffUids,
+    ...publicFields
+  } = old;
   const rawDate = Number(old.date);
   const createdAt = old.date !== undefined && old.date !== null && Number.isFinite(rawDate)
     ? new Date(rawDate)

@@ -11,6 +11,7 @@ test('legacy importer removes private internal notes from the readable lead reco
     id: 'BFS-LEGACY-0001',
     username: 'old-agent',
     ownerUid: 'untrusted-old-owner',
+    assignedStaffUids: ['stale-staff-uid'],
     internal: 'Private underwriting note',
     amount: '150000',
     income: '45000',
@@ -18,6 +19,7 @@ test('legacy importer removes private internal notes from the readable lead reco
   const { lead, internalNote } = prepareLegacyLeadRecord(old, 'verified-agent-uid', new Date(0));
 
   assert.equal(Object.hasOwn(lead, 'internal'), false);
+  assert.equal(Object.hasOwn(lead, 'assignedStaffUids'), false);
   assert.equal(internalNote, 'Private underwriting note');
   assert.equal(lead.ownerUid, 'verified-agent-uid');
   assert.equal(lead.agentType, 'csc');
@@ -65,4 +67,16 @@ test('legacy importer does not create an admin note for empty or non-string inte
     assert.equal(internalNote, '');
     assert.equal(Object.hasOwn(lead, 'internal'), false);
   }
+});
+
+
+test('legacy importer never carries forward stale staff assignment grants', () => {
+  const { lead } = prepareLegacyLeadRecord({
+    id: 'BFS-LEGACY-0004',
+    username: 'old-agent',
+    assignedStaffUids: ['former-employee', 'unknown-user'],
+    assignedStaffUid: 'another-stale-user',
+  }, 'verified-agent-uid', new Date(0));
+
+  assert.equal(Object.hasOwn(lead, 'assignedStaffUids'), false);
 });

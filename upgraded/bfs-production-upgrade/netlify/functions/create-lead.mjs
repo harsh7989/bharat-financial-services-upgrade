@@ -4,6 +4,7 @@ import { json, parseJson, safeString, badRequest, methodNotAllowed } from './sha
 import { audit } from './shared/audit.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { randomBytes } from 'node:crypto';
+import { normalizeAgentType } from './shared/agent-types.mjs';
 
 export default async (request) => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
@@ -27,10 +28,10 @@ export default async (request) => {
     const isAdminCreator = user.role === 'admin';
     const isStaffCreator = user.role === 'staff';
     const agentType = user.role === 'agent'
-      ? (user.claims.agentType === 'sales' ? 'sales' : 'csc')
-      : isStaffCreator && ['csc', 'sales'].includes(user.agentTypeScope)
-        ? user.agentTypeScope
-        : null;
+      ? normalizeAgentType(user.claims.agentType)
+      : isStaffCreator && user.agentTypeScope !== 'all'
+        ? normalizeAgentType(user.agentTypeScope)
+        : normalizeAgentType(body.agentType);
     const agentTypeLabel = isAdminCreator
       ? 'Administrator'
       : isStaffCreator
