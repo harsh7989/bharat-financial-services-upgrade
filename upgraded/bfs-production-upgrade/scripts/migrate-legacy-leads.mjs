@@ -16,7 +16,7 @@ if (key.project_id !== 'bharat-financial-services') {
 if (!key.private_key || !key.client_email) {
   throw new Error('Firebase service account JSON is missing required fields.');
 }
-key.private_key = key.private_key.replace(/\\n/g, '\\n');
+key.private_key = key.private_key.replace(/\\n/g, '\n');
 
 const app = getApps()[0] || initializeApp({ credential: cert(key) });
 const db = getFirestore(app);
