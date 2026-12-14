@@ -36,7 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: production-upgrade-review
+          # Deploy only the exact revision that passed backup and migration.
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -70,10 +71,10 @@ jobs:
           cp firestore.rules firestore.indexes.json "$DEPLOY_DIR/"
           printf '%s\n' '{"firestore":{"database":"(default)","rules":"firestore.rules","indexes":"firestore.indexes.json"}}' > "$DEPLOY_DIR/firebase.json"
 
-          echo "Deploying Firestore rules and indexes to configured Firebase project."
+          echo "Deploying Firestore rules and indexes to the configured Firebase project."
           export GOOGLE_APPLICATION_CREDENTIALS="$KEY"
           cd "$DEPLOY_DIR"
-          # No --force: this cannot delete existing remote indexes omitted from the file.
+          # No --force: do not delete existing remote indexes omitted from the file.
           npx --yes firebase-tools@14.24.0 deploy --only firestore:rules,firestore:indexes --project "$PROJECT_ID" --non-interactive 2>&1 | tee "$RUNNER_TEMP/deploy.log"
           grep -q "Deploy complete" "$RUNNER_TEMP/deploy.log" || {
             echo "::error::Firebase did not report 'Deploy complete'."

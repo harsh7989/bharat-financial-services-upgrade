@@ -12,6 +12,7 @@ export function prepareLegacyLeadRecord(old, ownerUid, fallbackCreatedAt) {
   const {
     internal: legacyInternal,
     assignedStaffUids: _legacyAssignedStaffUids,
+    assignedStaffUid: _legacyAssignedStaffUid,
     ...publicFields
   } = old;
   const rawDate = Number(old.date);

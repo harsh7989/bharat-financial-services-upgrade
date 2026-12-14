@@ -79,4 +79,5 @@ test('legacy importer never carries forward stale staff assignment grants', () =
   }, 'verified-agent-uid', new Date(0));
 
   assert.equal(Object.hasOwn(lead, 'assignedStaffUids'), false);
+  assert.equal(Object.hasOwn(lead, 'assignedStaffUid'), false);
 });

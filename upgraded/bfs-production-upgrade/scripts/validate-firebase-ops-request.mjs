@@ -5,9 +5,11 @@ export const FIREBASE_OPS_ACTIONS = Object.freeze([
   'migrate-notes-dry-run',
   'backup-export',
   'backup-and-migrate-notes',
+  'legacy-leads-dry-run',
+  'backup-and-import-legacy-leads',
 ]);
 
-const APPLY_ACTIONS = new Set(['backup-and-migrate-notes']);
+const APPLY_ACTIONS = new Set(['backup-and-migrate-notes', 'backup-and-import-legacy-leads']);
 const ALLOWED_KEYS = new Set(['action', 'confirm']);
 
 export function validateFirebaseOpsRequest(request) {

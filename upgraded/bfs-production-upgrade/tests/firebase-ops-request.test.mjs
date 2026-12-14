@@ -10,6 +10,8 @@ test('Firebase operations allow only the three reviewed admin actions', () => {
     'migrate-notes-dry-run',
     'backup-export',
     'backup-and-migrate-notes',
+    'legacy-leads-dry-run',
+    'backup-and-import-legacy-leads',
   ]);
 });
 
@@ -24,6 +26,24 @@ test('backup export request is accepted and has no destructive confirmation', ()
   assert.deepEqual(
     validateFirebaseOpsRequest({ action: 'backup-export' }),
     { action: 'backup-export', confirm: '' },
+  );
+});
+
+test('legacy importer dry-run is accepted without confirmation', () => {
+  assert.deepEqual(
+    validateFirebaseOpsRequest({ action: 'legacy-leads-dry-run' }),
+    { action: 'legacy-leads-dry-run', confirm: '' },
+  );
+});
+
+test('legacy importer apply requires the exact APPLY confirmation', () => {
+  assert.deepEqual(
+    validateFirebaseOpsRequest({ action: 'backup-and-import-legacy-leads', confirm: 'APPLY' }),
+    { action: 'backup-and-import-legacy-leads', confirm: 'APPLY' },
+  );
+  assert.throws(
+    () => validateFirebaseOpsRequest({ action: 'backup-and-import-legacy-leads' }),
+    /exact APPLY confirmation/,
   );
 });
 
