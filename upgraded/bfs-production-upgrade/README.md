@@ -44,13 +44,42 @@ No paid application subscription is required by this source code. This does **no
 5. Deploy indexes with `firebase deploy --only firestore:rules,firestore:indexes` if using Firebase CLI. There are no required composite indexes in this revision; the index file is included for consistency.
 6. Create the first admin user in **Authentication → Users** (or register through the application after the first staging deployment). Copy that user's Firebase UID.
 7. Create a Firebase service-account private key from **Project settings → Service accounts**. Store the entire JSON securely as the Netlify variable `FIREBASE_SERVICE_ACCOUNT_JSON`; never put it in `VITE_` variables, the source repository, or this chat.
-8. Assign the initial `admin` role only from a trusted local shell/Cloud Shell using `scripts/set-user-role.mjs`. This is a **break-glass procedure for initial setup or account recovery only**; do not expose role assignment through a public endpoint or browser UI. Set `FIREBASE_SERVICE_ACCOUNT_JSON` in that trusted shell, then run:
+8. Activate the primary administrator through the dashboard's one-time **Administrator account setup** screen after the first deployment. The only eligible email is the fixed owner mailbox `harsh.sharma@bharatfinance.capital`. The server checks the current Firebase Authentication user record, email verification and enabled state; an atomic Firestore marker prevents another UID from claiming initial setup. No `ADMIN_BOOTSTRAP_EMAIL` environment variable is required. Do not widen the allowlist or grant the primary-admin bootstrap to another account.
+
+After the System Owner is active, assign Neeraj's existing verified account (`neerajsaxena@bharatfinance.capital`) the built-in **Business Administrator** role from **Staff & Permissions**. If that account was previously granted a legacy `admin` claim, the System Owner can migrate it to the Business Administrator staff role from the same screen. Existing passwords are preserved. Neeraj can then invite employees, assign built-in or custom roles, and suspend/revoke employee access without Firebase Console or code changes.
+
+The built-in roles include Business Administrator, Operations Manager, Lead Manager, Loan Officer / Processor, Digital Seva / CSC Manager, Digital Seva / CSC Coordinator, Banking Sales Manager, Finance & Payments Officer, Verification Officer, Customer Support Executive, Telecaller / Customer Relationship Executive, and Read-only Auditor. Business Administrators can create custom permission combinations but cannot grant the protected System Owner role. Agent programme scope and lead assignment scope are enforced separately from the UI.
+
+Employee onboarding: choose **Add an employee**, enter the employee's name and work email, and choose a role. Existing verified Firebase accounts keep their password and can be assigned immediately. New or unverified accounts remain pending until the matching email is verified; new accounts receive a one-time password-setup link. The employee receives access only after the administrator activates the selected role. The employee must sign out and back in to refresh the Firebase custom claim.
+
+The `staffRoles` documents are authoritative for employee permissions. Custom claims carry only the staff role identifier; server functions and Firestore rules independently validate permissions, programme scope and assigned-record scope. A backend-only `staffAccess/{uid}` record also tracks whether the employee is active, which role is current, and the earliest permitted authentication time. Suspension, revocation and role changes invalidate old sessions at both the Netlify and Firestore layers. Changes to staff roles are audit logged.
+
+### Required legacy lead-note security migration
+
+**Run the backup, dry-run and apply steps below while PR #14 is still unmerged.** This migrates production data under the currently deployed rules and creates the completion marker before the PR's new Firestore rules deploy. If PR #14 is merged first, staff and agent direct lead views will remain blocked until the migration succeeds.
+
+Migrate legacy `leads.internal` fields into the backend-only `leads/{leadId}/adminNotes/current` subcollection before staff or agents read lead documents under the new rules. The Firestore rules fail closed: until the migration script completes and verifies a full second scan, only the System Owner can read lead documents directly.
+
+Run this from `upgraded/bfs-production-upgrade` in a trusted shell with the existing Firebase service-account credential supplied through the local `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable. Never paste the credential into chat, source control or command history.
+
+First run a dry run and inspect the counts:
 
 ```bash
-node scripts/set-user-role.mjs FIREBASE_AUTH_UID admin "Admin Name"
+node scripts/migrate-internal-notes.mjs
 ```
 
-The user must sign out and sign back in to refresh the custom claim. Never allow a browser user to set their own role.
+Then, after backing up Firestore and confirming the dry-run results, apply the migration:
+
+```bash
+node scripts/migrate-internal-notes.mjs --apply
+```
+
+The apply run closes the migration marker before changing records, preserves any existing non-empty adminNotes, removes legacy `internal` fields, then scans the full leads collection again. It sets `settings/leadInternalNotesMigration.completed = true` only when the verification scan finds zero remaining legacy fields and no migration failures. Confirm the output shows `failed: 0`, `remainingLegacyFields: 0` and `migrationMarkerCompleted: true`. Do not manually create or edit this marker. If the script fails, staff and agent direct lead reads remain blocked; inspect the credential/permission problem and safely rerun the script.
+
+After verifying success, unset the local credential variable. Do not share or upload it.
+
+
+For emergency recovery only, a trusted operator may use `scripts/set-user-role.mjs` from Cloud Shell/local shell with `FIREBASE_SERVICE_ACCOUNT_JSON` stored securely in that shell. Never expose general role assignment through a public endpoint or browser UI.
 
 Seed the editable telephone verification questionnaire once:
 
@@ -113,7 +142,13 @@ File constraints: PDF/JPG/PNG/DOC/DOCX, max 15 MB per file. PDFs and JPG/PNG ima
 https://YOUR-SITE.netlify.app/.netlify/functions/cashfree-webhook
 ```
 
-3. Configure the webhook signing secret to match the Cashfree client secret used by the corresponding environment. Subscribe to payment success and failure notifications.
+3. Add a separate Cashfree **Payment Link** webhook for:
+```text
+https://YOUR-SITE.netlify.app/.netlify/functions/cashfree-payment-link-webhook
+```
+Subscribe to `PAYMENT_LINK_EVENT`. Keep both webhook URLs: `cashfree-webhook` handles website-created PG orders, while `cashfree-payment-link-webhook` handles dashboard-created Payment Links. Configure each webhook in the matching Sandbox or Production merchant environment.
+
+4. Configure the webhook signing secret to match the Cashfree client secret used by the corresponding environment.
 4. The registration form reads the current fee from a read-only endpoint; the backend still decides the payable amount. The backend verifies the Cashfree webhook signature from the raw request body and independently fetches the Cashfree order before marking it successful. Never mark a payment successful from the browser redirect.
 5. Test successful, failed and pending payment paths in Sandbox. Only after these tests should production keys be installed.
 6. Set the admin registration fee through the admin Payments area; default is ₹499.
@@ -156,7 +191,8 @@ Optional `VITE_PUBLIC_SUPPORT_EMAIL`, `VITE_PUBLIC_SUPPORT_PHONE`, `VITE_PUBLIC_
 - `CASHFREE_ENV` — `sandbox` initially; use `production` only after tests.
 - `CASHFREE_CLIENT_ID`
 - `CASHFREE_CLIENT_SECRET`
-- `CASHFREE_API_VERSION` — `2023-08-01`
+- `CASHFREE_API_VERSION` — website PG-order API version; `2023-08-01` remains the existing default.
+- `CASHFREE_PAYMENT_LINK_API_VERSION` — optional Payment Links API version; defaults independently to `2026-01-01` so the two API families do not override each other.
 
 ### Optional email variables
 
@@ -212,3 +248,8 @@ Deploy to a **separate staging site** first. Do not overwrite the currently live
 - SMS and WhatsApp Business API notifications are not included because they are not reliably free. In-app notifications are built in; email is optional.
 - Firestore Spark does not include paid backup/PITR features. Use the manual JSON export script and separately back up Filebase objects.
 - If a provider's free quota is exceeded, a service can stop or charges may apply under its terms. No application can guarantee permanent zero cost while processing real payments and storing unlimited files.
+
+
+## Cashfree dashboard Payment Links
+
+Follow [`docs/CASHFREE-PAYMENT-LINKS.md`](docs/CASHFREE-PAYMENT-LINKS.md) to attach a unique external Cashfree Link ID to an application or customer lead, configure the signed Payment Link webhook, and test Sandbox reconciliation. UPI is available as a payment method through the Cashfree link where enabled by the merchant account. This source does not implement a separate raw UPI VPA/QR/UTR reconciliation flow.

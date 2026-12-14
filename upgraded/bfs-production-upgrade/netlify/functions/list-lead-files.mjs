@@ -4,9 +4,9 @@ import { json, methodNotAllowed } from './shared/http.mjs';
 export default async (request) => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    const user = await requireUser(request, ['admin','agent']);
+    const user = await requireUser(request, ['admin','agent','staff']);
     const url = new URL(request.url);
-    const { ref } = await getLeadForUser(user, url.searchParams.get('leadId'));
+    const { ref } = await getLeadForUser(user, url.searchParams.get('leadId'), 'files.read');
     const [docs, images, generated] = await Promise.all([
       ref.collection('documents').orderBy('uploadedAt','desc').get(),
       ref.collection('visitImages').orderBy('uploadedAt','desc').get(),

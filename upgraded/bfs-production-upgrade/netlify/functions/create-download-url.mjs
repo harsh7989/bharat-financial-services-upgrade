@@ -1,5 +1,5 @@
 import { db } from './shared/admin.mjs';
-import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getLeadForUser, getApplicationForUser, errorStatus } from './shared/auth.mjs';
 import { signedGet } from './shared/r2.mjs';
 import { json, methodNotAllowed } from './shared/http.mjs';
 import { audit } from './shared/audit.mjs';
@@ -8,7 +8,7 @@ import { rateLimit } from './shared/rate-limit.mjs';
 export default async (request) => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   try {
-    const user = await requireUser(request, ['admin','agent','applicant']);
+    const user = await requireUser(request, ['admin','agent','applicant','staff']);
     await rateLimit(user, 'download-url', 80, 15 * 60 * 1000);
     const url = new URL(request.url);
     const leadId = url.searchParams.get('leadId');
@@ -16,8 +16,20 @@ export default async (request) => {
     const kind = url.searchParams.get('kind') === 'visit-image' ? 'visitImages' : 'documents';
     const applicationId=url.searchParams.get('applicationId');
     let parentRef;
-    if(applicationId){const appRef=db.collection('agentApplications').doc(applicationId);const appSnap=await appRef.get();if(!appSnap.exists||(user.role!=='admin'&&appSnap.data().uid!==user.uid))return json(403,{error:'Application access denied.'});parentRef=appRef;}
-    else {const result=await getLeadForUser(user,leadId);parentRef=result.ref;}
+    if(applicationId){
+      if(user.role==='admin'){
+        parentRef=db.collection('agentApplications').doc(applicationId);
+        const appSnap=await parentRef.get();
+        if(!appSnap.exists)return json(403,{error:'Application access denied.'});
+      }else if(user.role==='applicant'){
+        parentRef=db.collection('agentApplications').doc(applicationId);
+        const appSnap=await parentRef.get();
+        if(!appSnap.exists||appSnap.data().uid!==user.uid)return json(403,{error:'Application access denied.'});
+      }else if(user.role==='staff'){
+        const scoped=await getApplicationForUser(user,applicationId,'files.read');
+        parentRef=scoped.ref;
+      }else return json(403,{error:'Application access denied.'});
+    } else {const result=await getLeadForUser(user,leadId,'files.read');parentRef=result.ref;}
     let fileSnap = await parentRef.collection(kind).doc(String(fileId || '')).get();
     if (!fileSnap.exists && user.role === 'admin' && !applicationId) fileSnap = await parentRef.collection('generatedFiles').doc(String(fileId || '')).get();
     if (!fileSnap.exists) return json(404, { error: 'File not found.' });
