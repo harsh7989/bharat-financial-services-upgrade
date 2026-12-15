@@ -87,7 +87,7 @@ The `files.delete` permission (Documents group, **Delete documents**) together w
 
 ### Lead-to-employee assignment
 
-The Operations Manager and Business Administrator built-in roles have the dedicated `leads.assign_staff` permission. Existing built-in role documents receive this permission additively when the backend loads the role; other permissions and custom role definitions are not overwritten. Custom staff roles need the explicit permission to assign leads.
+The Operations Manager and Business Administrator built-in roles have the dedicated `leads.assign_staff` permission. Existing built-in role documents receive this permission additively during the default-role bootstrap or when the backend loads the role; the existing permission map and custom role definitions are not overwritten. Custom staff roles need the explicit permission to assign leads.
 
 In a lead's details drawer, authorised staff can assign or reassign up to 10 active, email-verified employees. The employee must have `leads.read_assigned` or `leads.read_all`, and their programme scope must match the lead (legacy/unknown lead types normalize to CSC). The lead creator retains access through `ownerUid`; the assignment list controls additional staff access. Assignments can be cleared, and stale/inactive/out-of-scope assignments are shown and removed when saved.
 
