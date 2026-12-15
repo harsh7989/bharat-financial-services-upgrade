@@ -88,8 +88,10 @@ export function assertLeadAssigneeEligible(target, lead) {
   }
 
   const permissions = target.staffRole?.permissions || {};
-  if (permissions['leads.read_assigned'] !== true && permissions['leads.read_all'] !== true) {
-    throw Object.assign(new Error('The selected employee does not have permission to view customer leads.'), { status: 409 });
+  // Assignments only make sense for employees whose access is explicitly
+  // limited to assigned leads. Company-wide readers already see this lead.
+  if (permissions['leads.read_assigned'] !== true || permissions['leads.read_all'] === true) {
+    throw Object.assign(new Error('The selected employee must have assigned-lead read access, not company-wide lead access.'), { status: 409 });
   }
 
   const targetScope = target.staffRole?.agentTypeScope || 'none';
