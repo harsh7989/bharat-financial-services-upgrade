@@ -3,6 +3,7 @@ import { adminAuth, db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertLeadAssigneeEligible, assertStaffLeadAccess, validateLeadAssigneeUids } from './shared/access-control.mjs';
 import { getStaffRole } from './shared/staff-access.mjs';
+import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 function statusError(message, status = 400) {
@@ -106,11 +107,13 @@ export default async request => {
 
   try {
     const user = await requireUser(request, ['admin', 'staff']);
+    await rateLimit(user, request.method === 'GET' ? 'manage-lead-assignment-read' : 'manage-lead-assignment-write',
+      request.method === 'GET' ? 120 : 30, 60 * 60 * 1000);
 
     if (request.method === 'GET') {
       const leadId = safeString(new URL(request.url).searchParams.get('leadId'), 60);
       const { lead } = await getLeadForUser(user, leadId, 'leads.assign_staff');
-      const [eligibleStaff] = await Promise.all([listEligibleEmployees(lead)]);
+      const eligibleStaff = await listEligibleEmployees(lead);
       return json(200, {
         ok: true,
         leadId,
