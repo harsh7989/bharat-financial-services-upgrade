@@ -118,7 +118,8 @@ function App(){
  },[leads,selected?.id,selected?.externalPayment?.linkId,selected?.externalPayment?.status,selected?.externalPayment?.amountPaid]);
  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),3200);return()=>clearTimeout(t)}},[toast]);
  const logIn=async e=>{e.preventDefault();setError('');try{await loginWithEmail(login.username,login.password);setView('overview');}catch(e){setError(e.code==='auth/invalid-credential'?'Email or password is incorrect.':e.message||'Unable to sign in.');}};
- const logout=async()=>{try{await logoutUser();setUser(null);setSelected(null);setView('overview');setStartApplicantFlow(fal const addLead=async e=>{
+ const logout=async()=>{try{await logoutUser();setUser(null);setSelected(null);setView('overview');setStartApplicantFlow(false);setApplicationOpen('');}catch(e){setToast(e.message);}};
+ const addLead=async e=>{
   e.preventDefault();
   if(!/^[6-9]\\d{9}$/.test(form.mobile)){setToast('Enter a valid 10-digit Indian mobile number.');return}
   if(form.alt&&!/^[6-9]\\d{9}$/.test(form.alt)){setToast('Alternate mobile number must be 10 digits.');return}
@@ -137,7 +138,6 @@ function App(){
    setToast('Lead submitted successfully.');setView('leads');
   }catch(err){setSaving(false);setToast(err.message||'Lead could not be submitted.');}
  };
-se);setToast(err.message||'Lead could not be submitted.');}};
  const updateLead=async(id,patch)=>{try{
   await patchLead(id,patch);
   const {internal,...visiblePatch}=patch;
@@ -145,6 +145,7 @@ se);setToast(err.message||'Lead could not be submitted.');}};
   setSelected(prev=>prev?.id===id?{...prev,...visiblePatch}:prev);
   setToast('Lead updated successfully.');
  }catch(e){setToast(e.message||'Lead update failed.');}};
+
  const myLeads=leads;
  const visible=leads;
  const filtered=visible.filter(l=>(!query||`${l.name} ${l.mobile} ${l.id}`.toLowerCase().includes(query.toLowerCase()))&&(statusFilter==='All statuses'||l.status===statusFilter)&&(agentFilter==='All agents'||(agentFilter==='Banking Sales Representative'?(l.agentType==='sales'||l.agent==='Sales'):(l.agentType!=='sales'&&l.agent!=='Sales')))&&(loanFilter==='All loan types'||l.loan===loanFilter));
