@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterWorkspaceLeads, isWorkspaceLeadVisible } from '../netlify/functions/shared/workspace-leads.mjs';
+import { assertStaffRoutePermission } from '../netlify/functions/shared/access-control.mjs';
 
 const lead = (id, overrides = {}) => ({
   id,
@@ -85,4 +86,15 @@ test('workspace responses remove the private legacy internal field and normalize
   ]);
   assert.equal(visible[0].internal, undefined);
   assert.equal(visible[0].date, 123000);
+});
+
+test('assigned-read staff can call the secure workspace list route; roles without read access cannot', () => {
+  assert.doesNotThrow(() => assertStaffRoutePermission({
+    role: 'staff',
+    staffRole: officer().staffRole,
+  }, 'list-workspace-leads'));
+  assert.throws(() => assertStaffRoutePermission({
+    role: 'staff',
+    staffRole: { id: 'finance_officer', active: true, permissions: {} },
+  }, 'list-workspace-leads'), error => error?.status === 403);
 });

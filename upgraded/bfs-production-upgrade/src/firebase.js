@@ -159,6 +159,9 @@ export function subscribeLeads(user, onData, onError) {
   const ref = collection(db, 'leads');
 
   if (user.rawRole === 'staff') {
+    if (!user.permissions?.includes('leads.read_all') && !user.permissions?.includes('leads.read_assigned')) {
+      return () => {};
+    }
     // Staff lead reads go through the authenticated server endpoint. The
     // endpoint validates the live staff access record, role permission,
     // assignment/ownership and programme scope before returning any lead.

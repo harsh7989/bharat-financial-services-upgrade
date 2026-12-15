@@ -11,6 +11,7 @@ test('lead subscriptions wait for server-confirmed snapshots', async () => {
 test('staff lead lists use the authenticated server endpoint instead of client Firestore queries', async () => {
   const source = await readFile(new URL('../src/firebase.js', import.meta.url), 'utf8');
   assert.match(source, /apiRequest\('list-workspace-leads'\)/);
+  assert.match(source, /if \(!user\.permissions\?\.includes\('leads\.read_all'\) && !user\.permissions\?\.includes\('leads\.read_assigned'\)\)\s*\{\s*return \(\) => \{\};/);
   assert.match(source, /setInterval\(refresh,\s*15000\)/);
   assert.doesNotMatch(source, /\bor\s*\(/);
 });
