@@ -1,0 +1,172 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  assertLeadAssigneeEligible,
+  assertStaffLeadAccess,
+  assertStaffRoutePermission,
+  validateLeadAssigneeUids,
+} from '../netlify/functions/shared/access-control.mjs';
+
+const forbidden = error => error?.status === 403;
+const conflict = error => error?.status === 409;
+const badRequest = error => error?.status === 400;
+
+function assignmentManager(permissions = {}) {
+  return {
+    uid: 'ops-1',
+    role: 'staff',
+    staffRole: {
+      id: 'operations_manager',
+      active: true,
+      leadScope: 'all',
+      agentTypeScope: 'all',
+      permissions: {
+        'leads.read_all': true,
+        'leads.assign_staff': true,
+        ...permissions,
+      },
+    },
+  };
+}
+
+function lead(overrides = {}) {
+  return {
+    id: 'BFS-UNIT-ASSIGN-01',
+    ownerUid: 'system-owner',
+    assignedStaffUids: [],
+    agentType: 'csc',
+    ...overrides,
+  };
+}
+
+function eligibleEmployee(overrides = {}) {
+  return {
+    authRole: 'staff',
+    claimsStaffRoleId: 'verification_officer',
+    disabled: false,
+    emailVerified: true,
+    accessActive: true,
+    accessRoleId: 'verification_officer',
+    staffRole: {
+      id: 'verification_officer',
+      active: true,
+      agentTypeScope: 'all',
+      leadScope: 'assigned',
+      permissions: { 'leads.read_assigned': true, 'verification.read': true, 'verification.create': true },
+    },
+    ...overrides,
+  };
+}
+
+test('dedicated lead assignment permission allows the assignment route', () => {
+  const manager = assignmentManager();
+  assert.equal(assertStaffRoutePermission(manager, 'manage-lead-assignment'), true);
+});
+
+test('staff without lead assignment permission cannot use the assignment route', () => {
+  const manager = assignmentManager({ 'leads.assign_staff': false });
+  assert.throws(() => assertStaffRoutePermission(manager, 'manage-lead-assignment'), forbidden);
+});
+
+test('assignment permission does not bypass the manager lead visibility scope', () => {
+  const manager = assignmentManager({
+    'leads.read_all': false,
+    'leads.read_assigned': true,
+  });
+  const anotherLead = lead({ assignedStaffUids: ['someone-else'] });
+  assert.throws(
+    () => assertStaffLeadAccess(manager, anotherLead, 'leads.assign_staff'),
+    forbidden
+  );
+  const assignedLead = lead({ assignedStaffUids: ['ops-1'] });
+  assert.doesNotThrow(() => assertStaffLeadAccess(manager, assignedLead, 'leads.assign_staff'));
+});
+
+test('active verified Verification Officer can be assigned to an in-scope CSC lead', () => {
+  assert.equal(assertLeadAssigneeEligible(eligibleEmployee(), lead()), true);
+});
+
+test('active verified Banking Sales employee can be assigned to a Banking Sales lead', () => {
+  const employee = eligibleEmployee({
+    accessRoleId: 'sales_manager',
+    claimsStaffRoleId: 'sales_manager',
+    staffRole: {
+      id: 'sales_manager',
+      active: true,
+      agentTypeScope: 'sales',
+      permissions: { 'leads.read_assigned': true },
+    },
+  });
+  assert.equal(assertLeadAssigneeEligible(employee, lead({ agentType: 'sales' })), true);
+});
+
+test('programme scope prevents assigning CSC-only or Sales-only employees to the wrong programme', () => {
+  const salesOnly = eligibleEmployee({
+    accessRoleId: 'sales_manager',
+    claimsStaffRoleId: 'sales_manager',
+    staffRole: {
+      id: 'sales_manager',
+      active: true,
+      agentTypeScope: 'sales',
+      permissions: { 'leads.read_assigned': true },
+    },
+  });
+  assert.throws(() => assertLeadAssigneeEligible(salesOnly, lead()), conflict);
+
+  const cscOnly = eligibleEmployee({
+    accessRoleId: 'csc_manager',
+    claimsStaffRoleId: 'csc_manager',
+    staffRole: {
+      id: 'csc_manager',
+      active: true,
+      agentTypeScope: 'csc',
+      permissions: { 'leads.read_assigned': true },
+    },
+  });
+  assert.throws(() => assertLeadAssigneeEligible(cscOnly, lead({ agentType: 'sales' })), conflict);
+});
+
+test('employee must be active, verified and have matching current staff access and claims', () => {
+  assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({ disabled: true }), lead()), conflict);
+  assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({ emailVerified: false }), lead()), conflict);
+  assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({ accessActive: false }), lead()), conflict);
+  assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({ claimsStaffRoleId: 'old-role' }), lead()), conflict);
+  assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({
+    staffRole: { ...eligibleEmployee().staffRole, active: false },
+  }), lead()), conflict);
+});
+
+test('agents, applicants and employees without lead-read permission cannot be assigned', () => {
+  assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({ authRole: 'agent' }), lead()), conflict);
+  assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({
+    staffRole: { ...eligibleEmployee().staffRole, permissions: {} },
+  }), lead()), conflict);
+});
+
+test('legacy or unknown lead programme defaults to CSC for assignment eligibility', () => {
+  const cscEmployee = eligibleEmployee({
+    accessRoleId: 'csc_manager',
+    claimsStaffRoleId: 'csc_manager',
+    staffRole: {
+      id: 'csc_manager',
+      active: true,
+      agentTypeScope: 'csc',
+      permissions: { 'leads.read_assigned': true },
+    },
+  });
+  assert.equal(assertLeadAssigneeEligible(cscEmployee, lead({ agentType: 'legacy-value' })), true);
+});
+
+test('assignment list accepts zero to ten unique Firebase user IDs', () => {
+  assert.deepEqual(validateLeadAssigneeUids([]), []);
+  assert.deepEqual(validateLeadAssigneeUids(['staff-a', 'staff-b']), ['staff-a', 'staff-b']);
+  assert.equal(validateLeadAssigneeUids(Array.from({ length: 10 }, (_, index) => `staff-${index}`)).length, 10);
+});
+
+test('assignment list rejects invalid, duplicate and more than ten employee IDs', () => {
+  assert.throws(() => validateLeadAssigneeUids(null), badRequest);
+  assert.throws(() => validateLeadAssigneeUids(['staff-a', 'staff-a']), badRequest);
+  assert.throws(() => validateLeadAssigneeUids(['']), badRequest);
+  assert.throws(() => validateLeadAssigneeUids(['x'.repeat(129)]), badRequest);
+  assert.throws(() => validateLeadAssigneeUids(Array.from({ length: 11 }, (_, index) => `staff-${index}`)), badRequest);
+});
