@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { staffAuthTimeIsFresh } from '../netlify/functions/shared/staff-session.mjs';
 import { withEffectiveStaffPermissions } from '../netlify/functions/shared/staff-role-permissions.mjs';
+import { isAgentSuspended } from '../netlify/functions/shared/agent-access.mjs';
 import {
   getAuth, onIdTokenChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
@@ -53,6 +54,14 @@ export function watchAuth(callback, onError = console.error) {
       }
       const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
       const profile = profileSnap.exists() ? profileSnap.data() : {};
+      if (rawRole === 'agent') {
+        const agentProfileSnap = await getDoc(doc(db, 'agentProfiles', firebaseUser.uid));
+        const agentProfile = agentProfileSnap.exists() ? agentProfileSnap.data() : null;
+        if (isAgentSuspended({ userProfile: profile, agentProfile })) {
+          rawRole = 'unassigned';
+          accessIssue = 'agent_suspended';
+        }
+      }
 
       let staffRole = null;
       if (rawRole === 'staff' && typeof token.claims.staffRoleId === 'string') {

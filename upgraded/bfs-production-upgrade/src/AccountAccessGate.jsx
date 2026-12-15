@@ -128,12 +128,14 @@ export default function AccountAccessGate({ user, onLogout, applicantFallback = 
 
   return <div className="bfs-access-page"><div className="bfs-access-card">
     <span className="bfs-access-icon warning"><LockKeyhole size={22}/></span>
-    <h1>{user.accessIssue === 'sign_in_again' ? 'Your permissions were updated' : user.accessIssue === 'suspended' ? 'Staff access is inactive' : 'Account access has not been assigned'}</h1>
+    <h1>{user.accessIssue === 'sign_in_again' ? 'Your permissions were updated' : user.accessIssue === 'suspended' ? 'Staff access is inactive' : user.accessIssue === 'agent_suspended' ? 'Agent access is suspended' : 'Account access has not been assigned'}</h1>
     <p>{user.accessIssue === 'sign_in_again'
       ? 'Your role was changed securely. Sign out and sign back in to receive the new permissions.'
       : user.accessIssue === 'suspended'
         ? 'This employee account is suspended or its staff role is no longer active. Contact the Business Administrator.'
-        : 'You are signed in successfully, but this Firebase account does not have an administrator or agent role. This is not an agent application, and no CSC application has been started.'}</p>
+        : user.accessIssue === 'agent_suspended'
+          ? 'This agent account has been suspended and cannot access customer records or protected services. Contact the System Owner.'
+          : 'You are signed in successfully, but this Firebase account does not have an administrator or agent role. This is not an agent application, and no CSC application has been started.'}</p>
     {error && <p className="bfs-access-inline-error">{error}</p>}
     <div className="bfs-access-actions">
       <button className="secondary-btn" type="button" onClick={refreshStatus} disabled={busy||loading}><RefreshCw size={15}/> Check again</button>
