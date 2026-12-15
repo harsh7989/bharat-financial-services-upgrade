@@ -26,7 +26,7 @@
     "vite": "^6.0.5"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "allowScripts": {
     "@firebase/util@1.12.1": true,

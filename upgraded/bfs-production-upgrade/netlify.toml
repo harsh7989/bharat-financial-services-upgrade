@@ -8,7 +8,7 @@
   external_node_modules = ["firebase-admin", "@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner", "pdf-lib"]
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "22"
 
 [[headers]]
   for = "/*"

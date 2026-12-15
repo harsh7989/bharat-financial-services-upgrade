@@ -40,9 +40,9 @@ function isTerminalUploadFailure(error) {
     || ['DUPLICATE_FILE', 'APPLICATION_UPLOAD_CLOSED', 'UPLOAD_EXPIRED', 'UPLOAD_STATE_CONFLICT', 'STAFF_ACCESS_CHANGED'].includes(error?.code);
 }
 
-function safeFileResponse(metadata) {
-  const { objectKey, ...safe } = metadata;
-  return { ...safe, uploadedAt: Date.now() };
+function safeFileResponse(metadata, fileId = metadata?.fileId) {
+  const { objectKey, ...safe } = metadata || {};
+  return { ...safe, ...(fileId ? { fileId } : {}), uploadedAt: Date.now() };
 }
 
 async function markStagingCleanupComplete(uploadRef) {
@@ -50,6 +50,18 @@ async function markStagingCleanupComplete(uploadRef) {
     stagingCleanupComplete: true,
     stagingCleanedAt: FieldValue.serverTimestamp(),
   }).catch(error => console.error('staging cleanup marker update failed', error));
+}
+
+async function cleanupStagingKey(stagingKey, uploadRef) {
+  if (!stagingKey) return false;
+  try {
+    await deleteObject(stagingKey);
+    if (uploadRef) await markStagingCleanupComplete(uploadRef);
+    return true;
+  } catch (error) {
+    console.error('upload staging cleanup failed', error);
+    return false;
+  }
 }
 
 export default async request => {
@@ -116,34 +128,32 @@ export default async request => {
     if (pending.status === 'confirmed') {
       const attached = await fileRef.get();
       if (attached.exists && attached.data().uploadedByUid === pending.ownerUid) {
-        if (pending.stagingObjectKey) {
-          await deleteObject(pending.stagingObjectKey).catch(() => {});
-          await markStagingCleanupComplete(uploadRef);
-        }
-        return json(200, { ok: true, alreadyConfirmed: true, file: attached.data() });
+        if (pending.stagingObjectKey) await cleanupStagingKey(pending.stagingObjectKey, uploadRef);
+        return json(200, {
+          ok: true,
+          alreadyConfirmed: true,
+          file: attached.exists ? safeFileResponse({ ...attached.data(), fileId: attached.id }, attached.id) : null,
+        });
       }
       return badRequest('This upload has already been used.', 409);
     }
+
     if (pending.status !== 'pending' || Number(pending.expiresAt || 0) < Date.now()) {
       await deleteObject(pending.objectKey).catch(() => {});
       await releaseUploadReservation(uploadId, 'expired').catch(() => {});
       return badRequest('Upload link expired or already used.', 409);
     }
-    if (user.role === 'applicant' && !assertApplicantUploadStatusAllowed(applicationSnapshot.data().status)) {
-      await deleteObject(pending.objectKey).catch(() => {});
-      await releaseUploadReservation(uploadId, 'rejected').catch(() => {});
-      return badRequest('Documents cannot be uploaded in the current application state.', 409);
-    }
+    if (user.role === 'applicant') assertApplicantUploadStatusAllowed(applicationSnapshot.data().status);
 
     stagingKey = pending.objectKey;
     const expectedStagingKey = buildStagingObjectKey(uploadId);
     const isNewStagingKey = stagingKey === expectedStagingKey;
-    // Finish requests created just before this deployment, but immediately
-    // promote them to a fresh, unguessable permanent key and remove the old key.
+    // Finish requests created immediately before this deployment, but always
+    // promote them to a fresh permanent key and remove the reusable old key.
     const isLegacyPendingKey = typeof stagingKey === 'string'
       && /^private\/(applications|leads)\/[A-Za-z0-9_-]{1,128}\/(documents|visit-images)\/[A-Za-z0-9-]{36}\.[A-Za-z0-9]{1,10}$/i.test(stagingKey);
     if (!isNewStagingKey && !isLegacyPendingKey) {
-      return badRequest('This upload key is invalid. Request a new upload link.', 409);
+      throw uploadConflict('This upload key is invalid. Request a new upload link.');
     }
 
     const extension = String(pending.fileName || '').includes('.')
@@ -245,6 +255,12 @@ export default async request => {
         if (!freshTarget.exists) throw uploadConflict('Upload target no longer exists.', 'UPLOAD_STATE_CONFLICT', 404);
 
         const targetData = freshTarget.data();
+        // Admin browser claims are not sufficient: the live primary-owner
+        // marker must still identify this exact UID for every target type.
+        if (user.role === 'admin' && ownerMarkerSnapshot?.data()?.uid !== user.uid) {
+          throw uploadConflict('System Owner access changed. Sign in again.', 'UPLOAD_STATE_CONFLICT', 403);
+        }
+
         if (pending.targetType === 'application') {
           if (user.role === 'applicant') {
             if (targetData.uid !== user.uid) throw uploadConflict('Application ownership changed.', 'UPLOAD_STATE_CONFLICT', 403);
@@ -262,6 +278,8 @@ export default async request => {
               throw uploadConflict('Your staff access has changed. Sign in again.', 'STAFF_ACCESS_CHANGED', 403);
             }
             assertApplicationTypeAccess(currentStaff, targetData.agentType || 'csc');
+          } else if (user.role !== 'admin') {
+            throw uploadConflict('This account cannot upload application documents.', 'UPLOAD_STATE_CONFLICT', 403);
           }
         } else if (user.role === 'staff') {
           if (!staffAccessSnapshot?.exists || !staffRoleSnapshot?.exists) {
@@ -278,8 +296,6 @@ export default async request => {
           assertStaffLeadAccess(currentStaff, targetData, 'files.upload');
         } else if (user.role === 'agent' && targetData.ownerUid !== user.uid) {
           throw uploadConflict('This lead is no longer owned by your account.', 'UPLOAD_STATE_CONFLICT', 403);
-        } else if (user.role === 'admin' && ownerMarkerSnapshot?.data()?.uid !== user.uid) {
-          throw uploadConflict('System Owner access changed. Sign in again.', 'UPLOAD_STATE_CONFLICT', 403);
         }
 
         if (!duplicateSnapshot.empty) {
@@ -328,18 +344,21 @@ export default async request => {
 
     if (transactionResult.alreadyConfirmed) {
       await deleteObject(permanentKey).catch(() => {});
-      await deleteObject(stagingKey).catch(() => {});
+      await cleanupStagingKey(stagingKey, uploadRef);
       const attached = await fileRef.get();
-      return json(200, { ok: true, alreadyConfirmed: true, file: attached.exists ? safeFileResponse(attached.data()) : null });
+      return json(200, {
+        ok: true,
+        alreadyConfirmed: true,
+        file: attached.exists ? safeFileResponse(attached.data(), attached.id) : null,
+      });
     }
 
     transactionCommitted = true;
-    await deleteObject(stagingKey).catch(error => console.error('confirmed upload staging cleanup failed', error));
-    await markStagingCleanupComplete(uploadRef);
+    await cleanupStagingKey(stagingKey, uploadRef);
     await audit(user, 'file.uploaded', pending.targetType === 'application' ? 'agentApplication' : 'lead',
       pending.applicationId || pending.leadId, { fileId: uploadId, kind: pending.kind })
       .catch(error => console.error('file uploaded but audit logging failed', error));
-    return json(201, { ok: true, file: safeFileResponse(metadata) });
+    return json(201, { ok: true, file: safeFileResponse(metadata, uploadId) });
   } catch (error) {
     console.error('confirm-upload', error);
     if (permanentKey && !transactionCommitted) await deleteObject(permanentKey).catch(() => {});
