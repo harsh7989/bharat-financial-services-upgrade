@@ -146,6 +146,9 @@ test('employee must be active, verified and have matching current staff access a
   assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({
     staffRole: { ...eligibleEmployee().staffRole, active: false },
   }), lead()), conflict);
+  assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({
+    staffRole: { id: 'verification_officer', agentTypeScope: 'all', permissions: { 'leads.read_assigned': true } },
+  }), lead()), conflict);
 });
 
 test('agents, applicants and employees without lead-read permission cannot be assigned', () => {
