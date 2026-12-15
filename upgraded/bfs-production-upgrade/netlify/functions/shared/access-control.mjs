@@ -1,3 +1,5 @@
+import { staffAuthTimeIsFresh } from './staff-session.mjs';
+
 const STAFF_ROUTE_PERMISSIONS = {
   'admin-dashboard-summary': ['dashboard.read'],
   'admin-agent-applications': ['applications.read'],
@@ -54,6 +56,20 @@ export function assertStaffRoutePermission(user, routeName) {
   return true;
 }
 
+
+export function assertLeadAssignmentActorCurrent(user, access, staffRole) {
+  if (user?.role !== 'staff'
+    || !user.staffRoleId
+    || access?.active !== true
+    || access.roleId !== user.staffRoleId
+    || staffRole?.id !== user.staffRoleId
+    || staffRole?.active !== true
+    || !staffAuthTimeIsFresh(user.claims?.auth_time, access.validAfter)
+    || staffRole.permissions?.['leads.assign_staff'] !== true) {
+    throw denied('Your current staff session or lead-assignment permission is no longer valid. Sign in again or contact the Business Administrator.');
+  }
+  return true;
+}
 
 export function validateLeadAssigneeUids(value) {
   if (!Array.isArray(value)) {
