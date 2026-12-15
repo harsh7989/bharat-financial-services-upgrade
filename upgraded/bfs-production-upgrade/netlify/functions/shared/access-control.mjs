@@ -18,6 +18,7 @@ const STAFF_ROUTE_PERMISSIONS = {
   'create-lead': ['leads.create'],
   'update-lead': ['leads.update_all', 'leads.update_assigned'],
   'manage-lead-assignment': ['leads.assign_staff'],
+  'list-workspace-leads': ['leads.read_all', 'leads.read_assigned'],
   'list-lead-files': ['files.read'],
   'create-upload-url': ['files.upload'],
   'confirm-upload': ['files.upload'],

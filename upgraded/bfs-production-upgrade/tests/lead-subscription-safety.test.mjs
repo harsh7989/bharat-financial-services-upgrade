@@ -8,16 +8,22 @@ test('lead subscriptions wait for server-confirmed snapshots', async () => {
   assert.match(source, /if\s*\(snapshot\.metadata\.fromCache\)\s*return/);
 });
 
-test('assigned staff leads use one programme-scoped owner-or-assignment query', async () => {
+test('staff lead lists use the authenticated server endpoint instead of client Firestore queries', async () => {
   const source = await readFile(new URL('../src/firebase.js', import.meta.url), 'utf8');
-  assert.match(source, /\bor,\s*\n\s*serverTimestamp/);
-  assert.match(source, /query\(ref, \.\.\.scopeFilters, or\([\s\S]*where\('ownerUid',\s*'==',\s*user\.uid\)[\s\S]*where\('assignedStaffUids',\s*'array-contains',\s*user\.uid\)[\s\S]*\)\)/);
-  assert.doesNotMatch(source, /ownerReady|assignedReady|publishAuthorizedLeads/);
+  assert.match(source, /apiRequest\('list-workspace-leads'\)/);
+  assert.match(source, /setInterval\(refresh,\s*15000\)/);
+  assert.doesNotMatch(source, /\bor\s*\(/);
 });
 
-test('account changes clear the previous employee lead list and hide authorization details', async () => {
+test('revoked lead access closes the selected drawer after a confirmed list refresh', async () => {
   const source = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  assert.match(source, /if\(identityChanged\)\{setLeads\(\[\]\);setSelected\(null\);\}/);
-  assert.match(source, /if\(code==='permission-denied'\)\{setLeads\(\[\]\);if\(user\.rawRole==='admin'\)/);
+  assert.match(source, /if\(!leadsReady\|\|!selected\?\.id\)return/);
+  assert.match(source, /if\(!leads\.some\(lead=>lead\.id===selected\.id\)\)\{\s*setSelected\(null\)/);
+  assert.match(source, /setLeadsReady\(true\)/);
+});
+
+test('account changes clear the previous employee lead list and hide Firestore authorization details', async () => {
+  const source = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.match(source, /if\(identityChanged\)\{setLeads\(\[\]\);setSelected\(null\);setLeadsReady\(false\);\}/);
   assert.doesNotMatch(source, /Firestore denied the server query/);
 });

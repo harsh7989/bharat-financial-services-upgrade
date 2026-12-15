@@ -6,7 +6,7 @@ import {
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc, or,
+  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc,
   serverTimestamp,
 } from 'firebase/firestore';
 
@@ -159,35 +159,31 @@ export function subscribeLeads(user, onData, onError) {
   const ref = collection(db, 'leads');
 
   if (user.rawRole === 'staff') {
-    const scope = user.agentTypeScope || 'all';
-    const scopeFilters = scope === 'all' ? [] : [where('agentType', '==', scope)];
-
-    if (user.permissions?.includes('leads.read_all')) {
-      // Apply programme scope before broad-read permission.
-      const allLeadsQuery = query(ref, ...scopeFilters);
-      return onSnapshot(allLeadsQuery, { includeMetadataChanges: true }, snapshot => {
-        if (snapshot.metadata.fromCache) return;
-        onData(snapshot.docs.map(normaliseLead));
-      }, onError);
-    }
-
-    if (user.permissions?.includes('leads.read_assigned')) {
-      // Keep owner and explicit assignments in one Firestore OR query. The
-      // previous split-listener implementation could suppress an otherwise
-      // successful assigned-lead result while waiting for both listeners.
-      // Programme scope remains part of the same query, and Firestore rules
-      // remain the authority for every returned document.
-      const assignedLeadsQuery = query(ref, ...scopeFilters, or(
-        where('ownerUid', '==', user.uid),
-        where('assignedStaffUids', 'array-contains', user.uid)
-      ));
-      return onSnapshot(assignedLeadsQuery, { includeMetadataChanges: true }, snapshot => {
-        if (snapshot.metadata.fromCache) return;
-        onData(snapshot.docs.map(normaliseLead));
-      }, onError);
-    }
-
-    return () => {};
+    // Staff lead reads go through the authenticated server endpoint. The
+    // endpoint validates the live staff access record, role permission,
+    // assignment/ownership and programme scope before returning any lead.
+    // This avoids client Firestore query/rules mismatches and keeps the rules
+    // themselves closed. Refresh periodically so assignments remain current.
+    let active = true;
+    let inFlight = false;
+    const refresh = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        const result = await apiRequest('list-workspace-leads');
+        if (active) onData(Array.isArray(result.leads) ? result.leads : []);
+      } catch (error) {
+        if (active) onError(error);
+      } finally {
+        inFlight = false;
+      }
+    };
+    void refresh();
+    const refreshTimer = setInterval(refresh, 15000);
+    return () => {
+      active = false;
+      clearInterval(refreshTimer);
+    };
   }
 
   const userLeadsQuery = user.rawRole === 'admin'
