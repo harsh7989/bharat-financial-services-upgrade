@@ -118,6 +118,20 @@ export async function ensureDefaultStaffRoles() {
         updatedAt: FieldValue.serverTimestamp(),
       });
       changed = true;
+      return;
+    }
+
+    const roleId = DEFAULT_STAFF_ROLES[index].id;
+    const existing = snap.data();
+    if (['business_admin', 'operations_manager'].includes(roleId)
+      && existing.builtIn === true
+      && existing.permissions?.['leads.assign_staff'] !== true) {
+      // Add only the new permission; preserve other permissions and metadata.
+      batch.update(refs[index], {
+        'permissions.leads.assign_staff': true,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      changed = true;
     }
   });
   if (changed) await batch.commit();
