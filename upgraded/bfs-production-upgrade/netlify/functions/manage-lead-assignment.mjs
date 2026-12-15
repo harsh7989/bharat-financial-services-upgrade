@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { adminAuth, db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
-import { assertLeadAssigneeEligible, assertStaffLeadAccess, assertStaffRoutePermission, validateLeadAssigneeUids } from './shared/access-control.mjs';
+import { assertLeadAssignmentActorCurrent, assertLeadAssigneeEligible, assertStaffLeadAccess, validateLeadAssigneeUids } from './shared/access-control.mjs';
 import { getStaffRole } from './shared/staff-access.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
-import { staffAuthTimeIsFresh } from './shared/staff-session.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 function statusError(message, status = 400) {
@@ -164,14 +163,8 @@ export default async request => {
         const actorRole = actorRoleSnapshot.exists
           ? { id: actorRoleSnapshot.id, ...actorRoleSnapshot.data() }
           : null;
-        if (actorAccess?.active !== true
-          || actorAccess.roleId !== user.staffRoleId
-          || !staffAuthTimeIsFresh(user.claims?.auth_time, actorAccess.validAfter)
-          || actorRole?.active !== true) {
-          throw statusError('Your staff access changed while this assignment was being saved. Sign in again and retry.', 403);
-        }
+        assertLeadAssignmentActorCurrent(user, actorAccess, actorRole);
         currentActor = { ...user, staffRole: actorRole };
-        assertStaffRoutePermission(currentActor, 'manage-lead-assignment');
       } else {
         const ownerMarker = await transaction.get(db.collection('settings').doc('adminBootstrap'));
         if (!ownerMarker.exists || ownerMarker.data()?.uid !== user.uid) {
