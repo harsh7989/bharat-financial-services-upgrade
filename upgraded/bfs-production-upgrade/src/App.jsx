@@ -48,6 +48,7 @@ function App(){
   const previous=authIdentityRef.current;
   const identityChanged=previous?.uid!==nextIdentity?.uid||previous?.rawRole!==nextIdentity?.rawRole;
   authIdentityRef.current=nextIdentity;
+  if(identityChanged){setLeads([]);setSelected(null);}
   setUser(next);
   setAuthLoading(false);
   if(!next){
@@ -88,7 +89,7 @@ function App(){
 
   return ()=>{active=false;};
  },[selected?.id,user?.uid,user?.permissions]);
- useEffect(()=>{if(!user||!['admin','agent','staff'].includes(user.rawRole))return;return subscribeLeads(user,setLeads,e=>{console.error('Lead subscription error',e);setToast('Could not load leads. Check the Firestore rules and role.');});},[user?.uid,user?.rawRole,user?.permissions]);
+ useEffect(()=>{if(!user||!['admin','agent','staff'].includes(user.rawRole))return;return subscribeLeads(user,setLeads,e=>{console.error('Lead subscription error',e);const code=typeof e?.code==='string'?e.code:'unknown';if(code==='permission-denied')setLeads([]);const detail=code==='permission-denied'?'Firestore denied the server query. Check the active staff role, access record and deployed lead-read rules.':code==='failed-precondition'?'Firestore reports a missing query index.':code==='unavailable'?'Firestore is temporarily unavailable; check the connection.':'Check the Firestore console for this error code.';setToast(`Could not load leads (${code}). ${detail}`);});},[user?.uid,user?.rawRole,user?.permissions]);
  useEffect(()=>{if(!user||!['admin','agent','staff'].includes(user.rawRole))return;return subscribeNotifications(user,data=>{setEvents(data);setUnread(data.filter(x=>!x.read).length);},e=>console.error('Notification subscription error',e));},[user?.uid,user?.rawRole]);
  useEffect(()=>{if(!selected&&leads.length){const match=window.location.hash.match(/^#lead=(.+)$/);if(match){const lead=leads.find(x=>x.id===decodeURIComponent(match[1]));if(lead)setSelected(lead);}}},[leads,selected]);
  useEffect(()=>{

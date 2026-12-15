@@ -3,6 +3,7 @@ import { adminAuth, db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertLeadAssignmentActorCurrent, assertLeadAssigneeEligible, assertStaffLeadAccess, validateLeadAssigneeUids } from './shared/access-control.mjs';
 import { getStaffRole } from './shared/staff-access.mjs';
+import { normalizeLeadForAssignment } from './shared/access-control.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
@@ -150,7 +151,9 @@ export default async request => {
     await db.runTransaction(async transaction => {
       const leadSnapshot = await transaction.get(leadRef);
       if (!leadSnapshot.exists) throw statusError('Lead not found.', 404);
-      const currentLead = { ...leadSnapshot.data(), id: leadId };
+      const storedLead = { ...leadSnapshot.data(), id: leadId };
+      const currentLead = normalizeLeadForAssignment(storedLead);
+      const leadTypeChanged = storedLead.agentType !== currentLead.agentType;
       let currentActor = user;
       if (user.role === 'staff') {
         const actorAccessRef = db.collection('staffAccess').doc(user.uid);
@@ -204,21 +207,30 @@ export default async request => {
       const added = requestedStaffUids.filter(uid => !currentAssigned.includes(uid));
       const removed = currentAssigned.filter(uid => !requestedStaffUids.includes(uid));
 
-      if (added.length || removed.length) {
+      if (added.length || removed.length || leadTypeChanged) {
         transaction.update(leadRef, {
           assignedStaffUids: requestedStaffUids,
+          agentType: currentLead.agentType,
           updatedAt: FieldValue.serverTimestamp(),
         });
         transaction.set(auditRef, {
           actorUid: user.uid,
           actorEmail: user.email || '',
           actorRole: user.role,
-          action: 'lead.staff-assignment-updated',
+          action: added.length || removed.length
+            ? 'lead.staff-assignment-updated'
+            : 'lead.programme-type-normalized-for-assignment',
           targetType: 'lead',
           targetId: leadId,
           metadata: {
             addedStaffUids: added,
             removedStaffUids: removed,
+            ...(leadTypeChanged ? {
+              normalizedAgentType: {
+                from: storedLead.agentType ?? null,
+                to: currentLead.agentType,
+              },
+            } : {}),
           },
           createdAt: FieldValue.serverTimestamp(),
         });
@@ -245,7 +257,9 @@ export default async request => {
         removedCount: removed.length,
         message: added.length || removed.length
           ? 'Lead assignments saved successfully.'
-          : 'No assignment changes were needed.',
+          : leadTypeChanged
+            ? 'The lead programme was normalized and saved.'
+            : 'No assignment changes were needed.',
       };
     });
 

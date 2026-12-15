@@ -40,10 +40,11 @@ service cloud.firestore {
         && get(staffRolePath()).data.active == true
         && get(staffRolePath()).data.permissions.get(permission, false) == true;
     }
-    function leadOwner() { return signedIn() && resource.data.ownerUid == request.auth.uid; }
+    function leadOwner() { return signedIn() && resource.data.get('ownerUid', '') == request.auth.uid; }
     function leadAssignedToStaff() {
-      return signedIn() && resource.data.assignedStaffUids is list
-        && resource.data.assignedStaffUids.hasAny([request.auth.uid]);
+      let assignedStaffUids = resource.data.get('assignedStaffUids', []);
+      return signedIn() && assignedStaffUids is list
+        && assignedStaffUids.hasAny([request.auth.uid]);
     }
     function staffProgrammeMatchesLead() {
       let scope = get(staffRolePath()).data.agentTypeScope;

@@ -1,4 +1,5 @@
 import { db, FieldValue } from './admin.mjs';
+import { withEffectiveStaffPermissions } from './staff-role-permissions.mjs';
 
 export const PERMISSION_CATALOG = [
   { id: 'dashboard.read', group: 'Workspace', label: 'View dashboard', description: 'View permitted dashboard metrics and summaries.' },
@@ -121,18 +122,6 @@ export async function ensureDefaultStaffRoles() {
       return;
     }
 
-    const roleId = DEFAULT_STAFF_ROLES[index].id;
-    const existing = snap.data();
-    if (['business_admin', 'operations_manager'].includes(roleId)
-      && existing.builtIn === true
-      && existing.permissions?.['leads.assign_staff'] !== true) {
-      // Add only the new permission; preserve other permissions and metadata.
-      batch.update(refs[index], {
-        'permissions.leads.assign_staff': true,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-      changed = true;
-    }
   });
   if (changed) await batch.commit();
 }
@@ -142,22 +131,10 @@ export async function getStaffRole(roleId) {
   const snap = await db.collection('staffRoles').doc(roleId).get();
   if (!snap.exists || snap.data().active === false) return null;
 
-  let role = { id: snap.id, ...snap.data() };
-  // Add the new assignment permission to existing built-in operational roles
-  // without overwriting any other permission or custom role configuration.
-  if (role.builtIn === true
-    && ['business_admin', 'operations_manager'].includes(role.id)
-    && role.permissions?.['leads.assign_staff'] !== true) {
-    await snap.ref.update({
-      'permissions.leads.assign_staff': true,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-    role = {
-      ...role,
-      permissions: { ...(role.permissions || {}), 'leads.assign_staff': true },
-    };
-  }
-  return role;
+  const role = { id: snap.id, ...snap.data() };
+  // Apply the built-in permission policy in memory. Existing authorization
+  // documents are never mutated during login or ordinary role loading.
+  return withEffectiveStaffPermissions(role);
 }
 
 export function hasStaffPermission(user, permission) {

@@ -1,4 +1,6 @@
 import { staffAuthTimeIsFresh } from './staff-session.mjs';
+import { normalizeAgentType } from './agent-types.mjs';
+import { withEffectiveStaffPermissions } from './staff-role-permissions.mjs';
 
 const STAFF_ROUTE_PERMISSIONS = {
   'admin-dashboard-summary': ['dashboard.read'],
@@ -49,7 +51,7 @@ export function assertStaffRoutePermission(user, routeName) {
   if (user?.role !== 'staff') throw denied();
 
   const required = STAFF_ROUTE_PERMISSIONS[routeName];
-  const permissions = user.staffRole?.permissions || {};
+  const permissions = withEffectiveStaffPermissions(user.staffRole)?.permissions || {};
   if (!required || !required.some(permission => permissions[permission] === true)) {
     throw denied();
   }
@@ -58,14 +60,15 @@ export function assertStaffRoutePermission(user, routeName) {
 
 
 export function assertLeadAssignmentActorCurrent(user, access, staffRole) {
+  const effectiveRole = withEffectiveStaffPermissions(staffRole);
   if (user?.role !== 'staff'
     || !user.staffRoleId
     || access?.active !== true
     || access.roleId !== user.staffRoleId
-    || staffRole?.id !== user.staffRoleId
-    || staffRole?.active !== true
+    || effectiveRole?.id !== user.staffRoleId
+    || effectiveRole?.active !== true
     || !staffAuthTimeIsFresh(user.claims?.auth_time, access.validAfter)
-    || staffRole.permissions?.['leads.assign_staff'] !== true) {
+    || effectiveRole.permissions?.['leads.assign_staff'] !== true) {
     throw denied('Your current staff session or lead-assignment permission is no longer valid. Sign in again or contact the Business Administrator.');
   }
   return true;
@@ -86,6 +89,10 @@ export function validateLeadAssigneeUids(value) {
     throw Object.assign(new Error('An employee can only be assigned once to the same lead.'), { status: 400 });
   }
   return ids;
+}
+
+export function normalizeLeadForAssignment(lead = {}) {
+  return { ...lead, agentType: normalizeAgentType(lead.agentType) };
 }
 
 export function assertLeadAssigneeEligible(target, lead) {
@@ -111,7 +118,7 @@ export function assertLeadAssigneeEligible(target, lead) {
   }
 
   const targetScope = target.staffRole?.agentTypeScope || 'none';
-  const leadScope = lead?.agentType === 'sales' ? 'sales' : 'csc';
+  const leadScope = normalizeAgentType(lead?.agentType);
   if (targetScope !== 'all' && targetScope !== leadScope) {
     throw Object.assign(new Error('The selected employee is not authorised for this lead’s programme.'), { status: 409 });
   }
@@ -137,12 +144,12 @@ export function assertStaffLeadAccess(user, lead, requiredPermission = 'leads.re
     throw denied('You do not have permission to access this customer lead.');
   }
 
-  const permissions = user.staffRole?.permissions || {};
+  const staffRole = withEffectiveStaffPermissions(user.staffRole);
+  const permissions = staffRole?.permissions || {};
   const assigned = lead.ownerUid === user.uid ||
     (Array.isArray(lead.assignedStaffUids) && lead.assignedStaffUids.includes(user.uid));
-  const programmeScope = user.staffRole?.agentTypeScope || 'none';
-  // Match normalizeAgentType(): legacy or unrecognized lead types default to CSC.
-  const leadAgentType = lead.agentType === 'sales' ? 'sales' : 'csc';
+  const programmeScope = staffRole?.agentTypeScope || 'none';
+  const leadAgentType = normalizeAgentType(lead?.agentType);
   const programmeMatches = programmeScope === 'all' || leadAgentType === programmeScope;
 
   if (!programmeMatches) throw denied('This lead belongs to a different agent programme.');

@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { staffAuthTimeIsFresh } from '../netlify/functions/shared/staff-session.mjs';
+import { withEffectiveStaffPermissions } from '../netlify/functions/shared/staff-role-permissions.mjs';
 import {
   getAuth, onIdTokenChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
@@ -63,7 +64,7 @@ export function watchAuth(callback, onError = console.error) {
         if (accessIsCurrent) {
           const roleSnap = await getDoc(doc(db, 'staffRoles', token.claims.staffRoleId));
           if (roleSnap.exists() && roleSnap.data().active === true) {
-            staffRole = { id: roleSnap.id, ...roleSnap.data() };
+            staffRole = withEffectiveStaffPermissions({ id: roleSnap.id, ...roleSnap.data() });
           } else {
             rawRole = 'unassigned';
           }

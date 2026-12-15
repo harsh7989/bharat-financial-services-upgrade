@@ -4,6 +4,7 @@ import {
   assertLeadAssignmentActorCurrent,
   assertLeadAssigneeEligible,
   assertStaffLeadAccess,
+  normalizeLeadForAssignment,
   assertStaffRoutePermission,
   validateLeadAssigneeUids,
 } from '../netlify/functions/shared/access-control.mjs';
@@ -62,6 +63,7 @@ function eligibleEmployee(overrides = {}) {
 function validAssignmentActor(overrides = {}) {
   const role = {
     id: 'operations_manager',
+    builtIn: true,
     active: true,
     permissions: { 'leads.assign_staff': true },
   };
@@ -98,8 +100,27 @@ test('assignment actor is rejected after suspension, role change or session cuto
   assert.throws(() => assertLeadAssignmentActorCurrent(inactiveRole.user, inactiveRole.access, inactiveRole.staffRole), forbidden);
 });
 
-test('assignment actor must retain the dedicated permission in the current role document', () => {
-  const actor = validAssignmentActor({ staffRole: { permissions: { 'leads.assign_staff': false } } });
+test('an existing built-in Operations Manager receives the assignment policy without a document write', () => {
+  const persistedRole = {
+    id: 'operations_manager',
+    builtIn: true,
+    active: true,
+    permissions: { 'leads.read_all': true, 'leads.update_all': true },
+  };
+  const actor = validAssignmentActor({ staffRole: persistedRole });
+  assert.equal(assertLeadAssignmentActorCurrent(actor.user, actor.access, actor.staffRole), true);
+  assert.equal(persistedRole.permissions['leads.assign_staff'], undefined);
+});
+
+test('a custom or non-built-in role cannot inherit the built-in assignment policy', () => {
+  const actor = validAssignmentActor({
+    staffRole: {
+      id: 'operations_manager',
+      builtIn: false,
+      active: true,
+      permissions: {},
+    },
+  });
   assert.throws(() => assertLeadAssignmentActorCurrent(actor.user, actor.access, actor.staffRole), forbidden);
 });
 
@@ -201,6 +222,12 @@ test('agents, applicants and employees without lead-read permission cannot be as
   assert.throws(() => assertLeadAssigneeEligible(eligibleEmployee({
     staffRole: { ...eligibleEmployee().staffRole, permissions: {} },
   }), lead()), conflict);
+});
+
+test('legacy or unknown lead programme is normalized to CSC before assignment is persisted', () => {
+  assert.equal(normalizeLeadForAssignment(lead({ agentType: 'legacy-value' })).agentType, 'csc');
+  assert.equal(normalizeLeadForAssignment({ id: 'legacy-no-agent-type' }).agentType, 'csc');
+  assert.equal(normalizeLeadForAssignment(lead({ agentType: 'sales' })).agentType, 'sales');
 });
 
 test('legacy or unknown lead programme defaults to CSC for assignment eligibility', () => {
