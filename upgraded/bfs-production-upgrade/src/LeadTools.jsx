@@ -253,7 +253,7 @@ export default function LeadTools({lead,user,onToast}) {
       {assignmentError && <p className="bfs-assignment-error" role="alert">{assignmentError}</p>}
       {!assignmentLoading && assignmentData && <>
         {assignmentData.eligibleStaff.length===0
-          ? <p className="bfs-empty">No active, verified employees with lead access are eligible for this programme.</p>
+          ? <p className="bfs-empty">No active, verified employees with assigned-lead access are eligible for this programme.</p>
           : <div className="bfs-assignee-list">
             {assignmentData.eligibleStaff.map(employee=><label className="bfs-assignee-option" key={employee.uid}>
               <input
