@@ -4,6 +4,7 @@ import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertLeadAssigneeEligible, assertStaffLeadAccess, validateLeadAssigneeUids } from './shared/access-control.mjs';
 import { getStaffRole } from './shared/staff-access.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
+import { staffAuthTimeIsFresh } from './shared/staff-session.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
 function statusError(message, status = 400) {
@@ -151,7 +152,33 @@ export default async request => {
       const leadSnapshot = await transaction.get(leadRef);
       if (!leadSnapshot.exists) throw statusError('Lead not found.', 404);
       const currentLead = { ...leadSnapshot.data(), id: leadId };
-      assertStaffLeadAccess(user, currentLead, 'leads.assign_staff');
+      let currentActor = user;
+      if (user.role === 'staff') {
+        const actorAccessRef = db.collection('staffAccess').doc(user.uid);
+        const actorRoleRef = db.collection('staffRoles').doc(user.staffRoleId);
+        const [actorAccessSnapshot, actorRoleSnapshot] = await Promise.all([
+          transaction.get(actorAccessRef),
+          transaction.get(actorRoleRef),
+        ]);
+        const actorAccess = actorAccessSnapshot.exists ? actorAccessSnapshot.data() : null;
+        const actorRole = actorRoleSnapshot.exists
+          ? { id: actorRoleSnapshot.id, ...actorRoleSnapshot.data() }
+          : null;
+        if (actorAccess?.active !== true
+          || actorAccess.roleId !== user.staffRoleId
+          || !staffAuthTimeIsFresh(user.claims?.auth_time, actorAccess.validAfter)
+          || actorRole?.active !== true) {
+          throw statusError('Your staff access changed while this assignment was being saved. Sign in again and retry.', 403);
+        }
+        currentActor = { ...user, staffRole: actorRole };
+        assertStaffRoutePermission(currentActor, 'manage-lead-assignment');
+      } else {
+        const ownerMarker = await transaction.get(db.collection('settings').doc('adminBootstrap'));
+        if (!ownerMarker.exists || ownerMarker.data()?.uid !== user.uid) {
+          throw statusError('Only the configured System Owner can assign employees to leads.', 403);
+        }
+      }
+      assertStaffLeadAccess(currentActor, currentLead, 'leads.assign_staff');
 
       const currentAssigned = assignedUidsFromLead(currentLead);
       if (!sameUids(currentAssigned, expectedStaffUids)) {
