@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assertLeadAssignmentActorCurrent,
   assertLeadAssigneeEligible,
   assertStaffLeadAccess,
   assertStaffRoutePermission,
@@ -57,6 +58,50 @@ function eligibleEmployee(overrides = {}) {
     ...overrides,
   };
 }
+
+function validAssignmentActor(overrides = {}) {
+  const role = {
+    id: 'operations_manager',
+    active: true,
+    permissions: { 'leads.assign_staff': true },
+  };
+  const user = {
+    uid: 'ops-1',
+    role: 'staff',
+    staffRoleId: 'operations_manager',
+    claims: { auth_time: 200 },
+  };
+  const access = { active: true, roleId: 'operations_manager', validAfter: 199 };
+  return {
+    user: { ...user, ...(overrides.user || {}) },
+    access: { ...access, ...(overrides.access || {}) },
+    staffRole: { ...role, ...(overrides.staffRole || {}) },
+  };
+}
+
+test('current active Operations Manager session retains lead assignment permission', () => {
+  const actor = validAssignmentActor();
+  assert.equal(assertLeadAssignmentActorCurrent(actor.user, actor.access, actor.staffRole), true);
+});
+
+test('assignment actor is rejected after suspension, role change or session cutoff', () => {
+  const suspended = validAssignmentActor({ access: { active: false } });
+  assert.throws(() => assertLeadAssignmentActorCurrent(suspended.user, suspended.access, suspended.staffRole), forbidden);
+
+  const changedRole = validAssignmentActor({ access: { roleId: 'lead_manager' } });
+  assert.throws(() => assertLeadAssignmentActorCurrent(changedRole.user, changedRole.access, changedRole.staffRole), forbidden);
+
+  const staleSession = validAssignmentActor({ access: { validAfter: 201 } });
+  assert.throws(() => assertLeadAssignmentActorCurrent(staleSession.user, staleSession.access, staleSession.staffRole), forbidden);
+
+  const inactiveRole = validAssignmentActor({ staffRole: { active: false } });
+  assert.throws(() => assertLeadAssignmentActorCurrent(inactiveRole.user, inactiveRole.access, inactiveRole.staffRole), forbidden);
+});
+
+test('assignment actor must retain the dedicated permission in the current role document', () => {
+  const actor = validAssignmentActor({ staffRole: { permissions: { 'leads.assign_staff': false } } });
+  assert.throws(() => assertLeadAssignmentActorCurrent(actor.user, actor.access, actor.staffRole), forbidden);
+});
 
 test('dedicated lead assignment permission allows the assignment route', () => {
   const manager = assignmentManager();
