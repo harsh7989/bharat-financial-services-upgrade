@@ -6,7 +6,7 @@ import {
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc, or,
+  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc,
   serverTimestamp,
 } from 'firebase/firestore';
 
@@ -157,28 +157,81 @@ function normaliseLead(snap) {
 export function subscribeLeads(user, onData, onError) {
   if (!db || !user?.uid) return () => {};
   const ref = collection(db, 'leads');
-  let q;
-  if (user.rawRole === 'admin') {
-    q = query(ref);
-  } else if (user.rawRole === 'staff') {
+
+  if (user.rawRole === 'staff') {
     const scope = user.agentTypeScope || 'all';
     const scopeFilters = scope === 'all' ? [] : [where('agentType', '==', scope)];
+
     if (user.permissions?.includes('leads.read_all')) {
       // Apply programme scope before broad-read permission.
-      q = query(ref, ...scopeFilters);
-    } else if (user.permissions?.includes('leads.read_assigned')) {
-      q = query(ref, ...scopeFilters, or(
-        where('ownerUid', '==', user.uid),
-        where('assignedStaffUids', 'array-contains', user.uid)
-      ));
-    } else return () => {};
-  } else {
-    q = query(ref, where('ownerUid', '==', user.uid));
+      const allLeadsQuery = query(ref, ...scopeFilters);
+      return onSnapshot(allLeadsQuery, { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache) return;
+        onData(snapshot.docs.map(normaliseLead));
+      }, onError);
+    }
+
+    if (user.permissions?.includes('leads.read_assigned')) {
+      // Keep owner and explicit-assignment reads separate. Each query directly
+      // expresses one allowed branch of staffCanReadLead() rather than relying
+      // on a compound OR query for Firestore rule evaluation.
+      let ownerDocs = [];
+      let assignedDocs = [];
+      let ownerReady = false;
+      let assignedReady = false;
+
+      const publishAuthorizedLeads = () => {
+        if (!ownerReady || !assignedReady) return;
+        const byId = new Map();
+        for (const lead of ownerDocs) byId.set(lead.id, lead);
+        for (const lead of assignedDocs) byId.set(lead.id, lead);
+        onData([...byId.values()]);
+      };
+
+      const listenToScopedQuery = (leadQuery, setDocs, setReady) => onSnapshot(
+        leadQuery,
+        { includeMetadataChanges: true },
+        snapshot => {
+          if (snapshot.metadata.fromCache) return;
+          setDocs(snapshot.docs.map(normaliseLead));
+          setReady(true);
+          publishAuthorizedLeads();
+        },
+        error => {
+          if (error?.code === 'permission-denied') {
+            // A denied optional branch is not a user-facing warning. Rules
+            // remain authoritative; publish only records from an authorized
+            // branch of this account's lead query.
+            setDocs([]);
+            setReady(true);
+            publishAuthorizedLeads();
+            return;
+          }
+          onError(error);
+        }
+      );
+
+      const ownerQuery = query(ref, ...scopeFilters, where('ownerUid', '==', user.uid));
+      const assignedQuery = query(ref, ...scopeFilters, where('assignedStaffUids', 'array-contains', user.uid));
+      const stopOwner = listenToScopedQuery(ownerQuery, value => { ownerDocs = value; }, () => { ownerReady = true; });
+      const stopAssigned = listenToScopedQuery(assignedQuery, value => { assignedDocs = value; }, () => { assignedReady = true; });
+
+      return () => {
+        stopOwner();
+        stopAssigned();
+      };
+    }
+
+    return () => {};
   }
+
+  const userLeadsQuery = user.rawRole === 'admin'
+    ? query(ref)
+    : query(ref, where('ownerUid', '==', user.uid));
+
   // Ignore local-cache results until the server has confirmed this exact
-  // user's current query. This prevents a prior account's cached leads from
-  // appearing during an account switch or while access is being revalidated.
-  return onSnapshot(q, { includeMetadataChanges: true }, snapshot => {
+  // user's current query. Cached data from another account is never rendered.
+  return onSnapshot(userLeadsQuery, { includeMetadataChanges: true }, snapshot => {
     if (snapshot.metadata.fromCache) return;
     onData(snapshot.docs.map(normaliseLead));
   }, onError);

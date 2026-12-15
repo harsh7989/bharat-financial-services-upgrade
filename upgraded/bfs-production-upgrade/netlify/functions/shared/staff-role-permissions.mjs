@@ -22,3 +22,8 @@ export function withEffectiveStaffPermissions(role) {
   }
   return changed ? { ...role, permissions } : role;
 }
+
+/** Apply the same effective-permission policy to role-list API responses. */
+export function withEffectiveStaffPermissionsForList(roles) {
+  return Array.isArray(roles) ? roles.map(withEffectiveStaffPermissions) : [];
+}

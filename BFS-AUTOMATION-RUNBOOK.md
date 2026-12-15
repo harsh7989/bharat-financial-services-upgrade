@@ -203,3 +203,10 @@ Bootstrap limitation: the issue_comment workflow must exist on main before it ca
 
 A configured workflow is not proof of a successful provider operation. CI is not Firebase deployment, Netlify production deploy, Cashfree settlement, Tigris backup/restore or live login verification.
 
+
+
+### Staff lead-list permissions and role summaries
+
+The Verification Officer and other assigned-only roles load their own leads and explicitly assigned leads through separate Firestore queries on ownerUid and assignedStaffUids. This keeps each query aligned with the corresponding Firestore security-rule branch. Local-cache snapshots are not rendered until the server has confirmed access. A permission-denied result is never shown as a technical warning to staff or agents; Firestore rules remain authoritative, and only authorized query results are displayed. Non-permission load failures use a generic retry message.
+
+The admin-staff-access role-list response applies the same read-only effective built-in permission policy used by authorization. Staff & Permissions role cards therefore show leads.assign_staff for built-in Business Administrator and Operations Manager roles even when their persisted role documents predate the policy; custom roles are unchanged.

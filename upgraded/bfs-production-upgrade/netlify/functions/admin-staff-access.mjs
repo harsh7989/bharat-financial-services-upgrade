@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { nextStaffValidAfter } from './shared/staff-session.mjs';
 import { adminAuth, db, FieldValue } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
+import { withEffectiveStaffPermissionsForList } from './shared/staff-role-permissions.mjs';
 import {
   canAssignStaffRole,
   ensureDefaultStaffRoles,
@@ -204,9 +205,9 @@ export default async request => {
 
     if (request.method === 'GET') {
       const roleSnap = await db.collection('staffRoles').get();
-      const roles = roleSnap.docs
+      const roles = withEffectiveStaffPermissionsForList(roleSnap.docs
         .map(doc => ({ id: doc.id, ...doc.data() }))
-        .filter(role => role.active !== false)
+        .filter(role => role.active !== false))
         .sort((a, b) => String(a.name).localeCompare(String(b.name)));
       const users = can(actor, 'staff.read') || can(actor, 'staff.manage')
         ? await getManagedAccounts()
