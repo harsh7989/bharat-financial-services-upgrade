@@ -100,6 +100,18 @@ test('active verified Banking Sales employee can be assigned to a Banking Sales 
   assert.equal(assertLeadAssigneeEligible(employee, lead({ agentType: 'sales' })), true);
 });
 
+test('employees with company-wide lead access do not need or receive explicit assignments', () => {
+  const companyWide = eligibleEmployee({
+    staffRole: {
+      id: 'lead_manager',
+      active: true,
+      agentTypeScope: 'all',
+      permissions: { 'leads.read_assigned': true, 'leads.read_all': true },
+    },
+  });
+  assert.throws(() => assertLeadAssigneeEligible(companyWide, lead()), conflict);
+});
+
 test('programme scope prevents assigning CSC-only or Sales-only employees to the wrong programme', () => {
   const salesOnly = eligibleEmployee({
     accessRoleId: 'sales_manager',
