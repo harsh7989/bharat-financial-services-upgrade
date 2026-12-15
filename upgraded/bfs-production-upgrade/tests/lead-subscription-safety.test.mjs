@@ -44,3 +44,11 @@ test('lead creation atomically commits idempotency record, lead, notification an
   assert.doesNotMatch(source, /await db\.collection\('notifications'\)\.add/);
   assert.doesNotMatch(source, /await audit\(user, 'lead\.created'/);
 });
+
+test('lead submit uses one retry key per unchanged form and validates real Indian mobile digits', async () => {
+  const source = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.match(source, /leadCreateRequestRef=useRef\(\{fingerprint:'',key:''\}\)/);
+  assert.match(source, /fingerprint=JSON\.stringify\(payload\)/);
+  assert.match(source, /idempotencyKey:leadCreateRequestRef\.current\.key/);
+  assert.match(source, /\^\[6-9\]\\d\{9\}\$/);
+});

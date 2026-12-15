@@ -121,8 +121,8 @@ function App(){
  const logout=async()=>{try{await logoutUser();setUser(null);setSelected(null);setView('overview');setStartApplicantFlow(false);setApplicationOpen('');}catch(e){setToast(e.message);}};
  const addLead=async e=>{
   e.preventDefault();
-  if(!/^[6-9]\\d{9}$/.test(form.mobile)){setToast('Enter a valid 10-digit Indian mobile number.');return}
-  if(form.alt&&!/^[6-9]\\d{9}$/.test(form.alt)){setToast('Alternate mobile number must be 10 digits.');return}
+  if(!/^[6-9]\d{9}$/.test(form.mobile)){setToast('Enter a valid 10-digit Indian mobile number.');return}
+  if(form.alt&&!/^[6-9]\d{9}$/.test(form.alt)){setToast('Alternate mobile number must be 10 digits.');return}
   const payload={...form,name:form.name.trim(),amount:Number(form.amount),income:Number(form.income)||0};
   const fingerprint=JSON.stringify(payload);
   if(leadCreateRequestRef.current.fingerprint!==fingerprint){
