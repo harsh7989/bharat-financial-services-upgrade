@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { adminAuth, db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
-import { assertLeadAssigneeEligible, assertStaffLeadAccess, validateLeadAssigneeUids } from './shared/access-control.mjs';
+import { assertLeadAssigneeEligible, assertStaffLeadAccess, assertStaffRoutePermission, validateLeadAssigneeUids } from './shared/access-control.mjs';
 import { getStaffRole } from './shared/staff-access.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { staffAuthTimeIsFresh } from './shared/staff-session.mjs';
