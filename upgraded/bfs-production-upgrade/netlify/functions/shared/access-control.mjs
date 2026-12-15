@@ -13,6 +13,7 @@ const STAFF_ROUTE_PERMISSIONS = {
   'list-telephone-verifications': ['verification.read'],
   'create-lead': ['leads.create'],
   'update-lead': ['leads.update_all', 'leads.update_assigned'],
+  'manage-lead-assignment': ['leads.assign_staff'],
   'list-lead-files': ['files.read'],
   'create-upload-url': ['files.upload'],
   'confirm-upload': ['files.upload'],
@@ -49,6 +50,52 @@ export function assertStaffRoutePermission(user, routeName) {
   const permissions = user.staffRole?.permissions || {};
   if (!required || !required.some(permission => permissions[permission] === true)) {
     throw denied();
+  }
+  return true;
+}
+
+
+export function validateLeadAssigneeUids(value) {
+  if (!Array.isArray(value)) {
+    throw Object.assign(new Error('Choose a valid list of employee assignments.'), { status: 400 });
+  }
+  if (value.length > 10) {
+    throw Object.assign(new Error('A lead can be assigned to at most 10 employees.'), { status: 400 });
+  }
+  const ids = value.map(uid => typeof uid === 'string' ? uid.trim() : '');
+  if (ids.some(uid => !uid || uid.length > 128)) {
+    throw Object.assign(new Error('One or more employee IDs are invalid.'), { status: 400 });
+  }
+  if (new Set(ids).size !== ids.length) {
+    throw Object.assign(new Error('An employee can only be assigned once to the same lead.'), { status: 400 });
+  }
+  return ids;
+}
+
+export function assertLeadAssigneeEligible(target, lead) {
+  const accessIsCurrent = target?.accessActive === true
+    && typeof target.accessRoleId === 'string'
+    && target.accessRoleId.length > 0
+    && target.accessRoleId === target.claimsStaffRoleId;
+
+  if (target?.authRole !== 'staff'
+    || target.disabled === true
+    || target.emailVerified !== true
+    || !accessIsCurrent
+    || target.staffRole?.id !== target.accessRoleId
+    || target.staffRole?.active === false) {
+    throw Object.assign(new Error('Only active, verified employee accounts can be assigned to a lead.'), { status: 409 });
+  }
+
+  const permissions = target.staffRole?.permissions || {};
+  if (permissions['leads.read_assigned'] !== true && permissions['leads.read_all'] !== true) {
+    throw Object.assign(new Error('The selected employee does not have permission to view customer leads.'), { status: 409 });
+  }
+
+  const targetScope = target.staffRole?.agentTypeScope || 'none';
+  const leadScope = lead?.agentType === 'sales' ? 'sales' : 'csc';
+  if (targetScope !== 'all' && targetScope !== leadScope) {
+    throw Object.assign(new Error('The selected employee is not authorised for this lead’s programme.'), { status: 409 });
   }
   return true;
 }
