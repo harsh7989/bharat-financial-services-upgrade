@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiRequest } from './firebase';
 import { Share2, Copy, MessageCircle, Download, Upload, Trash2, FileText, Image as ImageIcon, ShieldCheck, RefreshCw, FileDown, Eye, Replace } from 'lucide-react';
 
@@ -37,6 +37,7 @@ export default function LeadTools({lead,user,onToast}) {
   const [verificationRemarks,setVerificationRemarks]=useState('');
   const [history,setHistory]=useState([]);
   const [working,setWorking]=useState(false);
+  const verificationSubmissionRef=useRef({fingerprint:'',key:''});
   const canReadVerification = user.role === 'admin' || user.permissions?.includes('verification.read');
   const canManageVerificationQuestions = user.role === 'admin' || user.permissions?.includes('verification.manage_questions');
   const canCreateVerification = user.role === 'admin' || user.permissions?.includes('verification.create');
@@ -204,10 +205,23 @@ export default function LeadTools({lead,user,onToast}) {
     event.preventDefault();
     const missing=questions.filter(q=>!answers[q.id]?.answer);
     if(missing.length){onToast(`Answer all questions. Missing: ${missing[0].label}`);return;}
+    const payload={
+      leadId:lead.id,
+      status:verificationStatus,
+      remarks:verificationRemarks,
+      answers:questions.map(q=>({questionId:q.id,answer:answers[q.id].answer,remarks:answers[q.id].remarks||''})),
+    };
+    const fingerprint=JSON.stringify(payload);
+    if(verificationSubmissionRef.current.fingerprint!==fingerprint){
+      const randomId=window.crypto?.randomUUID?.()||('verification-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+      verificationSubmissionRef.current={fingerprint,key:randomId};
+    }
     setWorking(true);
     try{
-      await apiRequest('save-telephone-verification',{method:'POST',body:{leadId:lead.id,status:verificationStatus,remarks:verificationRemarks,answers:questions.map(q=>({questionId:q.id,answer:answers[q.id].answer,remarks:answers[q.id].remarks||''}))}});
-      onToast('Telephone verification saved as a new history record.');setAnswers({});setVerificationRemarks('');await refreshVerification();
+      await apiRequest('save-telephone-verification',{method:'POST',body:{...payload,submissionId:verificationSubmissionRef.current.key}});
+      verificationSubmissionRef.current={fingerprint:'',key:''};
+      onToast('Telephone verification saved as a new history record.');
+      setAnswers({});setVerificationRemarks('');await refreshVerification();
     }catch(e){onToast(e.message);}
     finally{setWorking(false);}
   }
