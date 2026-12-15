@@ -8,13 +8,11 @@ test('lead subscriptions wait for server-confirmed snapshots', async () => {
   assert.match(source, /if\s*\(snapshot\.metadata\.fromCache\)\s*return/);
 });
 
-test('assigned staff leads use separate owner and assignment queries instead of a compound OR', async () => {
+test('assigned staff leads use one programme-scoped owner-or-assignment query', async () => {
   const source = await readFile(new URL('../src/firebase.js', import.meta.url), 'utf8');
-  assert.match(source, /where\('ownerUid',\s*'==',\s*user\.uid\)/);
-  assert.match(source, /where\('assignedStaffUids',\s*'array-contains',\s*user\.uid\)/);
-  assert.doesNotMatch(source, /\bor\s*\(/);
-  assert.match(source, /error\?\.code === 'permission-denied'/);
-  assert.match(source, /setDocs\(\[\]\);\s*setReady\(true\);\s*publishAuthorizedLeads\(\)/);
+  assert.match(source, /\bor,\s*\n\s*serverTimestamp/);
+  assert.match(source, /query\(ref, \.\.\.scopeFilters, or\([\s\S]*where\('ownerUid',\s*'==',\s*user\.uid\)[\s\S]*where\('assignedStaffUids',\s*'array-contains',\s*user\.uid\)[\s\S]*\)\)/);
+  assert.doesNotMatch(source, /ownerReady|assignedReady|publishAuthorizedLeads/);
 });
 
 test('account changes clear the previous employee lead list and hide authorization details', async () => {

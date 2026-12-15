@@ -6,7 +6,7 @@ import {
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc,
+  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc, or,
   serverTimestamp,
 } from 'firebase/firestore';
 
@@ -172,54 +172,19 @@ export function subscribeLeads(user, onData, onError) {
     }
 
     if (user.permissions?.includes('leads.read_assigned')) {
-      // Keep owner and explicit-assignment reads separate. Each query directly
-      // expresses one allowed branch of staffCanReadLead() rather than relying
-      // on a compound OR query for Firestore rule evaluation.
-      let ownerDocs = [];
-      let assignedDocs = [];
-      let ownerReady = false;
-      let assignedReady = false;
-
-      const publishAuthorizedLeads = () => {
-        if (!ownerReady || !assignedReady) return;
-        const byId = new Map();
-        for (const lead of ownerDocs) byId.set(lead.id, lead);
-        for (const lead of assignedDocs) byId.set(lead.id, lead);
-        onData([...byId.values()]);
-      };
-
-      const listenToScopedQuery = (leadQuery, setDocs, setReady) => onSnapshot(
-        leadQuery,
-        { includeMetadataChanges: true },
-        snapshot => {
-          if (snapshot.metadata.fromCache) return;
-          setDocs(snapshot.docs.map(normaliseLead));
-          setReady(true);
-          publishAuthorizedLeads();
-        },
-        error => {
-          if (error?.code === 'permission-denied') {
-            // A denied optional branch is not a user-facing warning. Rules
-            // remain authoritative; publish only records from an authorized
-            // branch of this account's lead query.
-            setDocs([]);
-            setReady(true);
-            publishAuthorizedLeads();
-            return;
-          }
-          onError(error);
-        }
-      );
-
-      const ownerQuery = query(ref, ...scopeFilters, where('ownerUid', '==', user.uid));
-      const assignedQuery = query(ref, ...scopeFilters, where('assignedStaffUids', 'array-contains', user.uid));
-      const stopOwner = listenToScopedQuery(ownerQuery, value => { ownerDocs = value; }, () => { ownerReady = true; });
-      const stopAssigned = listenToScopedQuery(assignedQuery, value => { assignedDocs = value; }, () => { assignedReady = true; });
-
-      return () => {
-        stopOwner();
-        stopAssigned();
-      };
+      // Keep owner and explicit assignments in one Firestore OR query. The
+      // previous split-listener implementation could suppress an otherwise
+      // successful assigned-lead result while waiting for both listeners.
+      // Programme scope remains part of the same query, and Firestore rules
+      // remain the authority for every returned document.
+      const assignedLeadsQuery = query(ref, ...scopeFilters, or(
+        where('ownerUid', '==', user.uid),
+        where('assignedStaffUids', 'array-contains', user.uid)
+      ));
+      return onSnapshot(assignedLeadsQuery, { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache) return;
+        onData(snapshot.docs.map(normaliseLead));
+      }, onError);
     }
 
     return () => {};
