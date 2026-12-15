@@ -169,6 +169,7 @@ export function subscribeLeads(user, onData, onError) {
     // themselves closed. Refresh periodically so assignments remain current.
     let active = true;
     let inFlight = false;
+    let refreshTimer = null;
     const refresh = async () => {
       if (!active || inFlight) return;
       inFlight = true;
@@ -176,13 +177,19 @@ export function subscribeLeads(user, onData, onError) {
         const result = await apiRequest('list-workspace-leads');
         if (active) onData(Array.isArray(result.leads) ? result.leads : []);
       } catch (error) {
-        if (active) onError(error);
+        if (active) {
+          onError(error);
+          if (error.status === 401 || error.status === 403) {
+            active = false;
+            if (refreshTimer) clearInterval(refreshTimer);
+          }
+        }
       } finally {
         inFlight = false;
       }
     };
+    refreshTimer = setInterval(refresh, 15000);
     void refresh();
-    const refreshTimer = setInterval(refresh, 15000);
     return () => {
       active = false;
       clearInterval(refreshTimer);
@@ -228,7 +235,9 @@ export async function apiRequest(functionName, { method = 'GET', body, query: qu
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    throw Object.assign(new Error(payload.error || `Request failed (${response.status}).`), { status: response.status });
+  }
   return payload;
 }
 export const writeLead = (lead) => apiRequest('create-lead', { method:'POST', body:lead });

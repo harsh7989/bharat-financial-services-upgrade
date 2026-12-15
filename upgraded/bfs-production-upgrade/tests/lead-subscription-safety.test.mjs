@@ -13,6 +13,8 @@ test('staff lead lists use the authenticated server endpoint instead of client F
   assert.match(source, /apiRequest\('list-workspace-leads'\)/);
   assert.match(source, /if \(!user\.permissions\?\.includes\('leads\.read_all'\) && !user\.permissions\?\.includes\('leads\.read_assigned'\)\)\s*\{\s*return \(\) => \{\};/);
   assert.match(source, /setInterval\(refresh,\s*15000\)/);
+  assert.match(source, /error\.status === 401 \|\| error\.status === 403/);
+  assert.match(source, /refreshTimer\) clearInterval\(refreshTimer\)/);
   assert.doesNotMatch(source, /\bor\s*\(/);
 });
 
@@ -27,4 +29,5 @@ test('account changes clear the previous employee lead list and hide Firestore a
   const source = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.match(source, /if\(identityChanged\)\{setLeads\(\[\]\);setSelected\(null\);setLeadsReady\(false\);\}/);
   assert.doesNotMatch(source, /Firestore denied the server query/);
+  assert.match(source, /if\(user\.rawRole==='staff'\)setLeads\(\[\]\)/);
 });
