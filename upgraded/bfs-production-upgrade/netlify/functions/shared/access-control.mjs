@@ -89,6 +89,26 @@ export function assertCurrentStaffLeadMutation(user, access, staffRole, lead, re
   return assertStaffLeadAccess({ ...user, staffRole: effectiveRole }, lead, requiredPermission);
 }
 
+
+export function assertCurrentStaffApplicationReview(user, access, staffRole, application, requiredPermission = 'applications.review') {
+  const effectiveRole = withEffectiveStaffPermissions(staffRole);
+  if (user?.role !== 'staff'
+    || !user.staffRoleId
+    || access?.active !== true
+    || access.roleId !== user.staffRoleId
+    || effectiveRole?.id !== user.staffRoleId
+    || effectiveRole?.active !== true
+    || !staffAuthTimeIsFresh(user.claims?.auth_time, access.validAfter)
+    || effectiveRole.permissions?.[requiredPermission] !== true) {
+    throw denied('Your current staff session or application-review permission is no longer valid. Sign in again or contact the Business Administrator.');
+  }
+  const scope = effectiveRole.agentTypeScope || 'none';
+  if (scope !== 'all' && normalizeAgentType(application?.agentType) !== scope) {
+    throw denied('This application belongs to a different agent programme.');
+  }
+  return true;
+}
+
 export function validateLeadAssigneeUids(value) {
   if (!Array.isArray(value)) {
     throw Object.assign(new Error('Choose a valid list of employee assignments.'), { status: 400 });

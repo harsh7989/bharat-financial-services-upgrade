@@ -279,3 +279,25 @@ test('assigned-staff lead updates are denied when assignment is revoked before t
     user, { ...access, active: false }, role, lead({ assignedStaffUids: ['verification-uid'] }), 'leads.update_assigned'
   ), forbidden);
 });
+
+test('application reviewers need a fresh active session, live review grant and matching programme inside the transaction', async () => {
+  const { assertCurrentStaffApplicationReview } = await import('../netlify/functions/shared/access-control.mjs');
+  const user = {
+    uid: 'reviewer-uid',
+    role: 'staff',
+    staffRoleId: 'operations_manager',
+    claims: { auth_time: 200 },
+  };
+  const access = { active: true, roleId: 'operations_manager', validAfter: 199 };
+  const role = {
+    id: 'operations_manager',
+    active: true,
+    agentTypeScope: 'all',
+    permissions: { 'applications.review': true },
+  };
+  assert.equal(assertCurrentStaffApplicationReview(user, access, role, { agentType: 'csc' }), true);
+  assert.throws(() => assertCurrentStaffApplicationReview(user, { ...access, active: false }, role, { agentType: 'csc' }), forbidden);
+  assert.throws(() => assertCurrentStaffApplicationReview(user, access, { ...role, active: false }, { agentType: 'csc' }), forbidden);
+  assert.throws(() => assertCurrentStaffApplicationReview(user, access, { ...role, permissions: {} }, { agentType: 'csc' }), forbidden);
+  assert.throws(() => assertCurrentStaffApplicationReview(user, access, { ...role, agentTypeScope: 'sales' }, { agentType: 'csc' }), forbidden);
+});

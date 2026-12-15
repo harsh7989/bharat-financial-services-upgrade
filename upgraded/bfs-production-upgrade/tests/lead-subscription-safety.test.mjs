@@ -31,3 +31,16 @@ test('account changes clear the previous employee lead list and hide Firestore a
   assert.doesNotMatch(source, /Firestore denied the server query/);
   assert.match(source, /if\(user\.rawRole==='staff'\)setLeads\(\[\]\)/);
 });
+
+test('lead creation atomically commits idempotency record, lead, notification and audit entry', async () => {
+  const source = await readFile(new URL('../netlify/functions/create-lead.mjs', import.meta.url), 'utf8');
+  assert.match(source, /validateLeadCreateIdempotencyKey\(body\.idempotencyKey\)/);
+  assert.match(source, /db\.runTransaction\(async tx/);
+  assert.match(source, /tx\.create\(leadRef, data\)/);
+  assert.match(source, /tx\.create\(notificationRef/);
+  assert.match(source, /tx\.create\(auditRef/);
+  assert.match(source, /tx\.create\(idempotencyRef/);
+  assert.match(source, /existing\.requestHash !== requestHash/);
+  assert.doesNotMatch(source, /await db\.collection\('notifications'\)\.add/);
+  assert.doesNotMatch(source, /await audit\(user, 'lead\.created'/);
+});

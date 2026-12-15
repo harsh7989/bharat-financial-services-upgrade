@@ -7,7 +7,25 @@ import { rateLimit } from './shared/rate-limit.mjs';
 import { reconcileCashfreePaymentLink } from './shared/cashfree-payment-links.mjs';
 import { normalizeAgentType, agentTypeLabel } from './shared/agent-types.mjs';
 import { assertApplicationTypeAccess } from './shared/staff-access.mjs';
+import { assertCurrentStaffApplicationReview } from './shared/access-control.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
+
+function assertReviewerCurrent(admin, application, accessSnapshot, roleSnapshot, ownerMarkerSnapshot) {
+  if (admin.role === 'staff') {
+    if (!accessSnapshot?.exists || !roleSnapshot?.exists) {
+      throw Object.assign(new Error('Your staff access has changed. Sign in again.'), { status: 403 });
+    }
+    assertCurrentStaffApplicationReview(
+      admin,
+      accessSnapshot.data(),
+      { id: roleSnapshot.id, ...roleSnapshot.data() },
+      application,
+      'applications.review',
+    );
+  } else if (admin.role === 'admin' && ownerMarkerSnapshot?.data()?.uid !== admin.uid) {
+    throw Object.assign(new Error('System Owner access changed. Sign in again.'), { status: 403 });
+  }
+}
 
 export default async request => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
@@ -76,6 +94,9 @@ export default async request => {
     }
 
     const historyRef = appRef.collection('reviewHistory').doc();
+    const reviewerAccessRef = admin.role === 'staff' ? db.collection('staffAccess').doc(admin.uid) : null;
+    const reviewerRoleRef = admin.role === 'staff' ? db.collection('staffRoles').doc(admin.staffRoleId) : null;
+    const reviewerOwnerMarkerRef = admin.role === 'admin' ? db.collection('settings').doc('adminBootstrap') : null;
     let notification = null;
     let subject = '';
     let emailText = '';
@@ -85,10 +106,22 @@ export default async request => {
       const message = safeString(body.message, 1000);
       if (!message) return badRequest('Enter the additional information required.');
       await db.runTransaction(async tx => {
-        const fresh = await tx.get(appRef);
-        if (!fresh.exists || !['manual_verification_pending', 'additional_information_requested'].includes(fresh.data().status)) {
-          throw Object.assign(new Error('This application is no longer awaiting review.'), { status: 409 });
+        const reads = [tx.get(appRef)];
+        if (reviewerAccessRef) reads.push(tx.get(reviewerAccessRef), tx.get(reviewerRoleRef));
+        if (reviewerOwnerMarkerRef) reads.push(tx.get(reviewerOwnerMarkerRef));
+        const snapshots = await Promise.all(reads);
+        const fresh = snapshots[0];
+        const accessSnapshot = reviewerAccessRef ? snapshots[1] : null;
+        const roleSnapshot = reviewerRoleRef ? snapshots[2] : null;
+        const ownerMarkerSnapshot = reviewerOwnerMarkerRef ? snapshots[1] : null;
+        if (!fresh.exists
+          || fresh.data().uid !== initialApp.uid
+          || normalizeAgentType(fresh.data().agentType) !== agentType
+          || fresh.data().accountClaimStatus === 'pending'
+          || !['manual_verification_pending', 'additional_information_requested'].includes(fresh.data().status)) {
+          throw Object.assign(new Error('This application is no longer awaiting review or its candidate details changed.'), { status: 409 });
         }
+        assertReviewerCurrent(admin, fresh.data(), accessSnapshot, roleSnapshot, ownerMarkerSnapshot);
         tx.update(appRef, {
           status: 'additional_information_requested', additionalInformationRequest: message,
           updatedAt: FieldValue.serverTimestamp(),
@@ -109,10 +142,22 @@ export default async request => {
       const reason = safeString(body.reason, 1000);
       if (!reason) return badRequest('A rejection reason is required.');
       await db.runTransaction(async tx => {
-        const fresh = await tx.get(appRef);
-        if (!fresh.exists || !['manual_verification_pending', 'additional_information_requested'].includes(fresh.data().status)) {
-          throw Object.assign(new Error('Only applications awaiting manual review can be rejected.'), { status: 409 });
+        const reads = [tx.get(appRef)];
+        if (reviewerAccessRef) reads.push(tx.get(reviewerAccessRef), tx.get(reviewerRoleRef));
+        if (reviewerOwnerMarkerRef) reads.push(tx.get(reviewerOwnerMarkerRef));
+        const snapshots = await Promise.all(reads);
+        const fresh = snapshots[0];
+        const accessSnapshot = reviewerAccessRef ? snapshots[1] : null;
+        const roleSnapshot = reviewerRoleRef ? snapshots[2] : null;
+        const ownerMarkerSnapshot = reviewerOwnerMarkerRef ? snapshots[1] : null;
+        if (!fresh.exists
+          || fresh.data().uid !== initialApp.uid
+          || normalizeAgentType(fresh.data().agentType) !== agentType
+          || fresh.data().accountClaimStatus === 'pending'
+          || !['manual_verification_pending', 'additional_information_requested'].includes(fresh.data().status)) {
+          throw Object.assign(new Error('Only unchanged applications awaiting manual review can be rejected.'), { status: 409 });
         }
+        assertReviewerCurrent(admin, fresh.data(), accessSnapshot, roleSnapshot, ownerMarkerSnapshot);
         tx.update(appRef, {
           status: 'rejected', rejectionReason: reason, reviewedByUid: admin.uid,
           reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
@@ -143,7 +188,14 @@ export default async request => {
       const userProfileRef = db.collection('users').doc(initialApp.uid);
 
       await db.runTransaction(async tx => {
-        const freshApp = await tx.get(appRef);
+        const reads = [tx.get(appRef)];
+        if (reviewerAccessRef) reads.push(tx.get(reviewerAccessRef), tx.get(reviewerRoleRef));
+        if (reviewerOwnerMarkerRef) reads.push(tx.get(reviewerOwnerMarkerRef));
+        const snapshots = await Promise.all(reads);
+        const freshApp = snapshots[0];
+        const accessSnapshot = reviewerAccessRef ? snapshots[1] : null;
+        const roleSnapshot = reviewerRoleRef ? snapshots[2] : null;
+        const ownerMarkerSnapshot = reviewerOwnerMarkerRef ? snapshots[1] : null;
         if (
           !freshApp.exists ||
           freshApp.data().status !== 'manual_verification_pending' ||
@@ -152,6 +204,8 @@ export default async request => {
         ) {
           throw Object.assign(new Error('The application, candidate account or agent programme changed. Refresh before approving.'), { status: 409 });
         }
+
+        assertReviewerCurrent(admin, freshApp.data(), accessSnapshot, roleSnapshot, ownerMarkerSnapshot);
 
         if (paymentRequired) {
           const paymentRecordRef = paymentRef || externalPaymentRef;
