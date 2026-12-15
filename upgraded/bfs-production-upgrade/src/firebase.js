@@ -175,7 +175,13 @@ export function subscribeLeads(user, onData, onError) {
   } else {
     q = query(ref, where('ownerUid', '==', user.uid));
   }
-  return onSnapshot(q, snapshot => onData(snapshot.docs.map(normaliseLead)), onError);
+  // Ignore local-cache results until the server has confirmed this exact
+  // user's current query. This prevents a prior account's cached leads from
+  // appearing during an account switch or while access is being revalidated.
+  return onSnapshot(q, { includeMetadataChanges: true }, snapshot => {
+    if (snapshot.metadata.fromCache) return;
+    onData(snapshot.docs.map(normaliseLead));
+  }, onError);
 }
 export function subscribeNotifications(user, onData, onError) {
   if (!db || !user?.uid) return () => {};
