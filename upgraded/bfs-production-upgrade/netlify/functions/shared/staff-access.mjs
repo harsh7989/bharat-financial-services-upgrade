@@ -6,6 +6,7 @@ export const PERMISSION_CATALOG = [
   { id: 'leads.read_assigned', group: 'Customer leads', label: 'View assigned leads', description: 'Read only leads assigned to this employee or created by them.' },
   { id: 'leads.create', group: 'Customer leads', label: 'Create leads', description: 'Create customer lead records.' },
   { id: 'leads.update_all', group: 'Customer leads', label: 'Update all leads', description: 'Update status and permitted fields on all leads.' },
+  { id: 'leads.assign_staff', group: 'Customer leads', label: 'Assign leads to employees', description: 'Assign and reassign accessible customer leads to active employees within programme scope.' },
   { id: 'leads.update_assigned', group: 'Customer leads', label: 'Update assigned leads', description: 'Update status and permitted fields only on assigned leads.' },
   { id: 'applications.read', group: 'Agent applications', label: 'View agent applications', description: 'View applications within the assigned programme scope.' },
   { id: 'applications.create', group: 'Agent applications', label: 'Create candidate records', description: 'Create a manual candidate application.' },
@@ -38,7 +39,7 @@ const DEFAULT_STAFF_ROLES = [
     id: 'operations_manager', name: 'Operations Manager',
     description: 'Oversees lead operations, agent onboarding, application reviews and day-to-day verification across the company.',
     agentTypeScope: 'all', leadScope: 'all',
-    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','applications.read','applications.create','applications.review','applications.invitations','payments.read','verification.read','verification.create','files.read','files.upload','files.delete'),
+    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','leads.assign_staff','applications.read','applications.create','applications.review','applications.invitations','payments.read','verification.read','verification.create','files.read','files.upload','files.delete'),
   },
   {
     id: 'lead_manager', name: 'Lead Manager',
@@ -126,7 +127,23 @@ export async function getStaffRole(roleId) {
   if (!/^[a-z][a-z0-9_-]{1,49}$/.test(String(roleId || ''))) return null;
   const snap = await db.collection('staffRoles').doc(roleId).get();
   if (!snap.exists || snap.data().active === false) return null;
-  return { id: snap.id, ...snap.data() };
+
+  let role = { id: snap.id, ...snap.data() };
+  // Add the new assignment permission to existing built-in operational roles
+  // without overwriting any other permission or custom role configuration.
+  if (role.builtIn === true
+    && ['business_admin', 'operations_manager'].includes(role.id)
+    && role.permissions?.['leads.assign_staff'] !== true) {
+    await snap.ref.update({
+      'permissions.leads.assign_staff': true,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    role = {
+      ...role,
+      permissions: { ...(role.permissions || {}), 'leads.assign_staff': true },
+    };
+  }
+  return role;
 }
 
 export function hasStaffPermission(user, permission) {
