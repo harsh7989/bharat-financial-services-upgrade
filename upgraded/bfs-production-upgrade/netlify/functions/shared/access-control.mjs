@@ -83,7 +83,7 @@ export function assertLeadAssigneeEligible(target, lead) {
     || target.emailVerified !== true
     || !accessIsCurrent
     || target.staffRole?.id !== target.accessRoleId
-    || target.staffRole?.active === false) {
+    || target.staffRole?.active !== true) {
     throw Object.assign(new Error('Only active, verified employee accounts can be assigned to a lead.'), { status: 409 });
   }
 
