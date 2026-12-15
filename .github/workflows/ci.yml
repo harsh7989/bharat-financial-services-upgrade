@@ -47,9 +47,10 @@ jobs:
         id: ci
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
           {
             echo "== npm ci";          npm ci
+            echo "== dependency audit (high and critical)"; npm audit --audit-level=high
             echo "== npm run check";   npm run check
             echo "== npm test";        npm test
             echo "== Firestore/Auth Emulator rules integration tests"
