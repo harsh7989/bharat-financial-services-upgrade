@@ -248,7 +248,7 @@ export default function LeadTools({lead,user,onToast}) {
     </div>
 
     {canAssignLead && <div className="bfs-assignment-panel">
-      <div className="bfs-tools-title"><div><h4>Assign employees</h4><p>Choose active employees who are authorised to view this lead’s programme.</p></div><ShieldCheck size={18}/></div>
+      <div className="bfs-tools-title"><div><h4>Assign employees</h4><p>Choose active employees with assigned-lead access for this programme.</p></div><ShieldCheck size={18}/></div>
       {assignmentLoading && <p className="bfs-empty">Loading eligible employees…</p>}
       {assignmentError && <p className="bfs-assignment-error" role="alert">{assignmentError}</p>}
       {!assignmentLoading && assignmentData && <>
