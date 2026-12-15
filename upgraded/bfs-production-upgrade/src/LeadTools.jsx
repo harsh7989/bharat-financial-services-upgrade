@@ -44,6 +44,72 @@ export default function LeadTools({lead,user,onToast}) {
   const canUploadDocuments = user.role === 'admin' || user.rawRole === 'agent' || (user.rawRole === 'staff' && user.permissions?.includes('files.read') && user.permissions?.includes('files.upload'));
   const canDeleteDocuments = user.role === 'admin' || (user.rawRole === 'staff' && user.permissions?.includes('files.read') && user.permissions?.includes('files.delete'));
   const canReplaceDocuments = user.role === 'admin' || (user.rawRole === 'staff' && canUploadDocuments && canDeleteDocuments);
+  const isBuiltInLeadAssignmentRole = ['operations_manager', 'business_admin'].includes(user.staffRoleId || user.staffRole?.id);
+  const canAssignLead = user.role === 'admin'
+    || user.permissions?.includes('leads.assign_staff')
+    || (isBuiltInLeadAssignmentRole
+      && user.permissions?.includes('leads.read_all')
+      && user.permissions?.includes('leads.update_all'));
+  const [assignmentData,setAssignmentData] = useState(null);
+  const [assignmentSelection,setAssignmentSelection] = useState([]);
+  const [assignmentLoading,setAssignmentLoading] = useState(false);
+  const [assignmentSaving,setAssignmentSaving] = useState(false);
+  const [assignmentError,setAssignmentError] = useState('');
+
+  useEffect(()=>{
+    if(!canAssignLead){
+      setAssignmentData(null);
+      setAssignmentSelection([]);
+      setAssignmentError('');
+      setAssignmentLoading(false);
+      return;
+    }
+    let active=true;
+    setAssignmentLoading(true);
+    setAssignmentError('');
+    apiRequest('manage-lead-assignment',{query:{leadId:lead.id}})
+      .then(result=>{
+        if(!active)return;
+        const assigned=Array.isArray(result.assignedStaffUids)?result.assignedStaffUids:[];
+        const eligible=Array.isArray(result.eligibleStaff)?result.eligibleStaff:[];
+        const eligibleIds=new Set(eligible.map(item=>item.uid));
+        setAssignmentData({...result,assignedStaffUids:assigned,eligibleStaff:eligible});
+        // Keep only currently eligible employees selected. Stale/inactive or
+        // out-of-scope assignments are shown separately and cleared on save.
+        setAssignmentSelection(assigned.filter(uid=>eligibleIds.has(uid)));
+      })
+      .catch(error=>{
+        if(active)setAssignmentError(error.message||'Could not load employee assignments.');
+      })
+      .finally(()=>{if(active)setAssignmentLoading(false);});
+    return ()=>{active=false;};
+  },[lead.id,user.uid,canAssignLead]);
+
+  const assignmentEligibleIds=new Set((assignmentData?.eligibleStaff||[]).map(item=>item.uid));
+  const staleAssignmentCount=(assignmentData?.assignedStaffUids||[]).filter(uid=>!assignmentEligibleIds.has(uid)).length;
+  const assignmentChanged=!!assignmentData
+    && (assignmentSelection.length!==(assignmentData.assignedStaffUids||[]).length
+      || assignmentSelection.some((uid,index)=>uid!==(assignmentData.assignedStaffUids||[])[index]));
+
+  async function saveLeadAssignments(){
+    if(!assignmentData)return;
+    setAssignmentSaving(true);
+    setAssignmentError('');
+    try{
+      const result=await apiRequest('manage-lead-assignment',{method:'POST',body:{
+        leadId:lead.id,
+        expectedAssignedStaffUids:assignmentData.assignedStaffUids,
+        assignedStaffUids:assignmentSelection,
+      }});
+      setAssignmentData(previous=>({...previous,assignedStaffUids:result.assignedStaffUids}));
+      setAssignmentSelection(result.assignedStaffUids);
+      onToast(result.message||'Lead assignments saved.');
+    }catch(error){
+      setAssignmentError(error.message||'Could not save lead assignments.');
+    }finally{
+      setAssignmentSaving(false);
+    }
+  }
 
   async function refreshFiles(){
     try { setFiles(await apiRequest('list-lead-files',{query:{leadId:lead.id}})); }
@@ -178,6 +244,39 @@ export default function LeadTools({lead,user,onToast}) {
       <button type="button" onClick={()=>share('copy-link')}><Copy size={16}/> Copy lead link</button>
       <button type="button" onClick={()=>share('native-share')}><Share2 size={16}/> Device share</button>
     </div>
+
+    {canAssignLead && <div className="bfs-assignment-panel">
+      <div className="bfs-tools-title"><div><h4>Assign employees</h4><p>Choose active employees who are authorised to view this lead’s programme.</p></div><ShieldCheck size={18}/></div>
+      {assignmentLoading && <p className="bfs-empty">Loading eligible employees…</p>}
+      {assignmentError && <p className="bfs-assignment-error" role="alert">{assignmentError}</p>}
+      {!assignmentLoading && assignmentData && <>
+        {assignmentData.eligibleStaff.length===0
+          ? <p className="bfs-empty">No active, verified employees with lead access are eligible for this programme.</p>
+          : <div className="bfs-assignee-list">
+            {assignmentData.eligibleStaff.map(employee=><label className="bfs-assignee-option" key={employee.uid}>
+              <input
+                type="checkbox"
+                checked={assignmentSelection.includes(employee.uid)}
+                disabled={assignmentSaving}
+                onChange={event=>{
+                  if(event.target.checked){
+                    if(assignmentSelection.length>=10){onToast('A lead can be assigned to at most 10 employees.');return;}
+                    setAssignmentSelection(current=>[...current,employee.uid].sort());
+                  }else{
+                    setAssignmentSelection(current=>current.filter(uid=>uid!==employee.uid));
+                  }
+                }}
+              />
+              <span><b>{employee.displayName}</b><small>{employee.email} · {employee.roleName}</small></span>
+            </label>)}
+          </div>}
+        {staleAssignmentCount>0 && <p className="bfs-assignment-warning">{staleAssignmentCount} existing assignment(s) are no longer active or eligible for this lead. They will be removed when you save.</p>}
+        <p className="bfs-assignment-note">Selected: {assignmentSelection.length} of 10. The lead creator retains access as record owner; this list controls additional employee assignments.</p>
+        <button type="button" className="bfs-action-primary" disabled={assignmentSaving||!assignmentChanged} onClick={saveLeadAssignments}>
+          {assignmentSaving?'Saving assignments…':'Save employee assignments'}
+        </button>
+      </>}
+    </div>}
 
     <div className="bfs-tools-title"><div><h4>Customer documents</h4><p>Files are stored privately and linked to {lead.id}.</p></div><FileText size={18}/></div>
     {canUploadDocuments && <div className="bfs-upload-controls">
