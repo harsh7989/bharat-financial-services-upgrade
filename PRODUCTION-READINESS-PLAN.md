@@ -3,7 +3,7 @@
 **Audit baseline:** 16 December 2026  
 **Application branch:** `production-upgrade-review`  
 **Working release PR:** #26, `feat/lead-staff-assignment`  
-**Audited PR head:** `83c012831e7ac7aeef9df77b768f8dce472d427f`  
+**Audited PR head:** `86c8779c1ca4365b6354abd31d74f68783792b64`  
 **Release decision:** **NO-GO for production deployment until the blocking checks below are complete.**
 
 This is a release checklist for the BFS customer-lead, agent-onboarding, verification, document and payment workflow. It records code-level work separately from live acceptance and provider/recovery evidence. A passing build is not proof that Firebase Rules, Cashfree, Filebase or restore operations work in the live environment.
@@ -13,6 +13,8 @@ This is a release checklist for the BFS customer-lead, agent-onboarding, verific
 On the audited PR head:
 
 - BFS CI passed: **96 Node tests, 0 failures**, source checks, server syntax checks and Vite production build.
+- The CI now runs the Firebase Auth and Firestore emulators; the real rules integration harness passed for active/suspended agents, staff assignment and programme scope, notifications, private notes and generated-file metadata.
+- `npm audit --audit-level=high` passed with **0 vulnerabilities** in the audited lockfile.
 - Backup PR validation passed its syntax/check/build workflow.
 - Netlify Deploy Preview reported success for the exact PR head.
 - PR #26 remains open and unmerged. No production deployment was made.
@@ -54,11 +56,10 @@ Use one newly created, clearly labelled test lead with fictional customer detail
 
 ### P0 — must be complete before production
 
-1. **Firestore Rules Emulator tests**
-   - The current `firestore-rules.test.mjs` includes source assertions; this does not compile and execute the rules against an emulator.
-   - Port or implement actual `@firebase/rules-unit-testing` coverage and run it in CI with the Firebase Emulator.
-   - Cover System Owner, active/suspended agent, active/stale staff, assigned/unassigned lead, wrong programme, notifications, verification questions, file subcollections, internal notes and final PDF restrictions.
-   - A rule that fails closed must fail the release workflow, not merely a text/regex assertion.
+1. **Firestore Rules Emulator tests — passed on the audited head**
+   - CI starts both Firebase Auth and Firestore emulators and executes `tests/firestore-rules-emulator.mjs`.
+   - The emulator run passed the active/suspended agent cases, agent notification denial, current/stale staff sessions, assigned/unassigned leads, programme scope, migration gate, admin-only notes, generated-file denial and notification access.
+   - Keep this emulator job mandatory for every rules change. Extend it when new collections or rule paths are added; the source assertions remain supplementary, not a replacement.
 
 2. **Six live acceptance tests**
    - Complete the table in section 2 on the exact preview commit that will be merged.
@@ -91,10 +92,9 @@ Use one newly created, clearly labelled test lead with fictional customer detail
 
 ### P1 — should be complete before a public launch
 
-7. **Security/dependency scanning**
-   - Add or verify CodeQL/SAST and dependency vulnerability scanning against the exact production lockfile.
-   - Review high/critical advisories and pin/upgrade affected dependencies. The green build does not establish that dependencies are vulnerability-free.
-   - Have a human reviewer examine the latest diff. The Codex usage limit prevented a fresh automated review of the current head.
+7. **Security/dependency scanning — dependency audit passed; SAST still open**
+   - `npm audit --audit-level=high` now runs in PR CI and passed with 0 vulnerabilities for this lockfile. The vulnerable `websocket-driver` entry was updated to 0.8.3 and pinned by an override.
+   - CodeQL/SAST and a complete human review of the latest diff are still required before public production. The Codex usage limit prevented a fresh automated review of the current head.
 
 8. **Sensitive-data operations**
    - Confirm exact personal data collected and why. Minimise collection and retention of PAN/Aadhaar, bank statements, payslips and property documents.
