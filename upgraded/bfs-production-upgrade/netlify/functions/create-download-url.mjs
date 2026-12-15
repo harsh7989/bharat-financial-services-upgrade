@@ -34,6 +34,7 @@ export default async (request) => {
     if (!fileSnap.exists && user.role === 'admin' && !applicationId) fileSnap = await parentRef.collection('generatedFiles').doc(String(fileId || '')).get();
     if (!fileSnap.exists) return json(404, { error: 'File not found.' });
     const file = fileSnap.data();
+    if (file.deletionStatus === 'deleting') return json(404, { error: 'File not found.' });
     const preview = url.searchParams.get('preview') === '1';
     await audit(user, preview ? 'file.preview-url-created' : 'file.download-url-created', applicationId ? 'agentApplication' : 'lead', applicationId || leadId, { fileId: String(fileId || ''), kind, preview });
     const downloadUrl = await signedGet(file.objectKey, file.fileName || `customer-file-${leadId || 'application'}.pdf`, 60, preview ? 'inline' : 'attachment');

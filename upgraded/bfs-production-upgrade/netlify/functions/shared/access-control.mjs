@@ -160,6 +160,32 @@ export function assertLeadAssigneeEligible(target, lead) {
   return true;
 }
 
+export function assertCurrentStaffFileAccess(user, access, staffRole, targetType, target, kind = 'documents') {
+  const effectiveRole = withEffectiveStaffPermissions(staffRole);
+  if (user?.role !== 'staff'
+    || !user.staffRoleId
+    || access?.active !== true
+    || access.roleId !== user.staffRoleId
+    || effectiveRole?.id !== user.staffRoleId
+    || effectiveRole?.active !== true
+    || !staffAuthTimeIsFresh(user.claims?.auth_time, access.validAfter)
+    || effectiveRole.permissions?.['files.read'] !== true
+    || effectiveRole.permissions?.['files.delete'] !== true
+    || kind !== 'documents') {
+    throw denied('Your current staff session or document read/delete permissions are no longer valid.');
+  }
+  const current = { ...user, staffRole: effectiveRole };
+  if (targetType === 'lead') return assertStaffLeadAccess(current, target, 'files.delete');
+  if (targetType === 'application') {
+    const scope = effectiveRole.agentTypeScope || 'none';
+    if (scope !== 'all' && normalizeAgentType(target?.agentType) !== scope) {
+      throw denied('This application belongs to a different agent programme.');
+    }
+    return true;
+  }
+  throw denied('Unsupported file deletion target.');
+}
+
 export function assertAdminRole(user) {
   if (user?.role !== 'admin') {
     throw denied('Only the System Owner can access this administrator-only feature.');
