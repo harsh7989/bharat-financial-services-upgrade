@@ -65,6 +65,8 @@ export default function LeadTools({lead,user,onToast}) {
       return;
     }
     let active=true;
+    setAssignmentData(null);
+    setAssignmentSelection([]);
     setAssignmentLoading(true);
     setAssignmentError('');
     apiRequest('manage-lead-assignment',{query:{leadId:lead.id}})
