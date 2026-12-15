@@ -2,8 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertCurrentStaffLeadMutation } from './shared/access-control.mjs';
-import { staffAuthTimeIsFresh } from './shared/staff-session.mjs';
-import { withEffectiveStaffPermissions } from './shared/staff-role-permissions.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 import {

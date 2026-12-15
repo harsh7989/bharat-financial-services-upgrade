@@ -11,7 +11,7 @@ test('verification saves are transactional, revalidate current assigned access a
   assert.match(source, /assertCurrentStaffLeadMutation\([\s\S]*'verification\.create'\)/);
   assert.match(source, /transaction\.create\(auditRef/);
   assert.match(source, /transaction\.create\(idempotencyRef/);
-  assert.match(source, /idempotencyReplay/);
+  assert.match(source, /idempotentReplay/);
   assert.doesNotMatch(source, /collection\('verifications'\)\.add/);
 });
 
