@@ -75,6 +75,20 @@ export function assertLeadAssignmentActorCurrent(user, access, staffRole) {
   return true;
 }
 
+export function assertCurrentStaffLeadMutation(user, access, staffRole, lead, requiredPermission) {
+  const effectiveRole = withEffectiveStaffPermissions(staffRole);
+  if (user?.role !== 'staff'
+    || !user.staffRoleId
+    || access?.active !== true
+    || access.roleId !== user.staffRoleId
+    || effectiveRole?.id !== user.staffRoleId
+    || effectiveRole?.active !== true
+    || !staffAuthTimeIsFresh(user.claims?.auth_time, access.validAfter)) {
+    throw denied('Your current staff session or lead access is no longer valid. Sign in again or contact the Business Administrator.');
+  }
+  return assertStaffLeadAccess({ ...user, staffRole: effectiveRole }, lead, requiredPermission);
+}
+
 export function validateLeadAssigneeUids(value) {
   if (!Array.isArray(value)) {
     throw Object.assign(new Error('Choose a valid list of employee assignments.'), { status: 400 });

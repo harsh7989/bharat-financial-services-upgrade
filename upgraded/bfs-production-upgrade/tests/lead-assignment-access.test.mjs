@@ -257,3 +257,25 @@ test('assignment list rejects invalid, duplicate and more than ten employee IDs'
   assert.throws(() => validateLeadAssigneeUids(['x'.repeat(129)]), badRequest);
   assert.throws(() => validateLeadAssigneeUids(Array.from({ length: 11 }, (_, index) => `staff-${index}`)), badRequest);
 });
+
+test('assigned-staff lead updates are denied when assignment is revoked before the transaction commits', async () => {
+  const { assertCurrentStaffLeadMutation } = await import('../netlify/functions/shared/access-control.mjs');
+  const user = {
+    uid: 'verification-uid',
+    role: 'staff',
+    staffRoleId: 'verification_officer',
+    claims: { auth_time: 200 },
+    staffRole: { id: 'verification_officer', active: true, permissions: { 'leads.update_assigned': true, 'leads.read_assigned': true }, agentTypeScope: 'all' },
+  };
+  const access = { active: true, roleId: 'verification_officer', validAfter: 199 };
+  const role = { id: 'verification_officer', active: true, permissions: { 'leads.update_assigned': true, 'leads.read_assigned': true }, agentTypeScope: 'all' };
+  assert.throws(() => assertCurrentStaffLeadMutation(
+    user, access, role, lead({ assignedStaffUids: [] }), 'leads.update_assigned'
+  ), forbidden);
+  assert.doesNotThrow(() => assertCurrentStaffLeadMutation(
+    user, access, role, lead({ assignedStaffUids: ['verification-uid'] }), 'leads.update_assigned'
+  ));
+  assert.throws(() => assertCurrentStaffLeadMutation(
+    user, { ...access, active: false }, role, lead({ assignedStaffUids: ['verification-uid'] }), 'leads.update_assigned'
+  ), forbidden);
+});
