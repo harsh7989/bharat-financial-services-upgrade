@@ -7,10 +7,11 @@ const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const publicSite = readFileSync(new URL('../src/PublicSite.jsx', import.meta.url), 'utf8');
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
-test('Netlify app and Deploy Preview roots open the authenticated app login', () => {
-  assert.ok(main.includes("hostname === 'bharatfinservadmin.netlify.app'"));
-  assert.ok(main.includes('deploy-preview-'));
-  assert.ok(main.includes('isNetlifyAppHost'));
+test('public website remains the default homepage, including on Netlify Deploy Previews', () => {
+  assert.ok(!main.includes('isNetlifyAppHost'));
+  assert.ok(main.includes('isWorkspace ? <App /> : <PublicSite />'));
+  assert.ok(publicSite.includes("'/terms-and-conditions': 'terms'"));
+  assert.ok(publicSite.includes("'/privacy-policy': 'privacy'"));
 });
 
 test('login and workspace paths and both portal hostnames open the app', () => {
@@ -20,10 +21,9 @@ test('login and workspace paths and both portal hostnames open the app', () => {
   assert.ok(main.includes("path === '/workspace'"));
 });
 
-test('public customer homepage remains available and links to staff login', () => {
-  assert.ok(main.includes('isWorkspace ? <App /> : <PublicSite />'));
-  assert.ok(!main.includes("hostname === 'bharatfinance.capital'"));
-  assert.ok(publicSite.includes('href="/workspace"'));
+test('public website login links open the dedicated login route', () => {
+  const loginLinks = publicSite.match(/href="\\/login">Agent \\/ Admin login/g) || [];
+  assert.equal(loginLinks.length, 2);
 });
 
 test('Operations Center is removed from navigation, route rendering and app imports', () => {
