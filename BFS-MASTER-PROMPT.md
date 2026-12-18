@@ -55,9 +55,9 @@ Provider secrets/config, Firebase provider/IAM, Cashfree merchant/webhooks, Tigr
 ## For every new task
 Inspect first. Treat privileged workflow YAML and all scripts receiving secrets as trusted code. Review server authorization and Firestore rules. For payments verify signature and reconciliation; for files test cross-user denial; for backups test encryption/retention/cleanup/restore. Update both runbook and this prompt in the same PR whenever automation changes.
 
-## Android Operations Center and persistent task intake
+## Android-friendly task intake and automation
 
-The admin-only Operations Center creates a GitHub issue from a mobile form and links the current PR, preview, Actions, Firebase workflows, backup guide, runbook and prompt. The owner shares the created issue URL in this ChatGPT conversation; the assistant reads the ticket, implements it and opens/updates a PR. The site does not call ChatGPT via API. ChatGPT Free allowance is not a free API; API billing is separate.
+The dashboard Operations Center page has been removed. The underlying automations remain in GitHub Actions and are documented in `BFS-AUTOMATION-RUNBOOK.md`. Create task tickets through the repository's GitHub issue template or the GitHub mobile/web interface, then share the issue URL in the BFS ChatGPT conversation. The assistant reads the ticket, implements the task on a feature branch and opens or updates a PR. The site does not call ChatGPT via API. ChatGPT Free allowance is not a free API; API billing is separate.
 
 ## Free explicit merge gate
 
