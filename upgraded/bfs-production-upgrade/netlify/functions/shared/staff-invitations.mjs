@@ -1,5 +1,5 @@
 const BREVO_SEND_URL='https://api.brevo.com/v3/smtp/email';
-const EMAIL_PATTERN=/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_PATTERN=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function invitationError(message,status=503){return Object.assign(new Error(message),{status});}
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function safeActionUrl(value,label){
@@ -31,7 +31,7 @@ export function buildStaffInvitationEmailPayload({recipientEmail,recipientName,r
     ...(verifyUrl?[`Verify your work email: ${verifyUrl}`]:[]),'',
     'Your staff access remains inactive until an administrator activates your role after the required setup and email verification.',
     'If you were not expecting this invitation, contact the BFS administrator.','','Bharat Financial Services',
-  ].join('\\n');
+  ].join('\n');
   const htmlContent=`<!doctype html><html><body style="font-family:Arial,sans-serif;color:#172b3d;line-height:1.55"><div style="max-width:600px;margin:24px auto;padding:28px;border:1px solid #e1e7ed;border-radius:12px"><h2 style="color:#123a63">You're invited to Bharat Financial Services</h2><p>Hello ${escapeHtml(name)},</p><p>You have been invited to join BFS as <strong>${escapeHtml(role)}</strong>.</p><p>Work account: <strong>${escapeHtml(to)}</strong></p>${actionRows.join('')}<p style="color:#526273">Your staff access remains inactive until an administrator activates your role after the required setup and email verification.</p><p style="font-size:13px;color:#64748b">If you were not expecting this invitation, contact the BFS administrator.</p><p>Bharat Financial Services</p></div></body></html>`;
   return {sender:{email:config.senderEmail,name:config.senderName},to:[{email:to,name}],subject,htmlContent,textContent,tags:['staff-invitation']};
 }
