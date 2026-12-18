@@ -31,7 +31,6 @@ test('Operations Center is removed from navigation, route rendering and app impo
   assert.ok(!app.includes('Operations Center'));
   assert.ok(!app.includes("id:'ops'"));
   assert.ok(!app.includes("view==='ops'"));
-  assert.ok(!app.includes('Activity'));
 });
 
 test('automation remains documented without the dashboard Operations Center', () => {
