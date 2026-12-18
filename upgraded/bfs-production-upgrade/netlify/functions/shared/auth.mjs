@@ -4,6 +4,7 @@ import { getStaffRole, hasStaffPermission } from './staff-access.mjs';
 import { normalizeAgentType } from './agent-types.mjs';
 import { staffAuthTimeIsFresh } from './staff-session.mjs';
 import { assertStaffRoutePermission, assertStaffLeadAccess } from './access-control.mjs';
+import { isAgentSuspended } from './agent-access.mjs';
 
 function denied(message = 'You do not have permission to perform this action.') {
   return Object.assign(new Error(message), { status: 403 });
@@ -54,6 +55,18 @@ export async function requireUser(request, allowedRoles = []) {
     }
   }
   if (allowedRoles.length && !allowedRoles.includes(role)) throw denied();
+  if (role === 'agent') {
+    const [userProfileSnapshot, agentProfileSnapshot] = await Promise.all([
+      db.collection('users').doc(decoded.uid).get(),
+      db.collection('agentProfiles').doc(decoded.uid).get(),
+    ]);
+    if (isAgentSuspended({
+      userProfile: userProfileSnapshot.exists ? userProfileSnapshot.data() : null,
+      agentProfile: agentProfileSnapshot.exists ? agentProfileSnapshot.data() : null,
+    })) {
+      throw denied('This agent account is suspended. Contact the System Owner.');
+    }
+  }
   return { uid: decoded.uid, email: decoded.email || '', role, claims: decoded };
 }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiRequest } from './firebase';
 import { Share2, Copy, MessageCircle, Download, Upload, Trash2, FileText, Image as ImageIcon, ShieldCheck, RefreshCw, FileDown, Eye, Replace } from 'lucide-react';
 
@@ -37,6 +37,7 @@ export default function LeadTools({lead,user,onToast}) {
   const [verificationRemarks,setVerificationRemarks]=useState('');
   const [history,setHistory]=useState([]);
   const [working,setWorking]=useState(false);
+  const verificationSubmissionRef=useRef({fingerprint:'',key:''});
   const canReadVerification = user.role === 'admin' || user.permissions?.includes('verification.read');
   const canManageVerificationQuestions = user.role === 'admin' || user.permissions?.includes('verification.manage_questions');
   const canCreateVerification = user.role === 'admin' || user.permissions?.includes('verification.create');
@@ -44,6 +45,74 @@ export default function LeadTools({lead,user,onToast}) {
   const canUploadDocuments = user.role === 'admin' || user.rawRole === 'agent' || (user.rawRole === 'staff' && user.permissions?.includes('files.read') && user.permissions?.includes('files.upload'));
   const canDeleteDocuments = user.role === 'admin' || (user.rawRole === 'staff' && user.permissions?.includes('files.read') && user.permissions?.includes('files.delete'));
   const canReplaceDocuments = user.role === 'admin' || (user.rawRole === 'staff' && canUploadDocuments && canDeleteDocuments);
+  const isBuiltInLeadAssignmentRole = ['operations_manager', 'business_admin'].includes(user.staffRoleId || user.staffRole?.id);
+  const canAssignLead = user.role === 'admin'
+    || user.permissions?.includes('leads.assign_staff')
+    || (isBuiltInLeadAssignmentRole
+      && user.permissions?.includes('leads.read_all')
+      && user.permissions?.includes('leads.update_all'));
+  const [assignmentData,setAssignmentData] = useState(null);
+  const [assignmentSelection,setAssignmentSelection] = useState([]);
+  const [assignmentLoading,setAssignmentLoading] = useState(false);
+  const [assignmentSaving,setAssignmentSaving] = useState(false);
+  const [assignmentError,setAssignmentError] = useState('');
+
+  useEffect(()=>{
+    if(!canAssignLead){
+      setAssignmentData(null);
+      setAssignmentSelection([]);
+      setAssignmentError('');
+      setAssignmentLoading(false);
+      return;
+    }
+    let active=true;
+    setAssignmentData(null);
+    setAssignmentSelection([]);
+    setAssignmentLoading(true);
+    setAssignmentError('');
+    apiRequest('manage-lead-assignment',{query:{leadId:lead.id}})
+      .then(result=>{
+        if(!active)return;
+        const assigned=Array.isArray(result.assignedStaffUids)?result.assignedStaffUids:[];
+        const eligible=Array.isArray(result.eligibleStaff)?result.eligibleStaff:[];
+        const eligibleIds=new Set(eligible.map(item=>item.uid));
+        setAssignmentData({...result,assignedStaffUids:assigned,eligibleStaff:eligible});
+        // Keep only currently eligible employees selected. Stale/inactive or
+        // out-of-scope assignments are shown separately and cleared on save.
+        setAssignmentSelection(assigned.filter(uid=>eligibleIds.has(uid)));
+      })
+      .catch(error=>{
+        if(active)setAssignmentError(error.message||'Could not load employee assignments.');
+      })
+      .finally(()=>{if(active)setAssignmentLoading(false);});
+    return ()=>{active=false;};
+  },[lead.id,user.uid,canAssignLead]);
+
+  const assignmentEligibleIds=new Set((assignmentData?.eligibleStaff||[]).map(item=>item.uid));
+  const staleAssignmentCount=(assignmentData?.assignedStaffUids||[]).filter(uid=>!assignmentEligibleIds.has(uid)).length;
+  const assignmentChanged=!!assignmentData
+    && (assignmentSelection.length!==(assignmentData.assignedStaffUids||[]).length
+      || assignmentSelection.some((uid,index)=>uid!==(assignmentData.assignedStaffUids||[])[index]));
+
+  async function saveLeadAssignments(){
+    if(!assignmentData)return;
+    setAssignmentSaving(true);
+    setAssignmentError('');
+    try{
+      const result=await apiRequest('manage-lead-assignment',{method:'POST',body:{
+        leadId:lead.id,
+        expectedAssignedStaffUids:assignmentData.assignedStaffUids,
+        assignedStaffUids:assignmentSelection,
+      }});
+      setAssignmentData(previous=>({...previous,assignedStaffUids:result.assignedStaffUids}));
+      setAssignmentSelection(result.assignedStaffUids);
+      onToast(result.message||'Lead assignments saved.');
+    }catch(error){
+      setAssignmentError(error.message||'Could not save lead assignments.');
+    }finally{
+      setAssignmentSaving(false);
+    }
+  }
 
   async function refreshFiles(){
     try { setFiles(await apiRequest('list-lead-files',{query:{leadId:lead.id}})); }
@@ -136,10 +205,23 @@ export default function LeadTools({lead,user,onToast}) {
     event.preventDefault();
     const missing=questions.filter(q=>!answers[q.id]?.answer);
     if(missing.length){onToast(`Answer all questions. Missing: ${missing[0].label}`);return;}
+    const payload={
+      leadId:lead.id,
+      status:verificationStatus,
+      remarks:verificationRemarks,
+      answers:questions.map(q=>({questionId:q.id,answer:answers[q.id].answer,remarks:answers[q.id].remarks||''})),
+    };
+    const fingerprint=JSON.stringify(payload);
+    if(verificationSubmissionRef.current.fingerprint!==fingerprint){
+      const randomId=window.crypto?.randomUUID?.()||('verification-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+      verificationSubmissionRef.current={fingerprint,key:randomId};
+    }
     setWorking(true);
     try{
-      await apiRequest('save-telephone-verification',{method:'POST',body:{leadId:lead.id,status:verificationStatus,remarks:verificationRemarks,answers:questions.map(q=>({questionId:q.id,answer:answers[q.id].answer,remarks:answers[q.id].remarks||''}))}});
-      onToast('Telephone verification saved as a new history record.');setAnswers({});setVerificationRemarks('');await refreshVerification();
+      await apiRequest('save-telephone-verification',{method:'POST',body:{...payload,submissionId:verificationSubmissionRef.current.key}});
+      verificationSubmissionRef.current={fingerprint:'',key:''};
+      onToast('Telephone verification saved as a new history record.');
+      setAnswers({});setVerificationRemarks('');await refreshVerification();
     }catch(e){onToast(e.message);}
     finally{setWorking(false);}
   }
@@ -178,6 +260,39 @@ export default function LeadTools({lead,user,onToast}) {
       <button type="button" onClick={()=>share('copy-link')}><Copy size={16}/> Copy lead link</button>
       <button type="button" onClick={()=>share('native-share')}><Share2 size={16}/> Device share</button>
     </div>
+
+    {canAssignLead && <div className="bfs-assignment-panel">
+      <div className="bfs-tools-title"><div><h4>Assign employees</h4><p>Choose active employees with assigned-lead access for this programme.</p></div><ShieldCheck size={18}/></div>
+      {assignmentLoading && <p className="bfs-empty">Loading eligible employees…</p>}
+      {assignmentError && <p className="bfs-assignment-error" role="alert">{assignmentError}</p>}
+      {!assignmentLoading && assignmentData && <>
+        {assignmentData.eligibleStaff.length===0
+          ? <p className="bfs-empty">No active, verified employees with assigned-lead access are eligible for this programme.</p>
+          : <div className="bfs-assignee-list">
+            {assignmentData.eligibleStaff.map(employee=><label className="bfs-assignee-option" key={employee.uid}>
+              <input
+                type="checkbox"
+                checked={assignmentSelection.includes(employee.uid)}
+                disabled={assignmentSaving}
+                onChange={event=>{
+                  if(event.target.checked){
+                    if(assignmentSelection.length>=10){onToast('A lead can be assigned to at most 10 employees.');return;}
+                    setAssignmentSelection(current=>[...current,employee.uid].sort());
+                  }else{
+                    setAssignmentSelection(current=>current.filter(uid=>uid!==employee.uid));
+                  }
+                }}
+              />
+              <span><b>{employee.displayName}</b><small>{employee.email} · {employee.roleName}</small></span>
+            </label>)}
+          </div>}
+        {staleAssignmentCount>0 && <p className="bfs-assignment-warning">{staleAssignmentCount} existing assignment(s) are no longer active or eligible for this lead. They will be removed when you save.</p>}
+        <p className="bfs-assignment-note">Selected: {assignmentSelection.length} of 10. The lead creator retains access as record owner; this list controls additional employee assignments.</p>
+        <button type="button" className="bfs-action-primary" disabled={assignmentSaving||!assignmentChanged} onClick={saveLeadAssignments}>
+          {assignmentSaving?'Saving assignments…':'Save employee assignments'}
+        </button>
+      </>}
+    </div>}
 
     <div className="bfs-tools-title"><div><h4>Customer documents</h4><p>Files are stored privately and linked to {lead.id}.</p></div><FileText size={18}/></div>
     {canUploadDocuments && <div className="bfs-upload-controls">

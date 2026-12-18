@@ -130,3 +130,19 @@
  .bfs-manual-candidate-form{grid-template-columns:1fr}
  .bfs-manual-candidate-form .bfs-manual-candidate-note{grid-column:1}
 }
+
+/* Lead-to-employee assignment controls */
+.bfs-assignment-panel{border-top:1px solid var(--line);padding:18px 0 20px}
+.bfs-assignment-panel .bfs-tools-title{margin-bottom:12px}
+.bfs-assignee-list{display:grid;gap:8px;max-height:270px;overflow:auto;padding:2px 1px;margin:10px 0}
+.bfs-assignee-option{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border:1px solid #e7edf3;border-radius:8px;background:#fff;cursor:pointer}
+.bfs-assignee-option:has(input:checked){border-color:#9bb9d9;background:#f5f9fe}
+.bfs-assignee-option input{width:16px;height:16px;margin:2px 0 0;accent-color:#315f96;flex:0 0 auto}
+.bfs-assignee-option span{min-width:0;display:grid;gap:4px}
+.bfs-assignee-option b{font-size:11px;color:#344a65}
+.bfs-assignee-option small{font-size:10px;color:#8795a6;overflow-wrap:anywhere}
+.bfs-assignment-note,.bfs-assignment-warning,.bfs-assignment-error{font-size:10px;line-height:1.5;margin:10px 0;color:#8190a1}
+.bfs-assignment-warning{color:#9a6b2a}
+.bfs-assignment-error{color:#b44e4e}
+.bfs-assignment-panel .bfs-action-primary{width:100%;margin-top:8px}
+

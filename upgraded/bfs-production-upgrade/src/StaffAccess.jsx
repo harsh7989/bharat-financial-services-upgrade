@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, Copy, LockKeyhole, Plus, RefreshCw, Save, ShieldCheck, UserPlus, UserRound, XCircle } from 'lucide-react';
+import { AlertCircle, LockKeyhole, Plus, RefreshCw, Save, ShieldCheck, UserPlus, UserRound, XCircle } from 'lucide-react';
 import { apiRequest } from './firebase';
 import './staff-access.css';
 
@@ -23,7 +23,7 @@ export default function StaffAccess({ onToast }) {
   const [error, setError] = useState('');
   const [invite, setInvite] = useState({ displayName: '', email: '', roleId: 'loan_officer' });
   const [roleSelections, setRoleSelections] = useState({});
-  const [actionLinks, setActionLinks] = useState(null);
+  const [invitationNotice, setInvitationNotice] = useState(null);
   const [roleDraft, setRoleDraft] = useState(null);
   const [roleEditing, setRoleEditing] = useState(false);
 
@@ -68,27 +68,22 @@ export default function StaffAccess({ onToast }) {
     event.preventDefault();
     setSaving(true);
     setError('');
-    setActionLinks(null);
+    setInvitationNotice(null);
     try {
       const result = await apiRequest('admin-staff-access', {
         method: 'POST',
         body: { action: 'create-or-assign', ...invite },
       });
-      if (result.pendingVerification) {
-        setActionLinks({
-          email: result.email,
-          roleName: result.roleName,
-          verificationLink: result.verificationLink,
-          passwordSetupLink: result.passwordSetupLink,
-          message: result.message,
-        });
-        onToast('Employee is pending email verification. Send the supplied links privately.');
+      if (result.pendingVerification && result.invitationSent) {
+        setInvitationNotice({ email: result.email, roleName: result.roleName });
+        onToast(`Invitation email sent to ${result.email}.`);
       } else {
         onToast(result.message || 'Employee role assigned.');
       }
       setInvite({ displayName: '', email: '', roleId: invite.roleId });
       await load();
     } catch (requestError) {
+      await load();
       setError(requestError.message || 'Could not create or assign this employee.');
     } finally {
       setSaving(false);
@@ -109,21 +104,15 @@ export default function StaffAccess({ onToast }) {
     }
     setSaving(true);
     setError('');
-    setActionLinks(null);
+    setInvitationNotice(null);
     try {
       const result = await apiRequest('admin-staff-access', {
         method: 'POST',
         body: { action, email: account.email, roleId },
       });
-      if (result.pendingVerification) {
-        setActionLinks({
-          email: result.email,
-          roleName: result.roleName,
-          verificationLink: result.verificationLink,
-          passwordSetupLink: result.passwordSetupLink,
-          message: result.message,
-        });
-        onToast('Verification is still required before access can be activated.');
+      if (result.pendingVerification && result.invitationSent) {
+        setInvitationNotice({ email: result.email, roleName: result.roleName });
+        onToast(`A fresh invitation email was sent to ${result.email}.`);
       } else {
         onToast(result.message || 'Staff access updated.');
       }
@@ -135,14 +124,6 @@ export default function StaffAccess({ onToast }) {
     }
   }
 
-  async function copyLink(value) {
-    try {
-      await navigator.clipboard.writeText(value);
-      onToast('Link copied. Share it only with the matching employee.');
-    } catch {
-      onToast('Clipboard is unavailable. Select and copy the link manually.');
-    }
-  }
 
   function openNewRole() {
     setRoleDraft({ ...emptyRole });
@@ -210,14 +191,15 @@ export default function StaffAccess({ onToast }) {
 
       {error && <div className="bfs-staff-error"><AlertCircle size={16}/>{error}</div>}
 
-      {actionLinks && (
-        <section className="bfs-staff-link-result">
-          <div><CheckCircle2 size={19}/><div><b>Employee setup links</b><p>{actionLinks.email} · {actionLinks.roleName}</p><small>{actionLinks.message}</small></div></div>
-          {actionLinks.passwordSetupLink && <div className="bfs-staff-copy-row"><label>Password setup link</label><input readOnly value={actionLinks.passwordSetupLink} onFocus={event => event.target.select()}/><button type="button" className="secondary-btn" onClick={() => copyLink(actionLinks.passwordSetupLink)}><Copy size={14}/> Copy</button></div>}
-          {actionLinks.verificationLink && <div className="bfs-staff-copy-row"><label>Email verification link</label><input readOnly value={actionLinks.verificationLink} onFocus={event => event.target.select()}/><button type="button" className="secondary-btn" onClick={() => copyLink(actionLinks.verificationLink)}><Copy size={14}/> Copy</button></div>}
-          <p className="bfs-staff-link-warning">These links are private, one-time account links. Send them only to this employee. The role remains inactive until the email is verified and the role is activated.</p>
-          <button type="button" className="text-btn" onClick={() => setActionLinks(null)}>Close</button>
-        </section>
+      {invitationNotice && (
+        <div className="bfs-staff-owner-note">
+          <ShieldCheck size={20}/>
+          <div>
+            <b>Invitation email sent</b>
+            <p>{invitationNotice.email} · {invitationNotice.roleName}. The employee must set a password (for new accounts), verify their email and then wait for an administrator to activate access.</p>
+          </div>
+          <button type="button" className="text-btn" onClick={() => setInvitationNotice(null)}>Dismiss</button>
+        </div>
       )}
 
       {data.canManageStaff && (
@@ -229,7 +211,8 @@ export default function StaffAccess({ onToast }) {
             <label>Access role<select required value={invite.roleId} onChange={event => setInvite(previous => ({ ...previous, roleId: event.target.value }))}>{data.roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label>
             <button className="primary-btn" disabled={saving || !invite.email || !invite.roleId}><Plus size={15}/> {saving ? 'Saving…' : 'Create / assign access'}</button>
           </form>
-          <p className="bfs-staff-footnote">If the employee does not have a Firebase account, one is created with a random unknown password and a one-time setup link. No administrator chooses or sees the employee’s password.</p>
+          <p className="bfs-staff-footnote">Invitations are emailed directly to each employee. Pending invitations do not block you from adding more employees; each work email has its own account and verification process. New employees receive a password-setup link, and existing Firebase users keep their current password.</p>
+          <p className="bfs-staff-footnote">Pending invitations: {data.users.filter(account => account.role === 'staff_pending' && !account.emailVerified).length}. You can create another invitation without waiting for these employees to verify.</p>
         </section>
       )}
 
@@ -256,7 +239,7 @@ export default function StaffAccess({ onToast }) {
                       {account.role === 'staff_pending' && account.emailVerified
                         ? <button type="button" className="primary-btn" disabled={saving} onClick={() => accountAction(account, 'activate-role')}><ShieldCheck size={14}/> Activate role</button>
                         : account.role === 'staff_pending'
-                          ? <button type="button" className="secondary-btn" disabled={saving} onClick={() => accountAction(account, 'resend-verification')}><RefreshCw size={14}/> Resend verification</button>
+                          ? <button type="button" className="secondary-btn" disabled={saving} onClick={() => accountAction(account, 'resend-verification')}><RefreshCw size={14}/> Resend invitation email</button>
                           : account.disabled
                             ? <button type="button" className="secondary-btn" disabled={saving} onClick={() => accountAction(account, 'resume')}><RefreshCw size={14}/> Resume</button>
                             : account.staffStatus === 'needs_reactivation'

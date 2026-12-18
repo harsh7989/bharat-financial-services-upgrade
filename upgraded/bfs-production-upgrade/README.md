@@ -1,6 +1,6 @@
 # Bharat Financial Services — secured upgrade foundation
 
-> **Repository operations:** use the root-level [`BFS-AUTOMATION-RUNBOOK.md`](../../BFS-AUTOMATION-RUNBOOK.md) for the A–Z automation and recovery checklist, [`BFS-MASTER-PROMPT.md`](../../BFS-MASTER-PROMPT.md) to resume after a context reset, and root `AGENTS.md` for engineering/review rules. The signed-in admin dashboard includes an Android-friendly Operations Center for task tickets and workflow links.
+> **Repository operations:** use the root-level [`BFS-AUTOMATION-RUNBOOK.md`](../../BFS-AUTOMATION-RUNBOOK.md) for the A–Z automation and recovery checklist, [`BFS-MASTER-PROMPT.md`](../../BFS-MASTER-PROMPT.md) to resume after a context reset, and root `AGENTS.md` for engineering/review rules. Automation remains available through GitHub Actions and the repository runbook; there is no Operations Center page in the dashboard.
 
 This project keeps the existing React/Vite interface and visual style. The supplied deployed ZIP is **React + Vite**, not Next.js. The upgrade does not convert it to Next.js or replace Firebase.
 

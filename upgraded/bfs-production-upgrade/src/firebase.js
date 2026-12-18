@@ -1,11 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import { staffAuthTimeIsFresh } from '../netlify/functions/shared/staff-session.mjs';
+import { withEffectiveStaffPermissions } from '../netlify/functions/shared/staff-role-permissions.mjs';
+import { isAgentSuspended } from '../netlify/functions/shared/agent-access.mjs';
 import {
   getAuth, onIdTokenChanged, signInWithEmailAndPassword, signOut,
   createUserWithEmailAndPassword, sendEmailVerification, updateProfile,
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc, or,
+  getFirestore, collection, doc, getDoc, onSnapshot, query, where, updateDoc,
   serverTimestamp,
 } from 'firebase/firestore';
 
@@ -52,6 +54,14 @@ export function watchAuth(callback, onError = console.error) {
       }
       const profileSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
       const profile = profileSnap.exists() ? profileSnap.data() : {};
+      if (rawRole === 'agent') {
+        const agentProfileSnap = await getDoc(doc(db, 'agentProfiles', firebaseUser.uid));
+        const agentProfile = agentProfileSnap.exists() ? agentProfileSnap.data() : null;
+        if (isAgentSuspended({ userProfile: profile, agentProfile })) {
+          rawRole = 'unassigned';
+          accessIssue = 'agent_suspended';
+        }
+      }
 
       let staffRole = null;
       if (rawRole === 'staff' && typeof token.claims.staffRoleId === 'string') {
@@ -63,7 +73,7 @@ export function watchAuth(callback, onError = console.error) {
         if (accessIsCurrent) {
           const roleSnap = await getDoc(doc(db, 'staffRoles', token.claims.staffRoleId));
           if (roleSnap.exists() && roleSnap.data().active === true) {
-            staffRole = { id: roleSnap.id, ...roleSnap.data() };
+            staffRole = withEffectiveStaffPermissions({ id: roleSnap.id, ...roleSnap.data() });
           } else {
             rawRole = 'unassigned';
           }
@@ -156,25 +166,55 @@ function normaliseLead(snap) {
 export function subscribeLeads(user, onData, onError) {
   if (!db || !user?.uid) return () => {};
   const ref = collection(db, 'leads');
-  let q;
-  if (user.rawRole === 'admin') {
-    q = query(ref);
-  } else if (user.rawRole === 'staff') {
-    const scope = user.agentTypeScope || 'all';
-    const scopeFilters = scope === 'all' ? [] : [where('agentType', '==', scope)];
-    if (user.permissions?.includes('leads.read_all')) {
-      // Apply programme scope before broad-read permission.
-      q = query(ref, ...scopeFilters);
-    } else if (user.permissions?.includes('leads.read_assigned')) {
-      q = query(ref, ...scopeFilters, or(
-        where('ownerUid', '==', user.uid),
-        where('assignedStaffUids', 'array-contains', user.uid)
-      ));
-    } else return () => {};
-  } else {
-    q = query(ref, where('ownerUid', '==', user.uid));
+
+  if (user.rawRole === 'staff') {
+    if (!user.permissions?.includes('leads.read_all') && !user.permissions?.includes('leads.read_assigned')) {
+      return () => {};
+    }
+    // Staff lead reads go through the authenticated server endpoint. The
+    // endpoint validates the live staff access record, role permission,
+    // assignment/ownership and programme scope before returning any lead.
+    // This avoids client Firestore query/rules mismatches and keeps the rules
+    // themselves closed. Refresh periodically so assignments remain current.
+    let active = true;
+    let inFlight = false;
+    let refreshTimer = null;
+    const refresh = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        const result = await apiRequest('list-workspace-leads');
+        if (active) onData(Array.isArray(result.leads) ? result.leads : []);
+      } catch (error) {
+        if (active) {
+          onError(error);
+          if (error.status === 401 || error.status === 403) {
+            active = false;
+            if (refreshTimer) clearInterval(refreshTimer);
+          }
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    refreshTimer = setInterval(refresh, 15000);
+    void refresh();
+    return () => {
+      active = false;
+      clearInterval(refreshTimer);
+    };
   }
-  return onSnapshot(q, snapshot => onData(snapshot.docs.map(normaliseLead)), onError);
+
+  const userLeadsQuery = user.rawRole === 'admin'
+    ? query(ref)
+    : query(ref, where('ownerUid', '==', user.uid));
+
+  // Ignore local-cache results until the server has confirmed this exact
+  // user's current query. Cached data from another account is never rendered.
+  return onSnapshot(userLeadsQuery, { includeMetadataChanges: true }, snapshot => {
+    if (snapshot.metadata.fromCache) return;
+    onData(snapshot.docs.map(normaliseLead));
+  }, onError);
 }
 export function subscribeNotifications(user, onData, onError) {
   if (!db || !user?.uid) return () => {};
@@ -204,7 +244,9 @@ export async function apiRequest(functionName, { method = 'GET', body, query: qu
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    throw Object.assign(new Error(payload.error || `Request failed (${response.status}).`), { status: response.status });
+  }
   return payload;
 }
 export const writeLead = (lead) => apiRequest('create-lead', { method:'POST', body:lead });

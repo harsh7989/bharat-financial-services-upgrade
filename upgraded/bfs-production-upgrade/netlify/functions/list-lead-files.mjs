@@ -10,9 +10,11 @@ export default async (request) => {
     const [docs, images, generated] = await Promise.all([
       ref.collection('documents').orderBy('uploadedAt','desc').get(),
       ref.collection('visitImages').orderBy('uploadedAt','desc').get(),
-      ref.collection('generatedFiles').orderBy('createdAt','desc').get(),
+      user.role === 'admin'
+        ? ref.collection('generatedFiles').orderBy('createdAt','desc').get()
+        : Promise.resolve({ docs: [] }),
     ]);
-    const plain = snap => snap.docs.map(d => { const { objectKey, ...safe } = d.data(); return ({ ...safe, fileId: d.id, uploadedAt: d.data().uploadedAt?.toMillis?.() || null, createdAt: d.data().createdAt?.toMillis?.() || null }); });
+    const plain = snap => snap.docs.filter(d => d.data().deletionStatus !== 'deleting').map(d => { const { objectKey, ...safe } = d.data(); return ({ ...safe, fileId: d.id, uploadedAt: d.data().uploadedAt?.toMillis?.() || null, createdAt: d.data().createdAt?.toMillis?.() || null }); });
     return json(200, { documents: plain(docs), visitImages: plain(images), generatedFiles: plain(generated) });
   } catch (error) {
     console.error('list-lead-files', error);

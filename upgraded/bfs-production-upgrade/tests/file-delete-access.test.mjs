@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   assertFileDeleteKind,
+  assertCurrentStaffFileAccess,
   assertStaffLeadAccess,
   assertStaffRoutePermission,
 } from '../netlify/functions/shared/access-control.mjs';
@@ -59,4 +60,20 @@ test('System Owner retains all existing file-deletion capabilities', () => {
 
 test('non-staff, non-admin roles cannot use the staff file-delete path', () => {
   assert.throws(() => assertFileDeleteKind({ role: 'agent' }, 'documents'), forbidden);
+});
+
+test('file deletion commit rechecks live session, both file permissions, assignment and programme', () => {
+  const user = { uid:'staff-1', role:'staff', staffRoleId:'verification_officer', claims:{auth_time:200} };
+  const access = { active:true, roleId:'verification_officer', validAfter:199 };
+  const role = { id:'verification_officer', active:true, agentTypeScope:'all',
+    permissions:{'files.read':true,'files.delete':true,'leads.read_assigned':true} };
+  assert.equal(assertCurrentStaffFileAccess(user,access,role,'lead',lead(user.uid),'documents'),true);
+  assert.throws(()=>assertCurrentStaffFileAccess(user,{...access,active:false},role,'lead',lead(user.uid),'documents'),forbidden);
+  assert.throws(()=>assertCurrentStaffFileAccess(user,access,{...role,permissions:{...role.permissions,'files.read':false}},'lead',lead(user.uid),'documents'),forbidden);
+  assert.throws(()=>assertCurrentStaffFileAccess(user,access,{...role,permissions:{...role.permissions,'files.delete':false}},'lead',lead(user.uid),'documents'),forbidden);
+  assert.throws(()=>assertCurrentStaffFileAccess(user,access,role,'lead',lead('another-staff'),'documents'),forbidden);
+  assert.throws(()=>assertCurrentStaffFileAccess(user,access,{...role,agentTypeScope:'csc'},'lead',{...lead(user.uid),agentType:'sales'},'documents'),forbidden);
+  assert.throws(()=>assertCurrentStaffFileAccess(user,access,role,'lead',lead(user.uid),'visitImages'),forbidden);
+  assert.equal(assertCurrentStaffFileAccess(user,access,role,'application',{agentType:'csc'},'documents'),true);
+  assert.throws(()=>assertCurrentStaffFileAccess(user,access,{...role,agentTypeScope:'sales'},'application',{agentType:'csc'},'documents'),forbidden);
 });

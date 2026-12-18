@@ -85,6 +85,16 @@ After successful deploy, owner signs out of the existing Operations Manager acco
 
 The `files.delete` permission (Documents group, **Delete documents**) together with `files.read` allows staff to delete ordinary customer document attachments only on leads/applications they can already access. The backend additionally requires the staff member's existing lead/application scope and active session. It does not permit staff to delete administrator visit photographs or generated final customer PDFs. In the lead tools UI, staff see document upload only with both `files.read` and `files.upload`, Delete only with both `files.read` and `files.delete`, and Replace only when both upload and delete permissions (plus readable access) are present. System Owner retains existing visit-image and generated-PDF controls. Verify both an authorized staff account and a read-only account; direct API denial is also covered by `file-delete-access.test.mjs`.
 
+### Lead-to-employee assignment
+
+The Operations Manager and Business Administrator built-in roles receive the dedicated `leads.assign_staff` permission through a shared, read-only effective-permission policy. Existing `staffRoles` documents are not mutated during login or role bootstrap, so this grant requires no authorization-data migration. New built-in role documents also include the permission explicitly. Custom staff roles do not inherit it and need the explicit permission in their role template.
+
+In a lead's details drawer, authorised staff can assign or reassign up to 10 active, email-verified employees. The employee must have `leads.read_assigned` (company-wide readers already see the lead), and their programme scope must match the lead. Before an assignment write, missing or non-canonical lead programme values are normalized and persisted as `agentType: 'csc'`; Banking Sales remains `agentType: 'sales'`. The lead creator retains access through `ownerUid`; the assignment list controls additional staff access. Assignments can be cleared, and stale/inactive/out-of-scope assignments are shown and removed when saved.
+
+The authenticated Netlify Function `manage-lead-assignment` provides the eligible employee list and performs the write. It validates the actor's assignment permission and existing lead access, validates each target's Firebase Auth role/email verification/disabled state, rechecks current `staffAccess` and `staffRoles` documents in the Firestore transaction, rejects stale concurrent edits, updates `assignedStaffUids`, writes an audit log and creates notifications for newly assigned employees. Firestore client write rules remain closed; no direct client-side lead update is introduced.
+
+Automated coverage: `tests/lead-assignment-access.test.mjs` covers assignment route permission, actor lead scope, active/verified employee state, current role/access linkage, read permission, programme scope, legacy CSC normalization and the 10-employee input limit. `tests/staff-role-permissions.test.mjs` verifies the built-in effective grant without Firestore writes; `tests/firestore-rules.test.mjs` guards safe defaults for legacy owner/assignment fields. After deployment, test assigning a harmless test lead to a Verification Officer, confirming the officer can open it and save verification, then removing the assignment and confirming the officer loses access after the lead list refreshes/sign-in as applicable.
+
 ## 6. Netlify, secrets and domains
 
 Netlify site `bharatfinservadmin` builds app with `upgraded/bfs-production-upgrade/netlify.toml` (Vite, `dist`, `netlify/functions`). Preview and production are separate; verify Netlify's configured production branch instead of assuming. Changing env values requires a fresh deploy because Vite public config is embedded at build.
@@ -193,3 +203,10 @@ Bootstrap limitation: the issue_comment workflow must exist on main before it ca
 
 A configured workflow is not proof of a successful provider operation. CI is not Firebase deployment, Netlify production deploy, Cashfree settlement, Tigris backup/restore or live login verification.
 
+
+
+### Staff lead-list permissions and role summaries
+
+Staff lead lists are loaded through the authenticated `list-workspace-leads` Netlify Function. The function revalidates the live staff access record, role, read permission, programme scope and owner/assignment UID before returning records, and strips the legacy private `internal` field. Staff clients refresh the server-authorized list every 15 seconds. Firestore client rules remain closed; the endpoint uses the Admin SDK only after the same request-level authorization checks and re-filters every returned record. The selected lead drawer closes as soon as a confirmed refreshed list no longer contains that lead.
+
+The admin-staff-access role-list response applies the same read-only effective built-in permission policy used by authorization. Staff & Permissions role cards therefore show leads.assign_staff for built-in Business Administrator and Operations Manager roles even when their persisted role documents predate the policy; custom roles are unchanged.
