@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowDownLeft, ArrowUpRight, Bell, BriefcaseBusiness, CarFront, Check, ChevronDown, CircleHelp, Clock3, FileText, Filter, Home, IndianRupee, LayoutDashboard, LogOut, Menu, Plus, Search, ShieldCheck, SlidersHorizontal, UserRound, Users, X, Building2, Phone, MapPin, CalendarDays, MessageSquare, Wallet, TrendingUp} from 'lucide-react';
+import {Activity, ArrowDownLeft, ArrowUpRight, Bell, BriefcaseBusiness, CarFront, Check, ChevronDown, CircleHelp, Clock3, FileText, Filter, Home, IndianRupee, LayoutDashboard, LogOut, Menu, Plus, Search, ShieldCheck, SlidersHorizontal, UserRound, Users, X, Building2, Phone, MapPin, CalendarDays, MessageSquare, Wallet, TrendingUp} from 'lucide-react';
 import {firebaseEnabled, watchAuth, loginWithEmail, logoutUser, subscribeLeads, subscribeNotifications, markNotificationRead, writeLead, patchLead, apiRequest} from './firebase';
 import LeadTools from './LeadTools';
 import AgentApplication, {ApplicantPortal} from './AgentApplication';
