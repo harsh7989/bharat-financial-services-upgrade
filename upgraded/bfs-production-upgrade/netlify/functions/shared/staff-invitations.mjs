@@ -21,13 +21,13 @@ export function buildStaffInvitationEmailPayload({recipientEmail,recipientName,r
   if(!verifyUrl&&!setupUrl)throw invitationError('No valid staff invitation action is available.',400);
   const name=String(recipientName||to).trim().slice(0,100),role=String(roleName||'BFS Staff').trim().slice(0,100);
   const actionRows=[
-    ...(setupUrl?[`<p><a href="${escapeHtml(setupUrl)}" style="display:inline-block;padding:12px 18px;background:#123a63;color:#fff;text-decoration:none;border-radius:6px;font-weight:600">Set your password</a></p>`]:[]),
+    ...(setupUrl?[`<p><a href="${escapeHtml(setupUrl)}" style="display:inline-block;padding:12px 18px;background:#123a63;color:#fff;text-decoration:none;border-radius:6px;font-weight:600">Set or reset your password</a></p>`]:[]),
     ...(verifyUrl?[`<p><a href="${escapeHtml(verifyUrl)}" style="display:inline-block;padding:12px 18px;background:#123a63;color:#fff;text-decoration:none;border-radius:6px;font-weight:600">Verify your work email</a></p>`]:[]),
   ];
   const subject=`Invitation to Bharat Financial Services — ${role}`;
   const textContent=[
     `Hello ${name},`,'',`You have been invited to join Bharat Financial Services as ${role}.`,'',
-    ...(setupUrl?[`Set your password: ${setupUrl}`]:['Your existing password remains unchanged.']),
+    ...(setupUrl?[`Set or reset your password if needed: ${setupUrl}`]:['Your existing password remains unchanged.']),
     ...(verifyUrl?[`Verify your work email: ${verifyUrl}`]:[]),'',
     'Your staff access remains inactive until an administrator activates your role after the required setup and email verification.',
     'If you were not expecting this invitation, contact the BFS administrator.','','Bharat Financial Services',

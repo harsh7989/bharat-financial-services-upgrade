@@ -109,7 +109,7 @@ async function writeStaffProfileAndClaims(target, role, actor) {
 async function setPendingStaffRole(target, role, actor, newlyCreated) {
   const profileRef = db.collection('users').doc(target.uid);
   const previousProfile = await profileRef.get();
-  const passwordSetupRequired = newlyCreated || previousProfile.data()?.staffPasswordSetupRequired === true;
+  const passwordSetupRequired = newlyCreated || previousProfile.data()?.staffPasswordSetupRequired === true || target.customClaims?.role === 'staff_pending';
   const verificationLink = await adminAuth.generateEmailVerificationLink(target.email);
   const passwordSetupLink = passwordSetupRequired
     ? await adminAuth.generatePasswordResetLink(target.email)

@@ -13,8 +13,8 @@ test('staff invitation mail requires Brevo credentials and a verified sender ema
 test('new staff email includes password setup and verification links for one recipient only',()=>{
   const p=buildStaffInvitationEmailPayload({recipientEmail:'new.employee@example.com',recipientName:'<New Employee>',roleName:'Verification Officer',...links},assertStaffInvitationEmailConfigured(env));
   assert.deepEqual(p.to,[{email:'new.employee@example.com',name:'<New Employee>'}]);
-  assert.match(p.htmlContent,/&lt;New Employee&gt;/);assert.match(p.htmlContent,/Set your password/);assert.match(p.htmlContent,/Verify your work email/);
-  assert.match(p.textContent,/oobCode=verify-test/);assert.match(p.textContent,/oobCode=reset-test/);assert.equal(p.bcc,undefined);assert.equal(p.cc,undefined);
+  assert.match(p.htmlContent,/&lt;New Employee&gt;/);assert.match(p.htmlContent,/Set or reset your password/);assert.match(p.htmlContent,/Verify your work email/);
+  assert.match(p.textContent,/oobCode=verify-test/);assert.match(p.textContent,/Set or reset your password if needed/);assert.match(p.textContent,/oobCode=reset-test/);assert.equal(p.bcc,undefined);assert.equal(p.cc,undefined);
 });
 test('existing unverified Firebase users receive verification without password reset link',()=>{
   const p=buildStaffInvitationEmailPayload({recipientEmail:'existing@example.com',recipientName:'Existing',roleName:'Auditor',verificationLink:links.verificationLink},assertStaffInvitationEmailConfigured(env));
@@ -46,7 +46,7 @@ test('dashboard API sends generated links only to the mail helper and returns no
   const createEnd=src.indexOf('target = await adminAuth.createUser',createStart);
   const newUserBranch=src.slice(createStart,createEnd);
   assert.ok(newUserBranch.length>0);assert.doesNotMatch(newUserBranch,/staff_pending|getManagedAccounts/);
-  assert.match(src,/staffPasswordSetupRequired === true/);
+  assert.match(src,/staffPasswordSetupRequired === true/);assert.match(src,/target\.customClaims\?\.role === 'staff_pending'/);
 });
 test('staff page shows delivery confirmation and supports separate pending invitations without action links',()=>{
   const src=readFileSync(new URL('../src/StaffAccess.jsx',import.meta.url),'utf8');
