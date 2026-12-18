@@ -33,7 +33,7 @@ function SiteHeader() {
     <nav className="public-nav" aria-label="Main navigation">
       <a href="/#services">Services</a>
       <a href="/contact-us">Contact</a>
-      <a className="public-nav-login" href="/workspace">Agent / Admin login <ArrowUpRight size={15} /></a>
+      <a className="public-nav-login" href="/login">Agent / Admin login <ArrowUpRight size={15} /></a>
     </nav>
   </header>;
 }
@@ -162,7 +162,7 @@ export default function PublicSite() {
             <span className="public-eyebrow"><i /> FINANCIAL SERVICES · INDIA</span>
             <h1>Loan enquiries, with <em>clear next steps.</em></h1>
             <p>Explore loan enquiry assistance and apply to join as a Digital Seva Partner (CSC VLE) or Banking Sales Representative.</p>
-            <div className="public-hero-actions"><a className="public-button" href="/contact-us">Contact our team <ArrowUpRight size={17} /></a><a className="public-text-link" href="/workspace">Agent / Admin login <ChevronRight size={16} /></a></div>
+            <div className="public-hero-actions"><a className="public-button" href="/contact-us">Contact our team <ArrowUpRight size={17} /></a><a className="public-text-link" href="/login">Agent / Admin login <ChevronRight size={16} /></a></div>
             <div className="public-trust-note"><ShieldCheck size={16} /> Clear information · Secure application workflow · INR payments</div>
           </div>
           <div className="public-hero-panel">
