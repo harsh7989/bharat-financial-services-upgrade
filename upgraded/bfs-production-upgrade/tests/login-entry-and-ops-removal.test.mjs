@@ -22,8 +22,8 @@ test('login and workspace paths and both portal hostnames open the app', () => {
 });
 
 test('public website login links open the dedicated login route', () => {
-  const loginLinks = publicSite.match(/href="\\/login">Agent \\/ Admin login/g) || [];
-  assert.equal(loginLinks.length, 2);
+  const loginLink = 'href="/login">Agent / Admin login';
+  assert.equal(publicSite.split(loginLink).length - 1, 2);
 });
 
 test('Operations Center is removed from navigation, route rendering and app imports', () => {
