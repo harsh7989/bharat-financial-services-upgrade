@@ -22,6 +22,18 @@ export default async request => {
 
     const providerStatus = await getPhonePeOrderStatus(orderId);
     const result = await reconcilePhonePePayment({ merchantOrderId: orderId, status: providerStatus });
+    const state = String(providerStatus?.state || 'UNKNOWN').toUpperCase();
+    if (!result.paid && ['FAILED', 'EXPIRED', 'CANCELLED'].includes(state)) {
+      const paymentRef = db.collection('payments').doc(orderId);
+      await paymentRef.set({
+        status: state === 'FAILED' ? 'FAILED' : 'EXPIRED',
+        providerOrderStatus: state,
+        providerTerminalAt: (await import('./shared/admin.mjs')).FieldValue.serverTimestamp(),
+        updatedAt: (await import('./shared/admin.mjs')).FieldValue.serverTimestamp(),
+      }, { merge: true });
+      const lockRef = db.collection('paymentOrderLocks').doc(String(paymentSnap.data().applicationId));
+      await lockRef.set({ status: 'expired', updatedAt: (await import('./shared/admin.mjs')).FieldValue.serverTimestamp() }, { merge: true });
+    }
     return json(200, {
       paid: Boolean(result.paid),
       status: result.status || null,
