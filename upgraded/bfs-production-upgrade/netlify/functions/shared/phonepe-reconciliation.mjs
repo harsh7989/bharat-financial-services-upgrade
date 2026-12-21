@@ -8,13 +8,30 @@ const PAID_APPLICATION_STATUSES = new Set([
   'approved',
 ]);
 
+const DUPLICATE_APPLICATION_STATUSES = new Set([
+  ...PAID_APPLICATION_STATUSES,
+  'rejected',
+]);
+
+function duplicateNotification({ merchantOrderId, payment, targetType, targetId, rejected = false }) {
+  if (targetType === 'lead') {
+    return db.collection('notifications').doc('phonepe-lead-duplicate-' + merchantOrderId);
+  }
+  return db.collection('notifications').doc('phonepe-duplicate-' + merchantOrderId);
+}
+
 export async function reconcilePhonePePayment({ merchantOrderId, status }) {
   const paymentRef = db.collection('payments').doc(String(merchantOrderId));
   const paymentSnap = await paymentRef.get();
   if (!paymentSnap.exists) return { ignored: true, reason: 'payment_not_found' };
   const payment = paymentSnap.data();
-  if (payment.provider !== 'phonepe' || !payment.applicationId || !payment.uid) {
+  const targetType = String(payment.targetType || (payment.applicationId ? 'application' : payment.leadId ? 'lead' : ''));
+  const targetId = String(payment.targetId || payment.applicationId || payment.leadId || '');
+  if (payment.provider !== 'phonepe' || !targetId || !['application', 'lead'].includes(targetType)) {
     return { ignored: true, reason: 'payment_provider_mismatch' };
+  }
+  if (targetType === 'application' && (!payment.applicationId || !payment.uid)) {
+    return { ignored: true, reason: 'application_payment_missing_owner' };
   }
 
   if (!phonePeStatusConfirmsPayment(status, merchantOrderId, Number(payment.amountPaise))) {
@@ -24,35 +41,136 @@ export async function reconcilePhonePePayment({ merchantOrderId, status }) {
     };
   }
 
+  const targetRef = targetType === 'application'
+    ? db.collection('agentApplications').doc(targetId)
+    : db.collection('leads').doc(targetId);
+  const lockRef = targetType === 'application'
+    ? db.collection('paymentOrderLocks').doc(targetId)
+    : null;
+
   return db.runTransaction(async tx => {
-    const freshPaymentSnap = await tx.get(paymentRef);
-    if (!freshPaymentSnap.exists) return { ignored: true };
+    const [freshPaymentSnap, targetSnap, lockSnap] = await Promise.all([
+      tx.get(paymentRef),
+      tx.get(targetRef),
+      lockRef ? tx.get(lockRef) : Promise.resolve(null),
+    ]);
+    if (!freshPaymentSnap.exists || !targetSnap.exists) {
+      return { ignored: true, reason: 'payment_target_not_found' };
+    }
     const freshPayment = freshPaymentSnap.data();
-    const appRef = db.collection('agentApplications').doc(String(freshPayment.applicationId));
-    const appSnap = await tx.get(appRef);
+    const target = targetSnap.data();
     if (
       freshPayment.provider !== 'phonepe' ||
-      !freshPayment.uid ||
-      !freshPayment.applicationId ||
-      !appSnap.exists ||
-      appSnap.data().uid !== freshPayment.uid ||
       Number(freshPayment.amountPaise) !== Number(status.amount) ||
-      (status.merchantOrderId && status.merchantOrderId !== merchantOrderId)
+      (status.merchantOrderId && String(status.merchantOrderId) !== String(merchantOrderId))
     ) {
-      throw new Error('PhonePe payment/application relationship verification failed.');
+      throw new Error('PhonePe payment relationship or amount verification failed.');
     }
 
-    const app = appSnap.data();
     if (freshPayment.status === 'SUCCESS') {
-      return { paid: true, alreadyPaid: true, status: app.status };
+      return { paid: true, alreadyPaid: true, status: targetType === 'application' ? target.status : target.externalPayment?.status };
     }
     if (freshPayment.status === 'DUPLICATE_PAID') {
-      return { paid: true, duplicatePaid: true, status: app.status };
+      return { paid: true, duplicatePaid: true };
     }
 
-    const existingPaidOrderId = app.paymentOrderId || app.currentOrderId || null;
+    if (targetType === 'lead') {
+      const external = target.externalPayment || {};
+      const paymentMatchesCurrentLeadLink =
+        external.provider === 'phonepe' &&
+        String(external.orderId || '') === String(merchantOrderId);
+      if (!paymentMatchesCurrentLeadLink || ['REJECTED', 'CANCELLED', 'EXPIRED'].includes(String(external.status || '').toUpperCase())) {
+        tx.update(paymentRef, {
+          status: 'DUPLICATE_PAID',
+          duplicatePaidAt: FieldValue.serverTimestamp(),
+          providerOrderStatus: 'COMPLETED',
+          phonepeOrderId: status.orderId || freshPayment.phonepeOrderId || null,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        tx.create(duplicateNotification({
+          merchantOrderId, payment: freshPayment, targetType, targetId,
+        }), {
+          recipientRole: 'admin',
+          recipientUid: null,
+          title: 'Late or duplicate PhonePe customer payment: refund review needed',
+          message: 'PhonePe confirmed payment for lead ' + targetId + ', but this PhonePe link is no longer the active payment request. Order ' +
+            merchantOrderId + ' received ₹' + Number(freshPayment.amount).toLocaleString('en-IN') +
+            '. Verify the bank/provider records and review any required refund.',
+          leadId: targetId,
+          paymentOrderId: merchantOrderId,
+          createdAt: FieldValue.serverTimestamp(),
+          read: false,
+        });
+        return { paid: true, duplicatePaid: true, leadId: targetId };
+      }
+
+      if (String(external.status || '').toUpperCase() === 'PAID') {
+        tx.update(paymentRef, {
+          status: 'SUCCESS',
+          providerOrderStatus: 'COMPLETED',
+          phonepeOrderId: status.orderId || freshPayment.phonepeOrderId || null,
+          verifiedAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return { paid: true, alreadyPaid: true, leadId: targetId };
+      }
+
+      if (!['PENDING', 'PENDING_REVIEW', 'PARTIAL'].includes(String(external.status || '').toUpperCase())) {
+        throw new Error('The customer lead is no longer awaiting a PhonePe payment.');
+      }
+
+      tx.update(paymentRef, {
+        status: 'SUCCESS',
+        providerOrderStatus: 'COMPLETED',
+        phonepeOrderId: status.orderId || freshPayment.phonepeOrderId || null,
+        phonepePaymentDetails: Array.isArray(status.paymentDetails)
+          ? status.paymentDetails.slice(0, 5).map(item => ({
+              transactionId: item.transactionId || null,
+              paymentMode: item.paymentMode || null,
+              state: item.state || null,
+              amount: Number(item.amount || 0),
+            }))
+          : [],
+        verifiedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      tx.update(targetRef, {
+        externalPayment: {
+          ...external,
+          provider: 'phonepe',
+          orderId: merchantOrderId,
+          status: 'PAID',
+          linkStatus: 'PAID',
+          amountPaid: Number(freshPayment.amount),
+          amountComparison: 'MATCHED',
+          phonepeOrderId: status.orderId || freshPayment.phonepeOrderId || null,
+          providerOrderStatus: 'COMPLETED',
+          verifiedAt: FieldValue.serverTimestamp(),
+          lastSyncedAt: FieldValue.serverTimestamp(),
+        },
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      tx.create(db.collection('notifications').doc('phonepe-lead-paid-' + merchantOrderId), {
+        recipientRole: 'admin',
+        recipientUid: null,
+        title: 'PhonePe customer payment confirmed',
+        message: 'Lead ' + targetId + ' received a verified PhonePe payment of ₹' +
+          Number(freshPayment.amount).toLocaleString('en-IN') + '.',
+        leadId: targetId,
+        paymentOrderId: merchantOrderId,
+        createdAt: FieldValue.serverTimestamp(),
+        read: false,
+      });
+      return { paid: true, leadId: targetId, status: 'PAID' };
+    }
+
+    if (target.uid !== freshPayment.uid) {
+      throw new Error('PhonePe application owner verification failed.');
+    }
+    const app = target;
     if (String(app.status || '') === 'rejected' ||
-        (PAID_APPLICATION_STATUSES.has(String(app.status || '')) && existingPaidOrderId !== merchantOrderId)) {
+        (PAID_APPLICATION_STATUSES.has(String(app.status || '')) &&
+          String(app.paymentOrderId || app.currentOrderId || '') !== String(merchantOrderId))) {
       tx.update(paymentRef, {
         status: 'DUPLICATE_PAID',
         duplicatePaidAt: FieldValue.serverTimestamp(),
@@ -60,10 +178,17 @@ export async function reconcilePhonePePayment({ merchantOrderId, status }) {
         phonepeOrderId: status.orderId || freshPayment.phonepeOrderId || null,
         updatedAt: FieldValue.serverTimestamp(),
       });
-      tx.create(db.collection('notifications').doc('phonepe-duplicate-' + merchantOrderId), {
+      if (lockRef && lockSnap?.exists) {
+        tx.update(lockRef, { status: 'duplicate_paid', updatedAt: FieldValue.serverTimestamp() });
+      }
+      tx.create(duplicateNotification({
+        merchantOrderId, payment: freshPayment, targetType, targetId, rejected: app.status === 'rejected',
+      }), {
         recipientRole: 'admin',
         recipientUid: null,
-        title: app.status === 'rejected' ? 'Late PhonePe payment on rejected application: refund review needed' : 'Duplicate PhonePe payment received: refund review needed',
+        title: app.status === 'rejected'
+          ? 'Late PhonePe payment on rejected application: refund review needed'
+          : 'Duplicate PhonePe payment received: refund review needed',
         message: 'PhonePe confirmed another payment for application ' + freshPayment.applicationId +
           '. Order ' + merchantOrderId + ' received ₹' + Number(freshPayment.amount).toLocaleString('en-IN') +
           '. Review the provider dashboard and initiate any required refund.',
@@ -94,8 +219,12 @@ export async function reconcilePhonePePayment({ merchantOrderId, status }) {
       updatedAt: FieldValue.serverTimestamp(),
     });
 
+    if (lockRef && lockSnap?.exists) {
+      tx.update(lockRef, { status: 'paid', updatedAt: FieldValue.serverTimestamp() });
+    }
+
     if (app.status === 'payment_pending') {
-      tx.update(appRef, {
+      tx.update(targetRef, {
         status: 'manual_verification_pending',
         paymentOrderId: merchantOrderId,
         currentOrderId: merchantOrderId,
