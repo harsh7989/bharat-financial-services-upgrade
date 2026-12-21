@@ -47,6 +47,7 @@ export default async request => {
     if (!Number.isFinite(amount) || amount < 1 || amount > 10000 || !Number.isSafeInteger(amountPaise)) {
       return json(500, { error: 'Application fee configuration is invalid. Contact BFS support.' });
     }
+    const canonicalOrigin = baseOrigin();
 
     if (application.currentOrderId) {
       const existingRef = db.collection('payments').doc(String(application.currentOrderId));
