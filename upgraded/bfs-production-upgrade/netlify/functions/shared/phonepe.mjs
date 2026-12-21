@@ -9,7 +9,17 @@ export function phonePeEnvironment() {
 }
 
 export function phonePeConfigured() {
+  const origin = String(process.env.BFS_PUBLIC_ORIGIN || process.env.APP_ORIGIN || '').trim();
+  let originReady = false;
+  try {
+    const parsed = new URL(origin);
+    originReady = parsed.protocol === 'https:' && !parsed.username && !parsed.password &&
+      parsed.pathname === '/' && !parsed.search && !parsed.hash;
+  } catch {
+    originReady = false;
+  }
   return Boolean(
+    originReady &&
     process.env.PHONEPE_CLIENT_ID &&
     process.env.PHONEPE_CLIENT_SECRET &&
     process.env.PHONEPE_CLIENT_VERSION &&
