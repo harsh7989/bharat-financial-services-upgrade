@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {ArrowUpRight,CheckCircle2,Copy,LoaderCircle,RefreshCw,ShieldCheck,Smartphone} from 'lucide-react';
 
-const endpoint='/ .netlify'.replace(' ', '')+'/functions/';
+const endpoint='/.netlify/functions/';
 
 export default function ManualUpiPayment(){
   const orderId=new URLSearchParams(window.location.search).get('order')||'';
