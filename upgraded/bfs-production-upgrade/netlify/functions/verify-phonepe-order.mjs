@@ -1,5 +1,5 @@
 import { requireUser, errorStatus } from './shared/auth.mjs';
-import { db } from './shared/admin.mjs';
+import { db, FieldValue } from './shared/admin.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { getPhonePeOrderStatus } from './shared/phonepe.mjs';
@@ -28,11 +28,11 @@ export default async request => {
       await paymentRef.set({
         status: state === 'FAILED' ? 'FAILED' : 'EXPIRED',
         providerOrderStatus: state,
-        providerTerminalAt: (await import('./shared/admin.mjs')).FieldValue.serverTimestamp(),
-        updatedAt: (await import('./shared/admin.mjs')).FieldValue.serverTimestamp(),
+        providerTerminalAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
       const lockRef = db.collection('paymentOrderLocks').doc(String(paymentSnap.data().applicationId));
-      await lockRef.set({ status: 'expired', updatedAt: (await import('./shared/admin.mjs')).FieldValue.serverTimestamp() }, { merge: true });
+      await lockRef.set({ status: 'expired', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
     return json(200, {
       paid: Boolean(result.paid),
