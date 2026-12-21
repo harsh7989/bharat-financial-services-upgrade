@@ -74,15 +74,8 @@ export default async request => {
         throw Object.assign(new Error('This UTR has already been submitted against another payment.'), { status: 409 });
       }
 
-      if (!utrSnap.exists) {
-        tx.create(utrRef, {
-          orderId,
-          utr,
-          targetType: payment.targetType || null,
-          targetId: payment.targetId || payment.applicationId || payment.leadId || null,
-          createdAt: FieldValue.serverTimestamp(),
-        });
-      }
+      // Do not globally reserve a customer-submitted UTR until the System Owner
+      // has independently matched it against the receiving bank statement.
       tx.update(paymentRef, {
         status: 'PENDING_REVIEW',
         upiUtr: utr,
