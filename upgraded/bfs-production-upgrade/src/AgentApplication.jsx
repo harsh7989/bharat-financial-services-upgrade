@@ -297,15 +297,23 @@ export function ApplicantPortal({user,onLogout,onStartApplication}){
       {application.reviewHistory?.length>0&&<details className="bfs-app-review-history"><summary>Application review history ({application.reviewHistory.length})</summary>{application.reviewHistory.map((entry,index)=><p key={index}><b>{entry.action?.replaceAll('_',' ')}</b> · {entry.createdAt?new Date(entry.createdAt).toLocaleString('en-IN'):'Date unavailable'}{entry.message?` — ${entry.message}`:''}{entry.reason?` — ${entry.reason}`:''}</p>)}</details>}
       {notifications.length>0&&<section className="bfs-app-notifications"><h3>Notifications</h3>{notifications.map(note=><div key={note.id}><b>{note.title}</b><p>{note.message}</p><small>{note.createdAt?new Date(note.createdAt).toLocaleString('en-IN'):'Date unavailable'}</small></div>)}</section>}
       {application.status==='payment_pending'&&application.paymentRequired!==false&&<>
-        {application.manualUpiPayment?.shareUrl&&application.manualUpiPayment.status==='PENDING'&&<div className="bfs-info">A direct UPI payment link has been created for this application. <a href={application.manualUpiPayment.shareUrl} target="_blank" rel="noopener noreferrer">Open UPI payment page</a>.</div>}
-        {application.manualUpiPayment?.status==='PENDING_REVIEW'&&<div className="bfs-info">Your UPI reference has been submitted. BFS must verify the bank credit before the application can move forward. Do not pay again while this is under review.</div>}
-        <div className="bfs-verify-box">
-          <h3>Continue ₹{Number(application.registrationFee||0).toLocaleString('en-IN')} payment</h3>
-          {paymentOptions.cashfree&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('cashfree')}>Pay with Cashfree <ArrowUpRight size={16}/></button>}
-          {paymentOptions.phonepe&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('phonepe')}>Pay with PhonePe <ArrowUpRight size={16}/></button>}
-          {paymentOptions.directUpi&&application.manualUpiPayment?.status!=='PENDING_REVIEW'&&<button className="secondary-btn full" disabled={busy} onClick={()=>resumePayment('direct_upi')}>Pay directly by UPI <ArrowUpRight size={16}/></button>}
-          {!paymentOptions.cashfree&&!paymentOptions.phonepe&&!paymentOptions.directUpi&&<p className="bfs-muted-note">No payment provider is currently configured. Your application is saved; contact BFS before making any transfer.</p>}
-        </div>
+        {['PENDING','PENDING_REVIEW'].includes(application.manualUpiPayment?.status)
+          ? <div className="bfs-verify-box">
+              <h3>Direct UPI payment already started</h3>
+              {application.manualUpiPayment.status==='PENDING'&&<>
+                <p>A payment link has already been created for this application.</p>
+                {application.manualUpiPayment.shareUrl&&<a className="primary-btn full" href={application.manualUpiPayment.shareUrl} target="_blank" rel="noopener noreferrer">Open existing UPI payment page <ArrowUpRight size={16}/></a>}
+              </>}
+              {application.manualUpiPayment.status==='PENDING_REVIEW'&&<p>Your UTR has been submitted. BFS must verify the actual bank credit before confirming payment.</p>}
+              <p className="bfs-muted-note">Do not start another payment or transfer the fee again while this direct UPI request is active or under review. Contact BFS if the link has expired or the reference needs correction.</p>
+            </div>
+          : <div className="bfs-verify-box">
+              <h3>Continue ₹{Number(application.registrationFee||0).toLocaleString('en-IN')} payment</h3>
+              {paymentOptions.cashfree&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('cashfree')}>Pay with Cashfree <ArrowUpRight size={16}/></button>}
+              {paymentOptions.phonepe&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('phonepe')}>Pay with PhonePe <ArrowUpRight size={16}/></button>}
+              {paymentOptions.directUpi&&<button className="secondary-btn full" disabled={busy} onClick={()=>resumePayment('direct_upi')}>Pay directly by UPI <ArrowUpRight size={16}/></button>}
+              {!paymentOptions.cashfree&&!paymentOptions.phonepe&&!paymentOptions.directUpi&&<p className="bfs-muted-note">No payment provider is currently configured. Your application is saved; contact BFS before making any transfer.</p>}
+            </div>}
       </>}
       {application.status==='additional_information_requested'&&<form className="bfs-apply-form" onSubmit={updateApplication}><h3>Update requested information</h3><div className="bfs-form-grid">{['fullName','fatherName','mobile','address','state','district','city','pinCode',...(application.agentType==='sales'?['bankName','preferredTerritory','salesExperience']:['shopName','businessAddress','cscId'])].map(key=><label key={key}>{({fullName:'Full name',fatherName:"Father's name",mobile:'Mobile number',address:'Residential address',state:'State',district:'District',city:'City',pinCode:'PIN code',shopName:'Shop / business name',businessAddress:'Business address',cscId:'CSC ID',bankName:'Bank / institution',preferredTerritory:'Preferred sales territory',salesExperience:'Relevant sales experience'})[key]}<input required={!['fatherName','shopName','businessAddress','cscId','bankName','preferredTerritory','salesExperience'].includes(key)} value={edit[key]||''} onChange={e=>setEdit(x=>({...x,[key]:e.target.value}))}/></label>)}</div><button className="primary-btn full" disabled={busy}>Submit updated information</button></form>}
       <button className="secondary-btn" onClick={refresh} disabled={busy}>Refresh status</button>
