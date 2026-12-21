@@ -27,7 +27,8 @@ test('manual UPI intent contains the fixed INR amount and unique reference', () 
   assert.equal(parsed.searchParams.get('pn'), 'Bharat Financial Services');
   assert.equal(parsed.searchParams.get('am'), '499.00');
   assert.equal(parsed.searchParams.get('cu'), 'INR');
-  assert.equal(parsed.searchParams.get('tr'), orderId);
+  assert.equal(parsed.searchParams.get('tr'), orderId.slice(0, 35));
+  assert.equal(parsed.searchParams.get('tr').length, 35);
 });
 
 test('manual UPI amount and VPA validation rejects invalid data', () => {
