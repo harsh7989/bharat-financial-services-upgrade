@@ -67,12 +67,25 @@ export default async request => {
     });
     const shareUrl = manualUpiShareUrl(request, orderId);
     const paymentRef = db.collection('payments').doc(orderId);
+    const lockRef = db.collection('paymentOrderLocks').doc(applicationId);
     const now = Date.now();
 
     await db.runTransaction(async tx => {
-      const fresh = await tx.get(appRef);
+      const [fresh, lockSnap] = await Promise.all([tx.get(appRef), tx.get(lockRef)]);
       if (!fresh.exists || fresh.data().uid !== user.uid || fresh.data().status !== 'payment_pending') {
         throw Object.assign(new Error('Application is no longer in a payable state.'), { status: 409 });
+      }
+      const lock = lockSnap.exists ? lockSnap.data() : {};
+      if (['creating', 'pending', 'create_unknown'].includes(String(lock.status || ''))) {
+        throw Object.assign(new Error('A payment attempt is already being prepared or is awaiting payment. Refresh the applicant portal before trying again.'), { status: 409 });
+      }
+      const currentOrderId = String(fresh.data().currentOrderId || '');
+      if (currentOrderId) {
+        const currentPaymentSnap = await tx.get(db.collection('payments').doc(currentOrderId));
+        if (currentPaymentSnap.exists &&
+            ['CREATING', 'CREATE_UNKNOWN', 'PENDING', 'PENDING_REVIEW', 'SUCCESS', 'DUPLICATE_PAID'].includes(String(currentPaymentSnap.data().status || ''))) {
+          throw Object.assign(new Error('Another payment attempt is still active or already received. Resolve it before creating a second payment.'), { status: 409 });
+        }
       }
       tx.create(paymentRef, {
         orderId,
@@ -96,6 +109,15 @@ export default async request => {
         expiresAtMs: now + 24 * 60 * 60 * 1000,
         updatedAt: FieldValue.serverTimestamp(),
       });
+      tx.set(lockRef, {
+        applicationId,
+        uid: user.uid,
+        orderId,
+        provider: 'manual_upi',
+        status: 'pending',
+        createdAtMs: now,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
       tx.update(appRef, {
         currentOrderId: orderId,
         paymentProvider: 'manual_upi',
