@@ -63,12 +63,14 @@ export default async request => {
       if (Number(payment.expiresAtMs || 0) && Number(payment.expiresAtMs) < Date.now()) {
         throw Object.assign(new Error('This payment link has expired. Ask BFS for a new link.'), { status: 410 });
       }
-      if (payment.status === 'PENDING_REVIEW') {
-        if (String(payment.upiUtr || '') === utr) return { alreadySubmitted: true };
-        throw Object.assign(new Error('A UTR has already been submitted for this payment. Contact BFS if it needs correction.'), { status: 409 });
-      }
-      if (payment.status !== 'PENDING') {
+      const isCorrection = payment.status === 'PENDING_REVIEW';
+      if (isCorrection && String(payment.upiUtr || '') === utr) return { alreadySubmitted: true };
+      if (!['PENDING', 'PENDING_REVIEW'].includes(String(payment.status || ''))) {
         throw Object.assign(new Error('This payment is not awaiting a UTR submission.'), { status: 409 });
+      }
+      const submissionCount = Number(payment.utrSubmissionCount || 0);
+      if (isCorrection && submissionCount >= 3) {
+        throw Object.assign(new Error('The maximum number of UTR corrections has been reached. Contact BFS support to update the reference.'), { status: 429 });
       }
       if (utrSnap.exists && utrSnap.data().orderId !== orderId) {
         throw Object.assign(new Error('This UTR has already been submitted against another payment.'), { status: 409 });
@@ -80,6 +82,7 @@ export default async request => {
         status: 'PENDING_REVIEW',
         upiUtr: utr,
         utrSubmittedAt: FieldValue.serverTimestamp(),
+        utrSubmissionCount: submissionCount + 1,
         updatedAt: FieldValue.serverTimestamp(),
       });
       if (payment.targetType === 'application') {
@@ -104,21 +107,24 @@ export default async request => {
           updatedAt: FieldValue.serverTimestamp(),
         });
       }
+      const notificationData = {
+        recipientRole: 'admin',
+        recipientUid: null,
+        title: isCorrection ? 'Manual UPI reference corrected — verification required' : 'Manual UPI payment submitted for verification',
+        message: 'A customer ' + (isCorrection ? 'updated' : 'submitted') + ' UTR ' + utr + ' for payment ' + orderId +
+          '. Match the amount and latest UTR against the receiving bank statement before confirming payment.',
+        paymentOrderId: orderId,
+        applicationId: payment.applicationId || null,
+        leadId: payment.leadId || null,
+        updatedAt: FieldValue.serverTimestamp(),
+        read: false,
+      };
       if (!noticeSnap.exists) {
-        tx.create(notificationRef, {
-          recipientRole: 'admin',
-          recipientUid: null,
-          title: 'Manual UPI payment submitted for verification',
-          message: 'A customer submitted UTR ' + utr + ' for payment ' + orderId +
-            '. Match the amount and UTR against the receiving bank statement before confirming payment.',
-          paymentOrderId: orderId,
-          applicationId: payment.applicationId || null,
-          leadId: payment.leadId || null,
-          createdAt: FieldValue.serverTimestamp(),
-          read: false,
-        });
+        tx.create(notificationRef, { ...notificationData, createdAt: FieldValue.serverTimestamp() });
+      } else {
+        tx.update(notificationRef, notificationData);
       }
-      return { submitted: true };
+      return { submitted: true, corrected: isCorrection };
     });
 
     return json(200, {
@@ -126,7 +132,9 @@ export default async request => {
       status: 'PENDING_REVIEW',
       message: result.alreadySubmitted
         ? 'This UTR is already awaiting bank verification.'
-        : 'Your UTR has been submitted. Payment remains pending until BFS verifies the bank credit.',
+        : result.corrected
+          ? 'Your UTR was updated. Payment remains pending until BFS verifies the latest reference.'
+          : 'Your UTR has been submitted. Payment remains pending until BFS verifies the bank credit.',
     });
   } catch (error) {
     console.error('submit-manual-upi-utr', error);
