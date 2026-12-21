@@ -29,6 +29,12 @@ export default async (request) => {
       source: data.source || 'online',
       accountClaimStatus: data.accountClaimStatus || (data.uid ? 'claimed' : 'pending'),
       paymentRequired: data.paymentRequired !== undefined ? Boolean(data.paymentRequired) : Number(data.registrationFee ?? 499) > 0,
+      manualUpiPayment: data.manualUpiPayment ? {
+        orderId: data.manualUpiPayment.orderId || null,
+        status: data.manualUpiPayment.status || 'PENDING',
+        shareUrl: data.manualUpiPayment.shareUrl || '',
+        expectedAmount: Number(data.manualUpiPayment.expectedAmount || 0),
+      } : null,
       externalPayment,
       reviewHistory:historySnap.docs.map(h=>({...h.data(),createdAt:h.data().createdAt?.toMillis?.()||null})),
       applicationId: d.id, status: data.status, fullName: data.fullName, fatherName:data.fatherName, mobile:data.mobile, address:data.address, state:data.state, district:data.district, city:data.city, pinCode:data.pinCode, shopName:data.shopName, businessAddress:data.businessAddress, cscId:data.cscId,
