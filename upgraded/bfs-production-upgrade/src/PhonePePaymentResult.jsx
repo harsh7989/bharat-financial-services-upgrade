@@ -29,22 +29,24 @@ export default function PhonePePaymentResult(){
   }
 
   useEffect(()=>{
+    let attempts=0;
+    let stopped=false;
     checkStatus();
     const timer=window.setInterval(()=>{
-      setResult(current=>{
-        if(current?.paid||['FAILED','EXPIRED','CANCELLED','DUPLICATE_PAID'].includes(String(current?.status||''))){
-          window.clearInterval(timer);
-          return current;
-        }
-        return current;
-      });
-      setChecks(current=>{
-        if(current>=18){window.clearInterval(timer);return current;}
-        checkStatus();
-        return current+1;
-      });
+      if(stopped){window.clearInterval(timer);return;}
+      attempts+=1;
+      if(attempts>=18){
+        window.clearInterval(timer);
+        setChecks(attempts);
+        return;
+      }
+      setChecks(attempts);
+      checkStatus();
     },5000);
-    return ()=>window.clearInterval(timer);
+    return ()=>{
+      stopped=true;
+      window.clearInterval(timer);
+    };
   },[orderId]);
 
   const paid=Boolean(result?.paid)&&result?.status==='SUCCESS';
