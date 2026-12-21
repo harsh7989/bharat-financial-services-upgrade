@@ -8,12 +8,7 @@ const PAID_APPLICATION_STATUSES = new Set([
   'approved',
 ]);
 
-const DUPLICATE_APPLICATION_STATUSES = new Set([
-  ...PAID_APPLICATION_STATUSES,
-  'rejected',
-]);
-
-function duplicateNotification({ merchantOrderId, payment, targetType, targetId, rejected = false }) {
+function duplicateNotification({ merchantOrderId, targetType }) {
   if (targetType === 'lead') {
     return db.collection('notifications').doc('phonepe-lead-duplicate-' + merchantOrderId);
   }
