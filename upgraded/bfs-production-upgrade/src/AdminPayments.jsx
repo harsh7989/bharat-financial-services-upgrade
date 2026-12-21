@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {apiRequest} from './firebase';
 import {RefreshCw,IndianRupee,Receipt,Link2,AlertTriangle} from 'lucide-react';
 
-export default function AdminPayments({onToast,canManageFees=false,canAttachExternal=false}) {
+export default function AdminPayments({onToast,canManageFees=false,canAttachExternal=false,isSystemOwner=false}) {
   const [items,setItems] = useState([]);
   const [externalLinks,setExternalLinks] = useState([]);
   const [totalRevenue,setTotalRevenue] = useState(0);
@@ -255,7 +255,7 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
       <small className="bfs-link-security-note"><AlertTriangle size={13}/> Enter the Cashfree merchant Link ID shown in link details, not just the public payments URL. Customer email/mobile returned by Cashfree must match the selected record when provided. Amount and status are fetched server-side; never mark payment paid manually.</small>
     </section>}
 
-    {canManageFees && <section className="bfs-external-link-panel">
+    {isSystemOwner && <section className="bfs-external-link-panel">
       <div className="bfs-external-link-heading">
         <div><b><Link2 size={16}/> Create a direct UPI payment link</b><p>Create a fixed-amount BFS payment page for an agent application or customer lead. The customer submits a UTR; you must check the receiving bank account before confirming payment.</p></div>
       </div>
@@ -331,7 +331,7 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
             {item.upiUtr&&<small>UTR: {item.upiUtr}</small>}
             {item.reviewReason&&<small>{item.reviewReason}</small>}
             {item.lastPaymentAttemptStatus&&<small>Last attempt: {item.lastPaymentAttemptStatus}</small>}
-            {canManageFees&&item.provider==='manual_upi'&&['PENDING','PENDING_REVIEW'].includes(item.status)&&<div className="bfs-manual-upi-review">
+            {isSystemOwner&&item.provider==='manual_upi'&&['PENDING','PENDING_REVIEW'].includes(item.status)&&<div className="bfs-manual-upi-review">
               <label>Bank UTR
                 <input value={(manualReview[item.orderId]?.utr ?? item.upiUtr ?? '')} onChange={e=>changeManualReview(item.orderId,'utr',e.target.value.toUpperCase().replace(/\\s/g,'').slice(0,35))} placeholder="Enter bank transaction reference"/>
               </label>
