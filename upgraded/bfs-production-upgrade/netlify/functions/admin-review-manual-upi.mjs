@@ -40,12 +40,16 @@ export default async request => {
       ? db.collection('manualUpiUtrLocks').doc(manualUpiUtrLockId(utr))
       : null;
     const notificationRef = db.collection('notifications').doc('manual-upi-reviewed-' + orderId);
+    const paymentLockRef = initial.targetType === 'application'
+      ? db.collection('paymentOrderLocks').doc(String(initial.applicationId || initial.targetId))
+      : null;
     const result = await db.runTransaction(async tx => {
-      const [freshPayment, targetSnap, utrSnap, noticeSnap] = await Promise.all([
+      const [freshPayment, targetSnap, utrSnap, noticeSnap, paymentLockSnap] = await Promise.all([
         tx.get(paymentRef),
         tx.get(targetRef),
         utrRef ? tx.get(utrRef) : Promise.resolve(null),
         tx.get(notificationRef),
+        paymentLockRef ? tx.get(paymentLockRef) : Promise.resolve(null),
       ]);
       if (!freshPayment.exists || freshPayment.data().provider !== 'manual_upi' || !targetSnap.exists) {
         throw Object.assign(new Error('Payment or target record no longer exists.'), { status: 404 });
@@ -64,6 +68,25 @@ export default async request => {
           throw Object.assign(new Error('This UTR has already been used for another payment.'), { status: 409 });
         }
         if (payment.targetType === 'application') {
+          if (target.status === 'rejected') {
+            tx.update(paymentRef, {
+              status: 'DUPLICATE_PAID',
+              duplicatePaidAt: FieldValue.serverTimestamp(),
+              reviewedByUid: admin.uid,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            if (!noticeSnap.exists) tx.create(notificationRef, {
+              recipientRole: 'admin', recipientUid: null,
+              title: 'Late direct UPI payment on rejected application: refund review needed',
+              message: 'Manual UPI payment ' + orderId + ' was verified in the bank account after application ' + targetRef.id + ' had already been rejected. Review and refund as appropriate.',
+              paymentOrderId: orderId, applicationId: targetRef.id,
+              createdAt: FieldValue.serverTimestamp(), read: false,
+            });
+            if (paymentLockRef && paymentLockSnap?.exists) {
+              tx.update(paymentLockRef, { status: 'duplicate_paid', updatedAt: FieldValue.serverTimestamp() });
+            }
+            return { duplicate: true, status: 'DUPLICATE_PAID' };
+          }
           if (target.uid !== payment.uid || target.status !== 'payment_pending') {
             const priorOrder = String(target.paymentOrderId || target.currentOrderId || '');
             if (priorOrder && priorOrder !== orderId && ['manual_verification_pending', 'additional_information_requested', 'payment_completed', 'approved', 'rejected'].includes(String(target.status || ''))) {
@@ -105,6 +128,9 @@ export default async request => {
         });
 
         if (payment.targetType === 'application') {
+          if (paymentLockRef && paymentLockSnap?.exists) {
+            tx.update(paymentLockRef, { status: 'paid', updatedAt: FieldValue.serverTimestamp() });
+          }
           tx.update(targetRef, {
             status: 'manual_verification_pending',
             paymentOrderId: orderId,
@@ -170,6 +196,9 @@ export default async request => {
         updatedAt: FieldValue.serverTimestamp(),
       });
       if (payment.targetType === 'application') {
+        if (paymentLockRef && paymentLockSnap?.exists) {
+          tx.update(paymentLockRef, { status: 'rejected', updatedAt: FieldValue.serverTimestamp() });
+        }
         tx.update(targetRef, {
           manualPaymentReviewStatus: 'REJECTED',
           manualPaymentReviewReason: reason,
