@@ -1,3 +1,4 @@
+import { db } from './shared/admin.mjs';
 import { json, methodNotAllowed } from './shared/http.mjs';
 import { isValidPhonePeWebhookAuthorization, getPhonePeOrderStatus } from './shared/phonepe.mjs';
 import { reconcilePhonePePayment } from './shared/phonepe-reconciliation.mjs';
@@ -17,12 +18,36 @@ export default async request => {
 
     const eventType = String(event?.event || event?.type || '').toLowerCase();
     const payload = event?.payload || event?.data || {};
-    const merchantOrderId = String(payload.merchantOrderId || payload.originalMerchantOrderId || '');
-    if (!/^bfspp_[a-f0-9]{32}$/.test(merchantOrderId)) {
-      return json(200, { received: true, ignored: true, reason: 'unknown_order' });
-    }
     if (!eventType.includes('completed') && !eventType.includes('success')) {
       return json(200, { received: true, ignored: true, reason: 'non_success_event' });
+    }
+
+    let merchantOrderId = String(
+      payload.merchantOrderId ||
+      payload.originalMerchantOrderId ||
+      payload.orderId ||
+      ''
+    );
+    if (!/^bfspp_[a-f0-9]{32}$/.test(merchantOrderId)) {
+      // PhonePe SDK callback examples expose payload.orderId. If that is the
+      // provider's order ID rather than our merchant order ID, resolve it to
+      // the unique BFS payment record before doing any status lookup.
+      const providerOrderId = String(payload.orderId || '');
+      if (!providerOrderId || providerOrderId.length > 128) {
+        return json(200, { received: true, ignored: true, reason: 'unknown_order' });
+      }
+      const matches = await db.collection('payments')
+        .where('phonepeOrderId', '==', providerOrderId)
+        .limit(2)
+        .get();
+      const matching = matches.docs.filter(doc => doc.data().provider === 'phonepe');
+      if (matching.length !== 1) {
+        return json(200, { received: true, ignored: true, reason: 'provider_order_not_uniquely_mapped' });
+      }
+      merchantOrderId = matching[0].id;
+    }
+    if (!/^bfspp_[a-f0-9]{32}$/.test(merchantOrderId)) {
+      return json(200, { received: true, ignored: true, reason: 'unknown_order' });
     }
 
     // Never trust the callback body as proof of payment: query PhonePe's
