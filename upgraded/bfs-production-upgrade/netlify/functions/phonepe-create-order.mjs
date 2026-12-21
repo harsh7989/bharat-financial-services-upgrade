@@ -125,7 +125,7 @@ export default async request => {
       });
     });
 
-    const redirectUrl = baseOrigin() + '/workspace/?payment_return=1&provider=phonepe&order_id=' + encodeURIComponent(orderId);
+    const redirectUrl = canonicalOrigin + '/workspace/?payment_return=1&provider=phonepe&order_id=' + encodeURIComponent(orderId);
     providerRequestStarted = true;
     const created = await createPhonePeCheckout({
       merchantOrderId: orderId,
