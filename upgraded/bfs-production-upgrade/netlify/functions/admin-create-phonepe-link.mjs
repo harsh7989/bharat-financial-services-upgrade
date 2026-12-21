@@ -7,13 +7,16 @@ import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs
 import { createPhonePeCheckout, phonePeConfigured, phonePeEnvironment } from './shared/phonepe.mjs';
 import { parseINRAmountToPaise } from './shared/manual-upi.mjs';
 
-function publicOrigin(request) {
-  return String(
-    process.env.BFS_PUBLIC_ORIGIN ||
-    process.env.APP_ORIGIN ||
-    request.headers.get('origin') ||
-    new URL(request.url).origin
-  ).replace(/\/$/, '');
+function publicOrigin() {
+  const configured = String(process.env.BFS_PUBLIC_ORIGIN || process.env.APP_ORIGIN || '').trim();
+  if (!configured) throw Object.assign(new Error('Set BFS_PUBLIC_ORIGIN in Netlify before creating PhonePe payment links.'), { status: 503 });
+  let parsed;
+  try { parsed = new URL(configured); }
+  catch { throw Object.assign(new Error('BFS_PUBLIC_ORIGIN is not a valid HTTPS origin.'), { status: 503 }); }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+    throw Object.assign(new Error('BFS_PUBLIC_ORIGIN must be a clean HTTPS origin without a path or credentials.'), { status: 503 });
+  }
+  return parsed.origin;
 }
 
 export default async request => {
@@ -113,7 +116,7 @@ export default async request => {
     });
 
     providerRequestStarted = true;
-    const redirectUrl = publicOrigin(request) + '/payment-result?order_id=' + encodeURIComponent(orderId);
+    const redirectUrl = publicOrigin() + '/payment-result?order_id=' + encodeURIComponent(orderId);
     const created = await createPhonePeCheckout({
       merchantOrderId: orderId,
       amountPaise: expectedAmountPaise,
