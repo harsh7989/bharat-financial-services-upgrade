@@ -26,7 +26,7 @@ export default async request => {
       return badRequest('This application is not awaiting a registration payment.', 409);
     }
     const amount = Number(app.registrationFee);
-    const amountPaise = Math.round(amount * 100);
+    const amountPaise = parseINRAmountToPaise(amount);
     if (!Number.isFinite(amount) || amount < 1 || amount > 10000 || !Number.isSafeInteger(amountPaise)) {
       return json(500, { error: 'Application fee configuration is invalid. Contact BFS support.' });
     }
