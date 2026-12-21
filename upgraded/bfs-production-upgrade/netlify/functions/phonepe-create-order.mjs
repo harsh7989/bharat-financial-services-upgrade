@@ -5,6 +5,7 @@ import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { createPhonePeCheckout, phonePeConfigured, phonePeEnvironment } from './shared/phonepe.mjs';
+import { parseINRAmountToPaise } from './shared/manual-upi.mjs';
 
 function baseOrigin(request) {
   return String(process.env.BFS_PUBLIC_ORIGIN || process.env.APP_ORIGIN || request.headers.get('origin') || new URL(request.url).origin).replace(/\/$/, '');
@@ -34,7 +35,7 @@ export default async request => {
     }
 
     const amount = Number(application.registrationFee);
-    const amountPaise = Math.round(amount * 100);
+    const amountPaise = parseINRAmountToPaise(amount);
     if (!Number.isFinite(amount) || amount < 1 || amount > 10000 || !Number.isSafeInteger(amountPaise)) {
       return json(500, { error: 'Application fee configuration is invalid. Contact BFS support.' });
     }
