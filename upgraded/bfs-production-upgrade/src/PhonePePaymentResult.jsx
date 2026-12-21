@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,CheckCircle2,Clock3,LoaderCircle,RefreshCw,ShieldCheck,XCircle} from 'lucide-react';
 
 const endpoint='/.netlify/functions/';
@@ -9,6 +9,7 @@ export default function PhonePePaymentResult(){
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [checks,setChecks]=useState(0);
+  const stopPollingRef=useRef(false);
 
   async function checkStatus(){
     if(!/^bfspp_[a-f0-9]{32}$/.test(orderId)){
@@ -24,29 +25,25 @@ export default function PhonePePaymentResult(){
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||'Could not check payment status.');
       setResult(data);setChecks(x=>x+1);
+      if(data.paid||['FAILED','EXPIRED','CANCELLED','DUPLICATE_PAID'].includes(String(data.status||''))){stopPollingRef.current=true;}
     }catch(e){setError(e.message||'Payment status could not be checked.');}
     finally{setLoading(false);}
   }
 
   useEffect(()=>{
     let attempts=0;
-    let stopped=false;
+    stopPollingRef.current=false;
     checkStatus();
     const timer=window.setInterval(()=>{
-      if(stopped){window.clearInterval(timer);return;}
-      attempts+=1;
-      if(attempts>=18){
+      if(stopPollingRef.current||attempts>=18){
         window.clearInterval(timer);
-        setChecks(attempts);
         return;
       }
+      attempts+=1;
       setChecks(attempts);
       checkStatus();
     },5000);
-    return ()=>{
-      stopped=true;
-      window.clearInterval(timer);
-    };
+    return ()=>window.clearInterval(timer);
   },[orderId]);
 
   const paid=Boolean(result?.paid)&&result?.status==='SUCCESS';
