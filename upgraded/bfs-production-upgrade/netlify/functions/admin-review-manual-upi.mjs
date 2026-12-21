@@ -111,6 +111,12 @@ export default async request => {
             currentOrderId: orderId,
             paymentProvider: 'manual_upi',
             manualPaymentReviewStatus: 'VERIFIED',
+            manualUpiPayment: {
+              ...(target.manualUpiPayment || {}),
+              orderId,
+              status: 'PAID',
+              verifiedAt: FieldValue.serverTimestamp(),
+            },
             automaticVerification: {
               ...(target.automaticVerification || {}),
               paymentVerified: true,
@@ -167,6 +173,12 @@ export default async request => {
         tx.update(targetRef, {
           manualPaymentReviewStatus: 'REJECTED',
           manualPaymentReviewReason: reason,
+          manualUpiPayment: {
+            ...(target.manualUpiPayment || {}),
+            orderId,
+            status: 'REJECTED',
+            reviewReason: reason,
+          },
           updatedAt: FieldValue.serverTimestamp(),
         });
         if (payment.uid) tx.create(db.collection('notifications').doc('manual-upi-rejected-' + orderId), {
