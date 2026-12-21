@@ -50,10 +50,11 @@ export function manualUpiUtrLockId(utr) {
 }
 
 export function manualUpiPublicOrigin(request) {
+  const canonical = String(process.env.BFS_PUBLIC_ORIGIN || process.env.APP_ORIGIN || '')
+    .trim().replace(/\/+$/, '');
+  if (canonical && /^https:\/\//i.test(canonical)) return canonical;
   const origin = String(request.headers.get('origin') || '').trim().replace(/\/+$/, '');
   if (origin && /^https:\/\//i.test(origin)) return origin;
-  const configured = String(process.env.APP_ORIGIN || '').trim().replace(/\/+$/, '');
-  if (configured && /^https:\/\//i.test(configured)) return configured;
   return 'https://bharatfinance.capital';
 }
 
