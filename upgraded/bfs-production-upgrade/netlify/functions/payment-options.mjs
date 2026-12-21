@@ -7,7 +7,7 @@ export default async request => {
   const cashfreeConfigured = Boolean(
     process.env.CASHFREE_CLIENT_ID &&
     process.env.CASHFREE_CLIENT_SECRET &&
-    process.env.CASHFREE_ENABLED !== 'false'
+    process.env.CASHFREE_ENABLED === 'true'
   );
   return json(200, {
     methods: {
