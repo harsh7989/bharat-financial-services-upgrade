@@ -17,6 +17,14 @@ export function formatINRFromPaise(paise) {
   return (Number(paise) / 100).toFixed(2);
 }
 
+export function parseINRAmountToPaise(value) {
+  const raw = String(value ?? '').trim();
+  if (!/^\\d{1,6}(?:\\.\\d{1,2})?$/.test(raw)) return null;
+  const [rupees, paise = ''] = raw.split('.');
+  const amount = Number(rupees) * 100 + Number(paise.padEnd(2, '0') || 0);
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+}
+
 export function buildManualUpiUri({ vpa, payeeName, amountPaise, orderId, note }) {
   const normalizedVpa = String(vpa || '').trim();
   if (!/^[a-zA-Z0-9._-]{2,100}@[a-zA-Z0-9.-]{2,64}$/.test(normalizedVpa)) {
