@@ -37,6 +37,8 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
   const [error,setError]=useState('');
   const [info,setInfo]=useState('');
   const [createdApplication,setCreatedApplication]=useState(null);
+  const [paymentOptions,setPaymentOptions]=useState({cashfree:false,phonepe:false,directUpi:false});
+  const [paymentBusy,setPaymentBusy]=useState(false);
 
   useEffect(()=>{
     publicApiRequest('registration-fee',{query:{agentType}})
@@ -50,6 +52,26 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
 
   const change=(key,value)=>setForm(current=>({...current,[key]:value}));
   const typeName=agentLabels[agentType];
+
+  async function startPayment(provider,applicationId=createdApplication?.applicationId){
+    if(!applicationId)throw new Error('Application ID is missing.');
+    setPaymentBusy(true);setError('');setInfo('');
+    try{
+      if(provider==='cashfree'){
+        const result=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId}});
+        await openCashfree(result);
+      }else if(provider==='phonepe'){
+        const result=await apiRequest('phonepe-create-order',{method:'POST',body:{applicationId}});
+        if(!result.redirectUrl)throw new Error('PhonePe did not return a checkout URL.');
+        window.location.assign(result.redirectUrl);
+      }else if(provider==='direct_upi'){
+        const result=await apiRequest('create-manual-upi-order',{method:'POST',body:{applicationId}});
+        if(!result.shareUrl)throw new Error('BFS could not create a direct UPI link.');
+        window.location.assign(result.shareUrl);
+      }
+    }catch(e){setError(e.message||'Could not start the selected payment method.');}
+    finally{setPaymentBusy(false);}
+  }
 
   async function createAccount(event){
     event.preventDefault();
@@ -86,13 +108,14 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
       await refreshCurrentUser();
       setCreatedApplication(result);
       if(result.paymentRequired&&Number(result.registrationFee)>0&&!result.paymentHandledExternally){
-        setInfo('Your application is saved. Continue to the secure Cashfree payment page.');
-        const payment=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:result.applicationId}});
-        await openCashfree(payment);
+        const options=await publicApiRequest('payment-options').catch(()=>({methods:{}}));
+        setPaymentOptions(options.methods||{});
+        setStage('payment');
+        setInfo('Your application is saved. Choose one available payment method below. Your application will remain pending until payment is verified.');
       }else{
         setStage('complete');
         setInfo(result.paymentHandledExternally
-          ? 'Your application is linked to a Cashfree payment link created by the BFS team. Sign in to the applicant portal to see the payment status and continue.'
+          ? 'Your application has a payment link created by the BFS team. Sign in to the applicant portal to view the payment status and continue.'
           : result.claimedManualRecord
             ? 'Your invitation has been verified and your account is now linked to the existing candidate record.'
             : 'Your application has been submitted. No registration payment is required for this programme.');
@@ -108,7 +131,7 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
     </div>
     <div className="bfs-application-card">
       <div className="eyebrow dark">AGENT PARTNER PROGRAMME</div>
-      <h1>{stage==='complete'?'Application received':('Apply as a '+typeName)}</h1>
+      <h1>{stage==='complete'?'Application received':stage==='payment'?'Choose payment method':('Apply as a '+typeName)}</h1>
       <p className="bfs-application-intro">Apply online yourself, or claim a candidate invitation created by the Bharat Financial Services team. Every application is subject to manual review.</p>
       {stage!=='complete'&&<div className="bfs-form-grid">
         <label>Programme type
@@ -118,7 +141,7 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
           </select>
         </label>
       </div>}
-      {stage!=='complete'&&<div className="bfs-application-steps">
+      {stage!=='complete'&&stage!=='payment'&&<div className="bfs-application-steps">
         <span className={stage==='account'?'current':''}><i>1</i> Account</span>
         <span className={stage==='verify'?'current':''}><i>2</i> Email verification</span>
         <span className={stage==='details'?'current':''}><i>3</i> Application</span>
@@ -174,8 +197,20 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
           <span>{paymentRequired?'One-time application fee':'Application fee'}</span>
           <b>{registrationFee>0?'₹'+registrationFee.toLocaleString('en-IN'):'No fee'}</b>
         </div>
-        <button className="primary-btn full" disabled={busy}>{busy?'Submitting…':paymentRequired?'Submit application & continue to Cashfree':'Submit application'} <ArrowUpRight size={16}/></button>
+        <button className="primary-btn full" disabled={busy}>{busy?'Submitting…':paymentRequired?'Submit application & choose payment':'Submit application'} <ArrowUpRight size={16}/></button>
       </form>}
+
+      {stage==='payment'&&<div className="bfs-verify-box">
+        <ShieldCheck size={30}/><h3>Choose a payment method</h3>
+        <p>Application ID: <b>{createdApplication?.applicationId}</b></p>
+        <p>Registration fee: <b>₹{Number(createdApplication?.registrationFee||registrationFee).toLocaleString('en-IN')}</b></p>
+        {paymentOptions.cashfree&&<button className="primary-btn full" disabled={paymentBusy} onClick={()=>startPayment('cashfree')}>{paymentBusy?'Opening secure checkout…':'Pay with Cashfree'} <ArrowUpRight size={16}/></button>}
+        {paymentOptions.phonepe&&<button className="primary-btn full" disabled={paymentBusy} onClick={()=>startPayment('phonepe')}>{paymentBusy?'Opening secure checkout…':'Pay with PhonePe'} <ArrowUpRight size={16}/></button>}
+        {paymentOptions.directUpi&&<button className="secondary-btn full" disabled={paymentBusy} onClick={()=>startPayment('direct_upi')}>{paymentBusy?'Preparing payment link…':'Pay directly by UPI'} <ArrowUpRight size={16}/></button>}
+        {!paymentOptions.cashfree&&!paymentOptions.phonepe&&!paymentOptions.directUpi&&<div className="bfs-info">No payment method is configured at the moment. Your application is saved, but payment cannot be completed yet. Contact the BFS team; do not transfer money to an unverified UPI ID.</div>}
+        <p className="bfs-muted-note">Payment is confirmed only after server-side provider verification or, for direct UPI, after the BFS team matches the bank credit. Payment does not guarantee application approval.</p>
+        <button type="button" className="secondary-btn full" disabled={paymentBusy} onClick={()=>{setStage('complete');setInfo('Your application is saved and payment is pending. Sign in to the applicant portal to continue when a payment method is available.');}}>Pay later</button>
+      </div>}
 
       {stage==='complete'&&<div className="bfs-verify-box">
         <CheckCircle2 size={32}/><h3>Next step: application review</h3>
