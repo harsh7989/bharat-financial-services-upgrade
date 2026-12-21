@@ -5,7 +5,7 @@ This implementation adds two alternative payment paths without removing or chang
 ## Providers
 
 - **Cashfree:** existing integration. Set `CASHFREE_ENABLED=false` in Netlify while the Cashfree merchant account is restricted. Set it to `true` after Cashfree confirms activation and domain approval.
-- **PhonePe PG v2:** hosted PhonePe checkout. It is available only when all PhonePe client and webhook credentials are present. PhonePe confirms payment through its server-to-server status API; a redirect is not proof.
+- **PhonePe PG v2:** hosted PhonePe checkout for applicant registration and System Owner-generated customer lead links. It is available only when all PhonePe client and webhook credentials are present. PhonePe confirms payment through its server-to-server status API; a redirect is not proof. Customer lead payments return to the public BFS `/payment-result?order_id=...` page, which checks the order against PhonePe.
 - **Direct UPI:** BFS-hosted `/pay-upi?order=...` link creates a fixed-amount UPI intent. The customer can open a UPI app and submit a UTR. This stays `PENDING_REVIEW` until the System Owner matches the amount and UTR against the actual receiving bank account.
 
 ## Netlify server-only environment variables
@@ -42,7 +42,7 @@ The webhook verifies PhonePe's SHA-256 callback authorization and then re-fetche
 1. Use the BFS business/merchant VPA associated with the account that is authorised to receive the particular BFS fee.
 2. Set `BFS_UPI_VPA` and `BFS_UPI_NAME` in Netlify.
 3. Redeploy the Netlify site.
-4. Admins can create a payment link from Payment Management for a lead or an agent application.
+4. Admins can create a fixed-amount payment link from Payment Management for a lead or an agent application. The System Owner can also create a hosted PhonePe PG link for a customer lead from Payment Management; customers return to the BFS payment result page, which verifies against PhonePe's server-side status API.
 5. The customer opens the hosted HTTPS link, pays the exact amount through a UPI app, and submits the UTR.
 6. The System Owner must compare the UTR, amount and receiving bank account credit before choosing **Confirm bank credit** in Payment Management.
 
