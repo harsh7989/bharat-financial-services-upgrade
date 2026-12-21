@@ -6,7 +6,6 @@ const PAID_APPLICATION_STATUSES = new Set([
   'additional_information_requested',
   'payment_completed',
   'approved',
-  'rejected',
 ]);
 
 export async function reconcilePhonePePayment({ merchantOrderId, status }) {
@@ -52,8 +51,8 @@ export async function reconcilePhonePePayment({ merchantOrderId, status }) {
     }
 
     const existingPaidOrderId = app.paymentOrderId || app.currentOrderId || null;
-    if (PAID_APPLICATION_STATUSES.has(String(app.status || '')) &&
-        existingPaidOrderId && existingPaidOrderId !== merchantOrderId) {
+    if (String(app.status || '') === 'rejected' ||
+        (PAID_APPLICATION_STATUSES.has(String(app.status || '')) && existingPaidOrderId !== merchantOrderId)) {
       tx.update(paymentRef, {
         status: 'DUPLICATE_PAID',
         duplicatePaidAt: FieldValue.serverTimestamp(),
@@ -64,7 +63,7 @@ export async function reconcilePhonePePayment({ merchantOrderId, status }) {
       tx.create(db.collection('notifications').doc('phonepe-duplicate-' + merchantOrderId), {
         recipientRole: 'admin',
         recipientUid: null,
-        title: 'Duplicate PhonePe payment received: refund review needed',
+        title: app.status === 'rejected' ? 'Late PhonePe payment on rejected application: refund review needed' : 'Duplicate PhonePe payment received: refund review needed',
         message: 'PhonePe confirmed another payment for application ' + freshPayment.applicationId +
           '. Order ' + merchantOrderId + ' received ₹' + Number(freshPayment.amount).toLocaleString('en-IN') +
           '. Review the provider dashboard and initiate any required refund.',
