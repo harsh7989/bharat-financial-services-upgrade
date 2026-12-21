@@ -19,7 +19,7 @@ export function formatINRFromPaise(paise) {
 
 export function parseINRAmountToPaise(value) {
   const raw = String(value ?? '').trim();
-  if (!/^\\d{1,6}(?:\\.\\d{1,2})?$/.test(raw)) return null;
+  if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(raw)) return null;
   const [rupees, paise = ''] = raw.split('.');
   const amount = Number(rupees) * 100 + Number(paise.padEnd(2, '0') || 0);
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
