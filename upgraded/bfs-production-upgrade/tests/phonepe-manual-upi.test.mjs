@@ -92,9 +92,10 @@ test('PhonePe webhook authorization matches the official SHA-256 username:passwo
 });
 
 test('PhonePe only advertises as configured when both API and webhook credentials exist', () => {
-  const names = ['PHONEPE_CLIENT_ID','PHONEPE_CLIENT_SECRET','PHONEPE_CLIENT_VERSION','PHONEPE_WEBHOOK_USERNAME','PHONEPE_WEBHOOK_PASSWORD'];
+  const names = ['PHONEPE_CLIENT_ID','PHONEPE_CLIENT_SECRET','PHONEPE_CLIENT_VERSION','PHONEPE_WEBHOOK_USERNAME','PHONEPE_WEBHOOK_PASSWORD','BFS_PUBLIC_ORIGIN'];
   const previous = Object.fromEntries(names.map(name=>[name,process.env[name]]));
   for (const name of names) process.env[name] = 'test';
+  process.env.BFS_PUBLIC_ORIGIN = 'https://bharatfinance.capital';
   assert.equal(phonePeConfigured(), true);
   delete process.env.PHONEPE_WEBHOOK_PASSWORD;
   assert.equal(phonePeConfigured(), false);
