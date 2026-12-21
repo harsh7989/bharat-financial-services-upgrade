@@ -1,0 +1,108 @@
+import { createHash } from 'node:crypto';
+import { db, FieldValue } from './shared/admin.mjs';
+import { originAllowed, json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
+import { isValidManualUpiUtr, normalizeManualUpiUtr, manualUpiUtrLockId } from './shared/manual-upi.mjs';
+
+async function publicRateLimit(request, orderId) {
+  const ip = request.headers.get('x-nf-client-connection-ip') ||
+    String(request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+  const key = createHash('sha256').update(ip + ':' + orderId).digest('hex');
+  const ref = db.collection('publicPaymentRateLimits').doc(key);
+  const now = Date.now();
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const data = snap.exists ? snap.data() : {};
+    const active = Number(data.windowStartMs || 0) + 10 * 60 * 1000 > now;
+    const count = active ? Number(data.count || 0) : 0;
+    if (count >= 5) throw Object.assign(new Error('Too many attempts. Please wait before trying again.'), { status: 429 });
+    tx.set(ref, {
+      count: count + 1,
+      windowStartMs: active ? data.windowStartMs : now,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+}
+
+export default async request => {
+  if (request.method !== 'POST') return methodNotAllowed('POST');
+  try {
+    if (!originAllowed(request) || !request.headers.get('origin')) {
+      return json(403, { error: 'This payment request origin is not allowed.' });
+    }
+    const body = await parseJson(request);
+    const orderId = String(body?.orderId || '');
+    const utr = normalizeManualUpiUtr(body?.utr);
+    if (!/^bfsupi_[a-f0-9]{32}$/.test(orderId)) return badRequest('Invalid payment link.');
+    if (!isValidManualUpiUtr(utr)) return badRequest('Enter a valid UPI transaction reference / UTR.');
+    await publicRateLimit(request, orderId);
+
+    const paymentRef = db.collection('payments').doc(orderId);
+    const utrRef = db.collection('manualUpiUtrLocks').doc(manualUpiUtrLockId(utr));
+    const notificationRef = db.collection('notifications').doc('manual-upi-submitted-' + orderId);
+
+    const result = await db.runTransaction(async tx => {
+      const [paymentSnap, utrSnap, noticeSnap] = await Promise.all([
+        tx.get(paymentRef), tx.get(utrRef), tx.get(notificationRef),
+      ]);
+      if (!paymentSnap.exists || paymentSnap.data().provider !== 'manual_upi') {
+        throw Object.assign(new Error('Payment link not found.'), { status: 404 });
+      }
+      const payment = paymentSnap.data();
+      if (Number(payment.expiresAtMs || 0) && Number(payment.expiresAtMs) < Date.now()) {
+        throw Object.assign(new Error('This payment link has expired. Ask BFS for a new link.'), { status: 410 });
+      }
+      if (payment.status === 'PENDING_REVIEW') {
+        if (String(payment.upiUtr || '') === utr) return { alreadySubmitted: true };
+        throw Object.assign(new Error('A UTR has already been submitted for this payment. Contact BFS if it needs correction.'), { status: 409 });
+      }
+      if (payment.status !== 'PENDING') {
+        throw Object.assign(new Error('This payment is not awaiting a UTR submission.'), { status: 409 });
+      }
+      if (utrSnap.exists && utrSnap.data().orderId !== orderId) {
+        throw Object.assign(new Error('This UTR has already been submitted against another payment.'), { status: 409 });
+      }
+
+      if (!utrSnap.exists) {
+        tx.create(utrRef, {
+          orderId,
+          utr,
+          targetType: payment.targetType || null,
+          targetId: payment.targetId || payment.applicationId || payment.leadId || null,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      }
+      tx.update(paymentRef, {
+        status: 'PENDING_REVIEW',
+        upiUtr: utr,
+        utrSubmittedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (!noticeSnap.exists) {
+        tx.create(notificationRef, {
+          recipientRole: 'admin',
+          recipientUid: null,
+          title: 'Manual UPI payment submitted for verification',
+          message: 'A customer submitted UTR ' + utr + ' for payment ' + orderId +
+            '. Match the amount and UTR against the receiving bank statement before confirming payment.',
+          paymentOrderId: orderId,
+          applicationId: payment.applicationId || null,
+          leadId: payment.leadId || null,
+          createdAt: FieldValue.serverTimestamp(),
+          read: false,
+        });
+      }
+      return { submitted: true };
+    });
+
+    return json(200, {
+      ok: true,
+      status: 'PENDING_REVIEW',
+      message: result.alreadySubmitted
+        ? 'This UTR is already awaiting bank verification.'
+        : 'Your UTR has been submitted. Payment remains pending until BFS verifies the bank credit.',
+    });
+  } catch (error) {
+    console.error('submit-manual-upi-utr', error);
+    return json(Number.isInteger(error?.status) ? error.status : 500, { error: error.message || 'Could not submit the UTR.' });
+  }
+};
