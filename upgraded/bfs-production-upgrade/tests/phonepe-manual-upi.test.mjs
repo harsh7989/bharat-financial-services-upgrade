@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  buildManualUpiUri, formatINRFromPaise, isValidManualUpiUtr,
+  buildManualUpiUri, formatINRFromPaise, parseINRAmountToPaise, isValidManualUpiUtr,
   normalizeManualUpiUtr, manualUpiUtrLockId, createManualUpiOrderId,
 } from '../netlify/functions/shared/manual-upi.mjs';
 import {
@@ -29,6 +29,17 @@ test('manual UPI intent contains the fixed INR amount and unique reference', () 
   assert.equal(parsed.searchParams.get('cu'), 'INR');
   assert.equal(parsed.searchParams.get('tr'), orderId.slice(0, 35));
   assert.equal(parsed.searchParams.get('tr').length, 35);
+});
+
+test('INR amount parser accepts only exact two-decimal values and returns integer paise', () => {
+  assert.equal(parseINRAmountToPaise('499'), 49900);
+  assert.equal(parseINRAmountToPaise('499.0'), 49900);
+  assert.equal(parseINRAmountToPaise('499.99'), 49999);
+  assert.equal(parseINRAmountToPaise('0.01'), 1);
+  assert.equal(parseINRAmountToPaise('499.001'), null);
+  assert.equal(parseINRAmountToPaise('499abc'), null);
+  assert.equal(parseINRAmountToPaise('-1.00'), null);
+  assert.equal(parseINRAmountToPaise('0'), null);
 });
 
 test('manual UPI amount and VPA validation rejects invalid data', () => {
