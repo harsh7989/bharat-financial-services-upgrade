@@ -4,7 +4,7 @@ import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
 import {
-  isManualUpiConfigured, createManualUpiOrderId, buildManualUpiUri, manualUpiShareUrl,
+  isManualUpiConfigured, createManualUpiOrderId, buildManualUpiUri, manualUpiShareUrl, parseINRAmountToPaise,
 } from './shared/manual-upi.mjs';
 
 export default async request => {
