@@ -37,17 +37,29 @@ export default async request => {
     await publicRateLimit(request, orderId);
 
     const paymentRef = db.collection('payments').doc(orderId);
+    const initialSnap = await paymentRef.get();
+    if (!initialSnap.exists || initialSnap.data().provider !== 'manual_upi') {
+      return json(404, { error: 'Payment link not found.' });
+    }
+    const initial = initialSnap.data();
+    const targetRef = initial.targetType === 'application'
+      ? db.collection('agentApplications').doc(String(initial.applicationId || initial.targetId))
+      : initial.targetType === 'lead'
+        ? db.collection('leads').doc(String(initial.leadId || initial.targetId))
+        : null;
+    if (!targetRef) return badRequest('Invalid payment target.');
     const utrRef = db.collection('manualUpiUtrLocks').doc(manualUpiUtrLockId(utr));
     const notificationRef = db.collection('notifications').doc('manual-upi-submitted-' + orderId);
 
     const result = await db.runTransaction(async tx => {
-      const [paymentSnap, utrSnap, noticeSnap] = await Promise.all([
-        tx.get(paymentRef), tx.get(utrRef), tx.get(notificationRef),
+      const [paymentSnap, utrSnap, noticeSnap, targetSnap] = await Promise.all([
+        tx.get(paymentRef), tx.get(utrRef), tx.get(notificationRef), tx.get(targetRef),
       ]);
       if (!paymentSnap.exists || paymentSnap.data().provider !== 'manual_upi') {
         throw Object.assign(new Error('Payment link not found.'), { status: 404 });
       }
       const payment = paymentSnap.data();
+      if (!targetSnap.exists) throw Object.assign(new Error('The payment target no longer exists.'), { status: 404 });
       if (Number(payment.expiresAtMs || 0) && Number(payment.expiresAtMs) < Date.now()) {
         throw Object.assign(new Error('This payment link has expired. Ask BFS for a new link.'), { status: 410 });
       }
@@ -77,6 +89,28 @@ export default async request => {
         utrSubmittedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
+      if (payment.targetType === 'application') {
+        tx.update(targetRef, {
+          manualUpiPayment: {
+            ...(targetSnap.data().manualUpiPayment || {}),
+            orderId,
+            status: 'PENDING_REVIEW',
+            utrSubmittedAt: FieldValue.serverTimestamp(),
+          },
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      } else {
+        tx.update(targetRef, {
+          externalPayment: {
+            ...(targetSnap.data().externalPayment || {}),
+            orderId,
+            provider: 'manual_upi',
+            status: 'PENDING_REVIEW',
+            upiUtrSubmitted: true,
+          },
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
       if (!noticeSnap.exists) {
         tx.create(notificationRef, {
           recipientRole: 'admin',
