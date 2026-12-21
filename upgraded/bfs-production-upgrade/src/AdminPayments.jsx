@@ -17,6 +17,8 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
   });
   const [manualLinkForm,setManualLinkForm] = useState({targetType:'lead',targetId:'',expectedAmount:''});
   const [manualLinkCreated,setManualLinkCreated] = useState(null);
+  const [phonepeLinkForm,setPhonepeLinkForm] = useState({leadId:'',expectedAmount:''});
+  const [phonepeLinkCreated,setPhonepeLinkCreated] = useState(null);
   const [manualReview,setManualReview] = useState({});
 
   function applyRecords(result) {
@@ -136,6 +138,29 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
       await load({autoSync:false});
     } catch(e) {
       onToast(e.message||'Could not create a direct UPI payment link.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createPhonePeLeadLink(e) {
+    e.preventDefault();
+    setSaving(true);
+    setPhonepeLinkCreated(null);
+    try {
+      const result = await apiRequest('admin-create-phonepe-link',{
+        method:'POST',
+        body:{
+          leadId:phonepeLinkForm.leadId.trim(),
+          expectedAmount:phonepeLinkForm.expectedAmount,
+        },
+      });
+      setPhonepeLinkCreated(result);
+      setPhonepeLinkForm({leadId:'',expectedAmount:''});
+      onToast('PhonePe checkout link created for '+fmt(result.expectedAmount)+'. Share the hosted checkout URL with the customer.');
+      await load({autoSync:false});
+    } catch(e) {
+      onToast(e.message||'Could not create a PhonePe checkout link.');
     } finally {
       setSaving(false);
     }
@@ -282,6 +307,26 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
       </div>}
     </section>}
 
+    {isSystemOwner && <section className="bfs-external-link-panel">
+      <div className="bfs-external-link-heading">
+        <div><b><Link2 size={16}/> Create a PhonePe payment link</b><p>Create a hosted PhonePe PG checkout for a customer lead. PhonePe must be activated and configured in Netlify. This link is not created through a manual UPI transfer.</p></div>
+      </div>
+      <form className="bfs-external-link-form" onSubmit={createPhonePeLeadLink}>
+        <label>Customer lead ID
+          <input required value={phonepeLinkForm.leadId} onChange={e=>setPhonepeLinkForm(x=>({...x,leadId:e.target.value.trim()}))} placeholder="BFS-..."/>
+        </label>
+        <label>Expected amount (₹)
+          <input type="number" min="1" max="100000" step="0.01" required value={phonepeLinkForm.expectedAmount} onChange={e=>setPhonepeLinkForm(x=>({...x,expectedAmount:e.target.value}))}/>
+        </label>
+        <button className="primary-btn" disabled={saving}>{saving?'Creating PhonePe checkout…':'Create PhonePe payment link'}</button>
+      </form>
+      {phonepeLinkCreated?.redirectUrl&&<div className="bfs-info" style={{marginTop:12}}>
+        <b>PhonePe checkout created · {fmt(phonepeLinkCreated.expectedAmount)}</b>
+        <p><a href={phonepeLinkCreated.redirectUrl} target="_blank" rel="noopener noreferrer">{phonepeLinkCreated.redirectUrl}</a></p>
+        <button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(phonepeLinkCreated.redirectUrl);onToast('PhonePe checkout URL copied.');}catch{onToast('Select and copy the PhonePe checkout URL manually.');}}}>Copy PhonePe checkout URL</button>
+      </div>}
+    </section>}
+
     <div className="bfs-payment-total">
       <span>
         <IndianRupee size={18}/> Successful and externally received amounts
@@ -329,6 +374,7 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
             <span className={'bfs-app-status '+(item.status==='SUCCESS'?'approved':'payment_pending')}>{item.status}</span>
             <small>{item.environment==='production'?'Live':item.environment==='manual'?'Manual bank verification':'Sandbox'}</small>
             {item.upiUtr&&<small>UTR: {item.upiUtr}</small>}
+            {isSystemOwner&&item.provider==='phonepe'&&item.targetType==='lead'&&item.redirectUrl&&['PENDING','CREATING','CREATE_UNKNOWN'].includes(item.status)&&<button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(item.redirectUrl);onToast('PhonePe checkout URL copied.');}catch{onToast('Select and copy the checkout URL manually.');}}}>Copy checkout URL</button>}
             {item.reviewReason&&<small>{item.reviewReason}</small>}
             {item.lastPaymentAttemptStatus&&<small>Last attempt: {item.lastPaymentAttemptStatus}</small>}
             {isSystemOwner&&item.provider==='manual_upi'&&['PENDING','PENDING_REVIEW'].includes(item.status)&&<div className="bfs-manual-upi-review">
