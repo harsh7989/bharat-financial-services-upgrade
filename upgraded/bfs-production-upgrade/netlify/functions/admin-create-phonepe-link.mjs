@@ -38,6 +38,7 @@ export default async request => {
     if (!expectedAmountPaise || expectedAmountPaise < 100 || expectedAmountPaise > 10000000) {
       return badRequest('Enter an amount between ₹1.00 and ₹1,00,000.00 with no more than two decimal places.');
     }
+    const canonicalOrigin = publicOrigin();
 
     const { ref: leadRef, lead } = await getLeadForUser(admin, leadId, 'payments.attach_external');
     const existing = lead.externalPayment || {};
@@ -115,8 +116,8 @@ export default async request => {
       });
     });
 
+    const redirectUrl = canonicalOrigin + '/payment-result?order_id=' + encodeURIComponent(orderId);
     providerRequestStarted = true;
-    const redirectUrl = publicOrigin() + '/payment-result?order_id=' + encodeURIComponent(orderId);
     const created = await createPhonePeCheckout({
       merchantOrderId: orderId,
       amountPaise: expectedAmountPaise,
