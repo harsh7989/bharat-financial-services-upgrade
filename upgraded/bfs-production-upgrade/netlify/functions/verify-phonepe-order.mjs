@@ -1,4 +1,5 @@
 import { requireUser, errorStatus } from './shared/auth.mjs';
+import { db } from './shared/admin.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { getPhonePeOrderStatus } from './shared/phonepe.mjs';
@@ -13,7 +14,7 @@ export default async request => {
     const orderId = String(body?.orderId || new URL(request.url).searchParams.get('order_id') || '');
     if (!/^bfspp_[a-f0-9]{32}$/.test(orderId)) return badRequest('Invalid PhonePe order ID.');
 
-    const paymentSnap = await (await import('./shared/admin.mjs')).db.collection('payments').doc(orderId).get();
+    const paymentSnap = await db.collection('payments').doc(orderId).get();
     if (!paymentSnap.exists || paymentSnap.data().provider !== 'phonepe' ||
         paymentSnap.data().uid !== user.uid || !paymentSnap.data().applicationId) {
       return badRequest('PhonePe payment record not found.', 404);
