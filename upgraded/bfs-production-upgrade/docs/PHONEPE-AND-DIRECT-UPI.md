@@ -21,7 +21,7 @@ This implementation adds two alternative payment paths without removing or chang
 | `PHONEPE_WEBHOOK_PASSWORD` | Callback password configured in PhonePe |
 | `BFS_UPI_VPA` | BFS business/merchant UPI ID |
 | `BFS_UPI_NAME` | Payee display name registered with the receiving bank |
-| `APP_ORIGIN` | Canonical public origin, e.g. `https://bharatfinance.capital` |
+| `BFS_PUBLIC_ORIGIN` | Canonical public origin for payment links and redirects, e.g. `https://bharatfinance.capital` |
 
 Never add these credentials to Vite variables, source code, GitHub files, browser storage or customer-facing payloads. Configure them in Netlify's server environment and redeploy.
 
