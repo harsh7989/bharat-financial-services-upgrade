@@ -74,8 +74,17 @@ export default async request => {
         throw Object.assign(new Error('Application is no longer in a payable state.'), { status: 409 });
       }
       const lock = lockSnap.exists ? lockSnap.data() : {};
-      if (lock.status === 'creating' && now - Number(lock.createdAtMs || now) < 90000) {
-        throw Object.assign(new Error('A payment order is already being prepared. Please wait and retry.'), { status: 409 });
+      if (['creating', 'pending', 'create_unknown'].includes(String(lock.status || ''))) {
+        const lockedOrderId = String(lock.orderId || '');
+        const lockedPayment = lockedOrderId
+          ? await tx.get(db.collection('payments').doc(lockedOrderId))
+          : null;
+        const lockedStatus = lockedPayment?.exists
+          ? String(lockedPayment.data().status || 'UNKNOWN')
+          : 'UNKNOWN';
+        if (!['FAILED', 'EXPIRED', 'CANCELLED', 'REJECTED'].includes(lockedStatus)) {
+          throw Object.assign(new Error('Another PhonePe payment attempt is already being prepared or is awaiting a final provider status. Refresh the applicant portal before trying again.'), { status: 409 });
+        }
       }
       tx.create(paymentRef, {
         orderId,
