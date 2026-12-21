@@ -97,6 +97,9 @@ test('PhonePe only advertises as configured when both API and webhook credential
   for (const name of names) process.env[name] = 'test';
   process.env.BFS_PUBLIC_ORIGIN = 'https://bharatfinance.capital';
   assert.equal(phonePeConfigured(), true);
+  process.env.BFS_PUBLIC_ORIGIN = 'http://bharatfinance.capital';
+  assert.equal(phonePeConfigured(), false);
+  process.env.BFS_PUBLIC_ORIGIN = 'https://bharatfinance.capital';
   delete process.env.PHONEPE_WEBHOOK_PASSWORD;
   assert.equal(phonePeConfigured(), false);
   for (const name of names) {
