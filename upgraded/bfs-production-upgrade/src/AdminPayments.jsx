@@ -15,6 +15,9 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
   const [linkForm,setLinkForm] = useState({
     targetType:'application', targetId:'', linkId:'', expectedAmount:'499', confirmUniqueLink:false,
   });
+  const [manualLinkForm,setManualLinkForm] = useState({targetType:'lead',targetId:'',expectedAmount:''});
+  const [manualLinkCreated,setManualLinkCreated] = useState(null);
+  const [manualReview,setManualReview] = useState({});
 
   function applyRecords(result) {
     setItems(result.items || []);
@@ -114,6 +117,67 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
     }
   }
 
+  async function createManualUpiLink(e) {
+    e.preventDefault();
+    setSaving(true);
+    setManualLinkCreated(null);
+    try {
+      const result = await apiRequest('admin-create-manual-upi-link',{
+        method:'POST',
+        body:{
+          targetType:manualLinkForm.targetType,
+          targetId:manualLinkForm.targetId.trim(),
+          expectedAmount:manualLinkForm.targetType==='lead'?Number(manualLinkForm.expectedAmount):undefined,
+        },
+      });
+      setManualLinkCreated(result);
+      setManualLinkForm(x=>({...x,targetId:'',expectedAmount:''}));
+      onToast('Direct UPI payment link created for '+fmt(result.expectedAmount)+'. Share the HTTPS link with the customer.');
+      await load({autoSync:false});
+    } catch(e) {
+      onToast(e.message||'Could not create a direct UPI payment link.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function changeManualReview(orderId,key,value) {
+    setManualReview(current=>({
+      ...current,
+      [orderId]:{...(current[orderId]||{}),[key]:value},
+    }));
+  }
+
+  async function reviewManualUpi(item,decision) {
+    const form=manualReview[item.orderId]||{};
+    if(decision==='confirm'&&!form.bankMatched){
+      onToast('Confirm that you checked the receiving bank statement before marking this payment paid.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const result=await apiRequest('admin-review-manual-upi',{
+        method:'POST',
+        body:{
+          orderId:item.orderId,
+          decision,
+          utr:form.utr||item.upiUtr||'',
+          receivedAmount:form.receivedAmount===undefined?item.amount:Number(form.receivedAmount),
+          confirmBankCredit:decision==='confirm'&&form.bankMatched===true,
+          reason:form.reason||'',
+        },
+      });
+      onToast(result.duplicate
+        ? 'Duplicate payment detected. The application was not marked paid; review/refund required.'
+        : decision==='confirm'?'Bank credit verified. Payment marked successful.':'Payment marked rejected.');
+      await load({autoSync:false});
+    } catch(e) {
+      onToast(e.message||'Could not update this manual UPI payment.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function syncOne(link) {
     setSaving(true);
     try {
@@ -138,7 +202,7 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
       <div>
         <div className="eyebrow dark">PAYMENT MANAGEMENT</div>
         <h1>Payment records</h1>
-        <p>Cashfree orders and externally created payment links, verified by the server.</p>
+        <p>Cashfree, PhonePe and direct UPI payments. Direct UPI stays pending until a System Owner verifies the bank credit.</p>
       </div>
       <button className="secondary-btn" onClick={()=>load()} disabled={loading}>
         <RefreshCw size={15}/> {loading?'Checking…':'Refresh'}
@@ -191,6 +255,33 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
       <small className="bfs-link-security-note"><AlertTriangle size={13}/> Enter the Cashfree merchant Link ID shown in link details, not just the public payments URL. Customer email/mobile returned by Cashfree must match the selected record when provided. Amount and status are fetched server-side; never mark payment paid manually.</small>
     </section>}
 
+    {canManageFees && <section className="bfs-external-link-panel">
+      <div className="bfs-external-link-heading">
+        <div><b><Link2 size={16}/> Create a direct UPI payment link</b><p>Create a fixed-amount BFS payment page for an agent application or customer lead. The customer submits a UTR; you must check the receiving bank account before confirming payment.</p></div>
+      </div>
+      <form className="bfs-external-link-form" onSubmit={createManualUpiLink}>
+        <label>Record type
+          <select value={manualLinkForm.targetType} onChange={e=>setManualLinkForm(x=>({...x,targetType:e.target.value}))}>
+            <option value="lead">Customer Lead</option>
+            <option value="application">Agent Application</option>
+          </select>
+        </label>
+        <label>{manualLinkForm.targetType==='application'?'Application ID':'Lead ID'}
+          <input required value={manualLinkForm.targetId} onChange={e=>setManualLinkForm(x=>({...x,targetId:e.target.value}))} placeholder="Paste record ID"/>
+        </label>
+        {manualLinkForm.targetType==='lead'&&<label>Expected amount (₹)
+          <input type="number" min="1" max="100000" step="0.01" required value={manualLinkForm.expectedAmount} onChange={e=>setManualLinkForm(x=>({...x,expectedAmount:e.target.value}))}/>
+        </label>}
+        {manualLinkForm.targetType==='application'&&<p className="bfs-external-fee-note">The amount is read from the selected application; it cannot be changed here.</p>}
+        <button className="primary-btn" disabled={saving}>{saving?'Creating…':'Create direct UPI link'}</button>
+      </form>
+      {manualLinkCreated?.shareUrl&&<div className="bfs-info" style={{marginTop:12}}>
+        <b>Payment link created · {fmt(manualLinkCreated.expectedAmount)}</b>
+        <p><a href={manualLinkCreated.shareUrl} target="_blank" rel="noopener noreferrer">{manualLinkCreated.shareUrl}</a></p>
+        <button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(manualLinkCreated.shareUrl);onToast('Payment link copied.');}catch{onToast('Select and copy the payment link manually.');}}}>Copy payment link</button>
+      </div>}
+    </section>}
+
     <div className="bfs-payment-total">
       <span>
         <IndianRupee size={18}/> Successful and externally received amounts
@@ -229,14 +320,34 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
         : items.map(item => <article className="bfs-payment-row" key={item.id}>
           <div>
             <b>{item.orderId}</b>
-            <small>Application: {item.applicationId}</small>
+            <small>{item.targetType==='lead'?'Customer lead':'Agent application'}: {item.targetId||item.applicationId||'—'}</small>
+            <small>Provider: {item.provider==='phonepe'?'PhonePe':item.provider==='manual_upi'?'Direct UPI':'Cashfree'}</small>
             <small>{item.createdAt ? new Date(item.createdAt).toLocaleString('en-IN') : 'Date unavailable'}</small>
           </div>
           <div>
             <strong>{fmt(item.amount)}</strong>
             <span className={'bfs-app-status '+(item.status==='SUCCESS'?'approved':'payment_pending')}>{item.status}</span>
-            <small>{item.environment==='production'?'Live':'Sandbox'}</small>
+            <small>{item.environment==='production'?'Live':item.environment==='manual'?'Manual bank verification':'Sandbox'}</small>
+            {item.upiUtr&&<small>UTR: {item.upiUtr}</small>}
+            {item.reviewReason&&<small>{item.reviewReason}</small>}
             {item.lastPaymentAttemptStatus&&<small>Last attempt: {item.lastPaymentAttemptStatus}</small>}
+            {canManageFees&&item.provider==='manual_upi'&&['PENDING','PENDING_REVIEW'].includes(item.status)&&<div className="bfs-manual-upi-review">
+              <label>Bank UTR
+                <input value={(manualReview[item.orderId]?.utr ?? item.upiUtr ?? '')} onChange={e=>changeManualReview(item.orderId,'utr',e.target.value.toUpperCase().replace(/\\s/g,'').slice(0,35))} placeholder="Enter bank transaction reference"/>
+              </label>
+              <label>Amount credited (₹)
+                <input type="number" min="0.01" step="0.01" value={manualReview[item.orderId]?.receivedAmount ?? String(item.amount||'')} onChange={e=>changeManualReview(item.orderId,'receivedAmount',e.target.value)}/>
+              </label>
+              <label className="bfs-link-confirm">
+                <input type="checkbox" checked={Boolean(manualReview[item.orderId]?.bankMatched)} onChange={e=>changeManualReview(item.orderId,'bankMatched',e.target.checked)}/>
+                I matched this exact amount and UTR in the BFS receiving bank account.
+              </label>
+              <button type="button" className="primary-btn" disabled={saving||!manualReview[item.orderId]?.bankMatched} onClick={()=>reviewManualUpi(item,'confirm')}>Confirm bank credit</button>
+              <label>Rejection reason (if not received / mismatched)
+                <input value={manualReview[item.orderId]?.reason||''} onChange={e=>changeManualReview(item.orderId,'reason',e.target.value)} placeholder="Reason for rejection"/>
+              </label>
+              <button type="button" className="secondary-btn" disabled={saving||!(manualReview[item.orderId]?.reason||'').trim()} onClick={()=>reviewManualUpi(item,'reject')}>Reject UTR/payment</button>
+            </div>}
           </div>
         </article>)
       }
