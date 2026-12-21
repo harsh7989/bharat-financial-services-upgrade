@@ -3,7 +3,7 @@ import { requireUser, errorStatus } from './shared/auth.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
-import { isValidManualUpiUtr, normalizeManualUpiUtr, manualUpiUtrLockId } from './shared/manual-upi.mjs';
+import { isValidManualUpiUtr, normalizeManualUpiUtr, manualUpiUtrLockId, parseINRAmountToPaise } from './shared/manual-upi.mjs';
 
 export default async request => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
@@ -28,7 +28,7 @@ export default async request => {
     if (decision === 'confirm') {
       if (body?.confirmBankCredit !== true) return badRequest('Confirm that you personally matched this credit in the receiving bank account.');
       if (!isValidManualUpiUtr(utr)) return badRequest('Enter the UTR visible in the receiving bank statement.');
-      const receivedPaise = Math.round(Number(body?.receivedAmount) * 100);
+      const receivedPaise = parseINRAmountToPaise(body?.receivedAmount);
       if (!Number.isSafeInteger(receivedPaise) || receivedPaise !== Number(initial.amountPaise)) {
         return badRequest('The bank-credit amount must exactly match the requested amount. Resolve any mismatch manually before confirming.');
       }
