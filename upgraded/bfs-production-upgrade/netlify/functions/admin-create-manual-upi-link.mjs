@@ -4,7 +4,7 @@ import { rateLimit } from './shared/rate-limit.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
 import {
-  isManualUpiConfigured, createManualUpiOrderId, buildManualUpiUri, manualUpiShareUrl,
+  isManualUpiConfigured, createManualUpiOrderId, buildManualUpiUri, manualUpiShareUrl, parseINRAmountToPaise,
 } from './shared/manual-upi.mjs';
 
 export default async request => {
@@ -42,7 +42,7 @@ export default async request => {
       }
     }
 
-    const amountPaise = Math.round(amount * 100);
+    const amountPaise = parseINRAmountToPaise(amount);
     if (!Number.isFinite(amount) || amount < 1 || amount > 100000 || !Number.isSafeInteger(amountPaise)) {
       return badRequest('Expected amount must be between ₹1 and ₹1,00,000.');
     }
