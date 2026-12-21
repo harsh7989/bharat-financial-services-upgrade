@@ -7,7 +7,7 @@ import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs
 import { createPhonePeCheckout, phonePeConfigured, phonePeEnvironment } from './shared/phonepe.mjs';
 
 function baseOrigin(request) {
-  return String(process.env.APP_ORIGIN || request.headers.get('origin') || new URL(request.url).origin).replace(/\/$/, '');
+  return String(process.env.BFS_PUBLIC_ORIGIN || process.env.APP_ORIGIN || request.headers.get('origin') || new URL(request.url).origin).replace(/\/$/, '');
 }
 
 export default async request => {
