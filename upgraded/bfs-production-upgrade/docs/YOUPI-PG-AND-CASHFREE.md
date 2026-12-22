@@ -71,8 +71,11 @@ The YouPI repository contains a multi-service Docker Compose setup. For a durabl
    - `CHECKOUT_PUBLIC_URL=https://pay.bharatfinance.capital`
    - `BASE_PAYMENT_API_URL=https://pay-api.bharatfinance.capital`
    - `BASE_CHECKOUT_URL=https://pay.bharatfinance.capital`
+   - `BASE_ADMIN_URL=https://pay-admin.bharatfinance.capital`
    - `YOUPI_ALLOWED_ORIGINS=https://bharatfinance.capital,https://www.bharatfinance.capital`
    - `YOUPI_ALLOWED_RETURN_ORIGINS=https://bharatfinance.capital,https://www.bharatfinance.capital`
+   - `USE_SQLITE_FALLBACK=true` and `SQLITE_DB_PATH=/app/data/youpi_pg.sqlite` only when using the persistent Compose volume; otherwise configure a durable PostgreSQL `DATABASE_URL` and set the SQLite fallback off.
+   - Set `WEBHOOK_MAX_RETRIES=5` or higher per the operating runbook.
    - Generate and set unique `ENCRYPTION_MASTER_KEY` (64 hex characters), `JWT_SECRET` and `ADMIN_API_TOKEN`. Keep them in the VPS secret manager or protected environment file with owner-only permissions.
    - Configure the database. If using SQLite, set `USE_SQLITE_FALLBACK=true`, `SQLITE_DB_PATH=/app/data/youpi_pg.sqlite` and retain the Compose named volume `youpi-data`. Make regular encrypted backups and test restores. Do not use Render's sample/demo service as the live gateway; its current start script is only a health-check placeholder and responds 503 for application traffic.
 4. Before exposing the VPS, review the Compose port bindings. The repository's default Compose file publishes the API and checkout ports on all host interfaces. For a Cloudflare Tunnel deployment, bind the host ports to loopback (for example `127.0.0.1:6100:6100` and `127.0.0.1:7000:7000`), and likewise keep merchant admin/control/observer services loopback-only. Block direct public inbound access to these service ports at the VPS firewall.
