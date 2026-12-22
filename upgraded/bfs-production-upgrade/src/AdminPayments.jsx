@@ -15,11 +15,8 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
   const [linkForm,setLinkForm] = useState({
     targetType:'application', targetId:'', linkId:'', expectedAmount:'499', confirmUniqueLink:false,
   });
-  const [manualLinkForm,setManualLinkForm] = useState({targetType:'lead',targetId:'',expectedAmount:''});
-  const [manualLinkCreated,setManualLinkCreated] = useState(null);
-  const [phonepeLinkForm,setPhonepeLinkForm] = useState({leadId:'',expectedAmount:''});
-  const [phonepeLinkCreated,setPhonepeLinkCreated] = useState(null);
-  const [manualReview,setManualReview] = useState({});
+  const [youpiLinkForm,setYoupiLinkForm] = useState({targetType:'lead',targetId:'',expectedAmount:''});
+  const [youpiLinkCreated,setYoupiLinkCreated] = useState(null);
 
   function applyRecords(result) {
     setItems(result.items || []);
@@ -119,85 +116,25 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
     }
   }
 
-  async function createManualUpiLink(e) {
+  async function createYoupiLink(e) {
     e.preventDefault();
     setSaving(true);
-    setManualLinkCreated(null);
+    setYoupiLinkCreated(null);
     try {
-      const result = await apiRequest('admin-create-manual-upi-link',{
+      const result = await apiRequest('admin-create-youpi-link',{
         method:'POST',
         body:{
-          targetType:manualLinkForm.targetType,
-          targetId:manualLinkForm.targetId.trim(),
-          expectedAmount:manualLinkForm.targetType==='lead'?Number(manualLinkForm.expectedAmount):undefined,
+          targetType:youpiLinkForm.targetType,
+          targetId:youpiLinkForm.targetId.trim(),
+          expectedAmount:youpiLinkForm.targetType==='lead'?youpiLinkForm.expectedAmount:undefined,
         },
       });
-      setManualLinkCreated(result);
-      setManualLinkForm(x=>({...x,targetId:'',expectedAmount:''}));
-      onToast('Direct UPI payment link created for '+fmt(result.expectedAmount)+'. Share the HTTPS link with the customer.');
+      setYoupiLinkCreated(result);
+      setYoupiLinkForm(x=>({...x,targetId:'',expectedAmount:''}));
+      onToast('YouPI hosted checkout created for '+fmt(result.expectedAmount)+'. Share the checkout URL with the customer.');
       await load({autoSync:false});
     } catch(e) {
-      onToast(e.message||'Could not create a direct UPI payment link.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function createPhonePeLeadLink(e) {
-    e.preventDefault();
-    setSaving(true);
-    setPhonepeLinkCreated(null);
-    try {
-      const result = await apiRequest('admin-create-phonepe-link',{
-        method:'POST',
-        body:{
-          leadId:phonepeLinkForm.leadId.trim(),
-          expectedAmount:phonepeLinkForm.expectedAmount,
-        },
-      });
-      setPhonepeLinkCreated(result);
-      setPhonepeLinkForm({leadId:'',expectedAmount:''});
-      onToast('PhonePe checkout link created for '+fmt(result.expectedAmount)+'. Share the hosted checkout URL with the customer.');
-      await load({autoSync:false});
-    } catch(e) {
-      onToast(e.message||'Could not create a PhonePe checkout link.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function changeManualReview(orderId,key,value) {
-    setManualReview(current=>({
-      ...current,
-      [orderId]:{...(current[orderId]||{}),[key]:value},
-    }));
-  }
-
-  async function reviewManualUpi(item,decision) {
-    const form=manualReview[item.orderId]||{};
-    if(decision==='confirm'&&!form.bankMatched){
-      onToast('Confirm that you checked the receiving bank statement before marking this payment paid.');
-      return;
-    }
-    setSaving(true);
-    try {
-      const result=await apiRequest('admin-review-manual-upi',{
-        method:'POST',
-        body:{
-          orderId:item.orderId,
-          decision,
-          utr:form.utr||item.upiUtr||'',
-          receivedAmount:form.receivedAmount===undefined?item.amount:Number(form.receivedAmount),
-          confirmBankCredit:decision==='confirm'&&form.bankMatched===true,
-          reason:form.reason||'',
-        },
-      });
-      onToast(result.duplicate
-        ? 'Duplicate payment detected. The application was not marked paid; review/refund required.'
-        : decision==='confirm'?'Bank credit verified. Payment marked successful.':'Payment marked rejected.');
-      await load({autoSync:false});
-    } catch(e) {
-      onToast(e.message||'Could not update this manual UPI payment.');
+      onToast(e.message||'Could not create a YouPI payment link.');
     } finally {
       setSaving(false);
     }
@@ -227,7 +164,7 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
       <div>
         <div className="eyebrow dark">PAYMENT MANAGEMENT</div>
         <h1>Payment records</h1>
-        <p>Cashfree, PhonePe and direct UPI payments. Direct UPI stays pending until a System Owner verifies the bank credit.</p>
+        <p>Cashfree and YouPI PG payments. YouPI UPI payments are confirmed only after the gateway reports a matching bank-statement reconciliation.</p>
       </div>
       <button className="secondary-btn" onClick={()=>load()} disabled={loading}>
         <RefreshCw size={15}/> {loading?'Checking…':'Refresh'}
@@ -282,48 +219,28 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
 
     {isSystemOwner && <section className="bfs-external-link-panel">
       <div className="bfs-external-link-heading">
-        <div><b><Link2 size={16}/> Create a direct UPI payment link</b><p>Create a fixed-amount BFS payment page for an agent application or customer lead. The customer submits a UTR; you must check the receiving bank account before confirming payment.</p></div>
+        <div><b><Link2 size={16}/> Create a YouPI PG payment link</b><p>Create a hosted YouPI checkout for an existing agent application or customer loan lead. The customer is redirected to the self-hosted YouPI checkout; the link and payment status are tracked against the BFS record.</p></div>
       </div>
-      <form className="bfs-external-link-form" onSubmit={createManualUpiLink}>
+      <form className="bfs-external-link-form" onSubmit={createYoupiLink}>
         <label>Record type
-          <select value={manualLinkForm.targetType} onChange={e=>setManualLinkForm(x=>({...x,targetType:e.target.value}))}>
+          <select value={youpiLinkForm.targetType} onChange={e=>setYoupiLinkForm(x=>({...x,targetType:e.target.value}))}>
             <option value="lead">Customer Lead</option>
             <option value="application">Agent Application</option>
           </select>
         </label>
-        <label>{manualLinkForm.targetType==='application'?'Application ID':'Lead ID'}
-          <input required value={manualLinkForm.targetId} onChange={e=>setManualLinkForm(x=>({...x,targetId:e.target.value}))} placeholder="Paste record ID"/>
+        <label>{youpiLinkForm.targetType==='application'?'Application ID':'Lead ID'}
+          <input required value={youpiLinkForm.targetId} onChange={e=>setYoupiLinkForm(x=>({...x,targetId:e.target.value}))} placeholder="Paste record ID"/>
         </label>
-        {manualLinkForm.targetType==='lead'&&<label>Expected amount (₹)
-          <input type="number" min="1" max="100000" step="0.01" required value={manualLinkForm.expectedAmount} onChange={e=>setManualLinkForm(x=>({...x,expectedAmount:e.target.value}))}/>
+        {youpiLinkForm.targetType==='lead'&&<label>Expected amount (₹)
+          <input type="number" min="1" max="1000000" step="0.01" required value={youpiLinkForm.expectedAmount} onChange={e=>setYoupiLinkForm(x=>({...x,expectedAmount:e.target.value}))}/>
         </label>}
-        {manualLinkForm.targetType==='application'&&<p className="bfs-external-fee-note">The amount is read from the selected application; it cannot be changed here.</p>}
-        <button className="primary-btn" disabled={saving}>{saving?'Creating…':'Create direct UPI link'}</button>
+        {youpiLinkForm.targetType==='application'&&<p className="bfs-external-fee-note">The registration fee is read from the selected application and cannot be changed here.</p>}
+        <button className="primary-btn" disabled={saving}>{saving?'Creating YouPI checkout…':'Create YouPI payment link'}</button>
       </form>
-      {manualLinkCreated?.shareUrl&&<div className="bfs-info" style={{marginTop:12}}>
-        <b>Payment link created · {fmt(manualLinkCreated.expectedAmount)}</b>
-        <p><a href={manualLinkCreated.shareUrl} target="_blank" rel="noopener noreferrer">{manualLinkCreated.shareUrl}</a></p>
-        <button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(manualLinkCreated.shareUrl);onToast('Payment link copied.');}catch{onToast('Select and copy the payment link manually.');}}}>Copy payment link</button>
-      </div>}
-    </section>}
-
-    {isSystemOwner && <section className="bfs-external-link-panel">
-      <div className="bfs-external-link-heading">
-        <div><b><Link2 size={16}/> Create a PhonePe payment link</b><p>Create a hosted PhonePe PG checkout for a customer lead. PhonePe must be activated and configured in Netlify. This link is not created through a manual UPI transfer.</p></div>
-      </div>
-      <form className="bfs-external-link-form" onSubmit={createPhonePeLeadLink}>
-        <label>Customer lead ID
-          <input required value={phonepeLinkForm.leadId} onChange={e=>setPhonepeLinkForm(x=>({...x,leadId:e.target.value.trim()}))} placeholder="BFS-..."/>
-        </label>
-        <label>Expected amount (₹)
-          <input type="number" min="1" max="100000" step="0.01" required value={phonepeLinkForm.expectedAmount} onChange={e=>setPhonepeLinkForm(x=>({...x,expectedAmount:e.target.value}))}/>
-        </label>
-        <button className="primary-btn" disabled={saving}>{saving?'Creating PhonePe checkout…':'Create PhonePe payment link'}</button>
-      </form>
-      {phonepeLinkCreated?.redirectUrl&&<div className="bfs-info" style={{marginTop:12}}>
-        <b>PhonePe checkout created · {fmt(phonepeLinkCreated.expectedAmount)}</b>
-        <p><a href={phonepeLinkCreated.redirectUrl} target="_blank" rel="noopener noreferrer">{phonepeLinkCreated.redirectUrl}</a></p>
-        <button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(phonepeLinkCreated.redirectUrl);onToast('PhonePe checkout URL copied.');}catch{onToast('Select and copy the PhonePe checkout URL manually.');}}}>Copy PhonePe checkout URL</button>
+      {youpiLinkCreated?.checkoutUrl&&<div className="bfs-info" style={{marginTop:12}}>
+        <b>YouPI checkout created · {fmt(youpiLinkCreated.expectedAmount)}</b>
+        <p><a href={youpiLinkCreated.checkoutUrl} target="_blank" rel="noopener noreferrer">{youpiLinkCreated.checkoutUrl}</a></p>
+        <button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(youpiLinkCreated.checkoutUrl);onToast('YouPI payment link copied.');}catch{onToast('Select and copy the YouPI payment link manually.');}}}>Copy YouPI payment link</button>
       </div>}
     </section>}
 
@@ -366,7 +283,7 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
           <div>
             <b>{item.orderId}</b>
             <small>{item.targetType==='lead'?'Customer lead':'Agent application'}: {item.targetId||item.applicationId||'—'}</small>
-            <small>Provider: {item.provider==='phonepe'?'PhonePe':item.provider==='manual_upi'?'Direct UPI':'Cashfree'}</small>
+            <small>Provider: {item.provider==='youpi'?'YouPI PG':item.provider==='phonepe'?'Legacy PhonePe':item.provider==='manual_upi'?'Legacy direct UPI':'Cashfree'}</small>
             <small>{item.createdAt ? new Date(item.createdAt).toLocaleString('en-IN') : 'Date unavailable'}</small>
           </div>
           <div>
@@ -374,26 +291,9 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
             <span className={'bfs-app-status '+(item.status==='SUCCESS'?'approved':'payment_pending')}>{item.status}</span>
             <small>{item.environment==='production'?'Live':item.environment==='manual'?'Manual bank verification':'Sandbox'}</small>
             {item.upiUtr&&<small>UTR: {item.upiUtr}</small>}
-            {isSystemOwner&&item.provider==='phonepe'&&item.targetType==='lead'&&item.redirectUrl&&['PENDING','CREATING','CREATE_UNKNOWN'].includes(item.status)&&<button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(item.redirectUrl);onToast('PhonePe checkout URL copied.');}catch{onToast('Select and copy the checkout URL manually.');}}}>Copy checkout URL</button>}
             {item.reviewReason&&<small>{item.reviewReason}</small>}
             {item.lastPaymentAttemptStatus&&<small>Last attempt: {item.lastPaymentAttemptStatus}</small>}
-            {isSystemOwner&&item.provider==='manual_upi'&&['PENDING','PENDING_REVIEW'].includes(item.status)&&<div className="bfs-manual-upi-review">
-              <label>Bank UTR
-                <input value={(manualReview[item.orderId]?.utr ?? item.upiUtr ?? '')} onChange={e=>changeManualReview(item.orderId,'utr',e.target.value.toUpperCase().replace(/\\s/g,'').slice(0,35))} placeholder="Enter bank transaction reference"/>
-              </label>
-              <label>Amount credited (₹)
-                <input type="number" min="0.01" step="0.01" value={manualReview[item.orderId]?.receivedAmount ?? String(item.amount||'')} onChange={e=>changeManualReview(item.orderId,'receivedAmount',e.target.value)}/>
-              </label>
-              <label className="bfs-link-confirm">
-                <input type="checkbox" checked={Boolean(manualReview[item.orderId]?.bankMatched)} onChange={e=>changeManualReview(item.orderId,'bankMatched',e.target.checked)}/>
-                I matched this exact amount and UTR in the BFS receiving bank account.
-              </label>
-              <button type="button" className="primary-btn" disabled={saving||!manualReview[item.orderId]?.bankMatched} onClick={()=>reviewManualUpi(item,'confirm')}>Confirm bank credit</button>
-              <label>Rejection reason (if not received / mismatched)
-                <input value={manualReview[item.orderId]?.reason||''} onChange={e=>changeManualReview(item.orderId,'reason',e.target.value)} placeholder="Reason for rejection"/>
-              </label>
-              <button type="button" className="secondary-btn" disabled={saving||!(manualReview[item.orderId]?.reason||'').trim()} onClick={()=>reviewManualUpi(item,'reject')}>Reject UTR/payment</button>
-            </div>}
+
           </div>
         </article>)
       }
