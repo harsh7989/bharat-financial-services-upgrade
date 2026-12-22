@@ -36,6 +36,8 @@ Add all of these as **server-only** variables in Netlify. Never prefix them with
 
 `YOUPI_API_URL` and `YOUPI_CHECKOUT_ORIGIN` may use the same origin if the reverse proxy routes both services on one host. They can also be separate subdomains. Use exactly the origins configured in the YouPI deployment.
 
+**Environment-label note:** `YOUPI_ENV` is a BFS-side label used to segregate/report payment records as `sandbox` or `production`; this adapter does not change YouPI's API hostname or create a provider sandbox. Use a separate YouPI test deployment/merchant when testing. Do not set `YOUPI_ENV=sandbox` and assume that real customer funds are protected from live processing.
+
 
 ## Recommended YouPI hostnames for bharatfinance.capital
 
