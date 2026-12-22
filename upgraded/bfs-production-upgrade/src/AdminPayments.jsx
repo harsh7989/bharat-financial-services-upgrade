@@ -276,9 +276,9 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
     </section>
 
     <section className="bfs-internal-payments">
-      <div className="bfs-external-link-heading"><div><b>Website Cashfree checkouts</b><p>Orders started from the applicant portal.</p></div></div>
+      <div className="bfs-external-link-heading"><div><b>Website payment orders</b><p>Cashfree and YouPI orders started from the applicant portal.</p></div></div>
       {items.length === 0
-        ? <div className="empty-state"><Receipt size={26}/><b>No website payment orders yet</b><span>Cashfree checkout orders will appear here.</span></div>
+        ? <div className="empty-state"><Receipt size={26}/><b>No website payment orders yet</b><span>Cashfree and YouPI checkout orders will appear here.</span></div>
         : items.map(item => <article className="bfs-payment-row" key={item.id}>
           <div>
             <b>{item.orderId}</b>
@@ -288,9 +288,10 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
           </div>
           <div>
             <strong>{fmt(item.amount)}</strong>
-            <span className={'bfs-app-status '+(item.status==='SUCCESS'?'approved':'payment_pending')}>{item.status}</span>
+            <span className={'bfs-app-status '+(['SUCCESS','RECONCILED'].includes(item.status)?'approved':'payment_pending')}>{item.status}</span>
             <small>{item.environment==='production'?'Live':item.environment==='manual'?'Manual bank verification':'Sandbox'}</small>
             {item.upiUtr&&<small>UTR: {item.upiUtr}</small>}
+            {isSystemOwner&&item.provider==='youpi'&&item.checkoutUrl&&['PENDING','CREATING','CREATE_UNKNOWN'].includes(item.status)&&<button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(item.checkoutUrl);onToast('YouPI checkout link copied.');}catch{onToast('Select and copy the YouPI checkout link manually.');}}}>Copy YouPI checkout link</button>}
             {item.reviewReason&&<small>{item.reviewReason}</small>}
             {item.lastPaymentAttemptStatus&&<small>Last attempt: {item.lastPaymentAttemptStatus}</small>}
 
