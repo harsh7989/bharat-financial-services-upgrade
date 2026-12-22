@@ -69,7 +69,7 @@ The YouPI repository contains a multi-service Docker Compose setup. For a durabl
    - `CLOUDFLARE_DOMAIN=bharatfinance.capital`
    - `DEPLOYMENT_PREFIX=pay`
    - `CHECKOUT_PUBLIC_URL=https://pay.bharatfinance.capital`
-   - `BASE_PAYMENT_API_URL=https://pay-api.bharatfinance.capital`
+   - `BASE_PAYMENT_API_URL=http://127.0.0.1:6100` (internal service-to-service URL; keep port 6100 on loopback)
    - `BASE_CHECKOUT_URL=https://pay.bharatfinance.capital`
    - `BASE_ADMIN_URL=https://pay-admin.bharatfinance.capital`
    - `YOUPI_ALLOWED_ORIGINS=https://bharatfinance.capital,https://www.bharatfinance.capital`
