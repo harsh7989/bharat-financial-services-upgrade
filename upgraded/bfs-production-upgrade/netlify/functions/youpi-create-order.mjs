@@ -136,7 +136,7 @@ export default async request => {
       amountPaise,
       returnUrl,
       description: 'BFS agent application fee',
-      customer: { name: application.fullName, phoneNumber: application.mobile },
+      customer: { name: application.fullName, email: application.email || user.email, phoneNumber: application.mobile },
       metadata: { bfsApplicationId: applicationId, agentType: application.agentType || 'csc' },
     });
 
