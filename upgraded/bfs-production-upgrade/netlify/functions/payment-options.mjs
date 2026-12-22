@@ -1,6 +1,5 @@
 import { json, methodNotAllowed } from './shared/http.mjs';
-import { phonePeConfigured, phonePeEnvironment } from './shared/phonepe.mjs';
-import { isManualUpiConfigured } from './shared/manual-upi.mjs';
+import { youpiConfigured, youpiEnvironment } from './shared/youpi.mjs';
 
 export default async request => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
@@ -12,10 +11,9 @@ export default async request => {
   return json(200, {
     methods: {
       cashfree: cashfreeConfigured,
-      phonepe: phonePeConfigured(),
-      directUpi: isManualUpiConfigured(),
+      youpi: youpiConfigured(),
     },
-    phonepeEnvironment: phonePeEnvironment(),
+    youpiEnvironment: youpiEnvironment(),
     cashfreeEnvironment: process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox',
   });
 };
