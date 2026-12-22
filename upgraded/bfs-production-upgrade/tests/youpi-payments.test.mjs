@@ -7,6 +7,8 @@ import {
   youpiEventIsReconciled,
   normalizeYoupiLifecycleEvent,
   verifyYoupiWebhook,
+  youpiConfigured,
+  youpiEnvironment,
 } from '../netlify/functions/shared/youpi.mjs';
 
 test('YouPI INR amount parsing uses integer paise and rejects malformed amounts', () => {
@@ -64,4 +66,72 @@ test('YouPI webhook requires raw-body HMAC, timestamp consistency and matching d
     deliveryId: 'delivery_test_123', eventHeader: 'RECONCILED',
   }));
   delete process.env.YOUPI_WEBHOOK_SECRET;
+});
+
+test('YouPI is unavailable until explicitly enabled with all HTTPS merchant settings', () => {
+  const keys = [
+    'YOUPI_ENABLED', 'YOUPI_ENV', 'YOUPI_API_URL', 'YOUPI_CHECKOUT_ORIGIN',
+    'YOUPI_MERCHANT_ID', 'YOUPI_MERCHANT_API_KEY', 'YOUPI_WEBHOOK_SECRET',
+  ];
+  const prior = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  try {
+    for (const key of keys) delete process.env[key];
+    assert.equal(youpiConfigured(), false);
+    process.env.YOUPI_ENABLED = 'true';
+    process.env.YOUPI_ENV = 'sandbox';
+    process.env.YOUPI_API_URL = 'https://api.youpi.test';
+    process.env.YOUPI_CHECKOUT_ORIGIN = 'https://pay.youpi.test';
+    process.env.YOUPI_MERCHANT_ID = 'merchant-test';
+    process.env.YOUPI_MERCHANT_API_KEY = 'server-only-test-key';
+    process.env.YOUPI_WEBHOOK_SECRET = 'server-only-webhook-secret';
+    assert.equal(youpiConfigured(), true);
+    assert.equal(youpiEnvironment(), 'sandbox');
+    process.env.YOUPI_API_URL = 'http://public-insecure.example';
+    assert.equal(youpiConfigured(), false);
+    process.env.YOUPI_API_URL = 'https://api.youpi.test';
+    process.env.YOUPI_ENABLED = 'false';
+    assert.equal(youpiConfigured(), false);
+  } finally {
+    for (const key of keys) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
+});
+
+test('YouPI v2 HMAC verifies timestamp-bound raw body signatures', () => {
+  const secret = 'test-webhook-secret-v2';
+  process.env.YOUPI_WEBHOOK_SECRET = secret;
+  try {
+    const now = String(Date.now());
+    const body = JSON.stringify({
+      event: 'OBSERVED_SUCCESS',
+      orderId: 'bfsyp_' + 'c'.repeat(32),
+      paymentId: 'gateway-payment-v2',
+      method: 'UPI',
+      settlementState: 'NOT_RECONCILED',
+      amountPaise: 49900,
+      currency: 'INR',
+      timestamp: now,
+      deliveryId: 'delivery_test_v2',
+    });
+    const signatureV2 = 'sha256=' + createHmac('sha256', secret).update(now + '.' + body).digest('hex');
+    const parsed = verifyYoupiWebhook({
+      rawBody: body,
+      signatureV2,
+      timestamp: now,
+      deliveryId: 'delivery_test_v2',
+      eventHeader: 'OBSERVED_SUCCESS',
+    });
+    assert.equal(parsed.event, 'OBSERVED_SUCCESS');
+    assert.throws(() => verifyYoupiWebhook({
+      rawBody: body,
+      signatureV2,
+      timestamp: String(Number(now) - 3 * 60 * 60 * 1000),
+      deliveryId: 'delivery_test_v2',
+      eventHeader: 'OBSERVED_SUCCESS',
+    }));
+  } finally {
+    delete process.env.YOUPI_WEBHOOK_SECRET;
+  }
 });
