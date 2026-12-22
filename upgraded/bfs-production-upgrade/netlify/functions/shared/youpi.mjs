@@ -120,6 +120,8 @@ export async function createYoupiPayment({
     description: String(description || 'Bharat Financial Services payment').slice(0, 140),
     customer: {
       ...(customer.name ? { name: String(customer.name).slice(0, 100) } : {}),
+      ...(customer.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(customer.email))
+        ? { email: String(customer.email).trim().slice(0, 254) } : {}),
       ...(customer.phoneNumber ? { phoneNumber: String(customer.phoneNumber).replace(/\D/g, '').slice(-10) } : {}),
     },
     metadata: Object.fromEntries(Object.entries(metadata || {}).filter(([key, value]) =>
