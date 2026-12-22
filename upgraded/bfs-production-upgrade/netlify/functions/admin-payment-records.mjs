@@ -46,6 +46,7 @@ export default async request => {
         bankVerified: p.bankVerified === true,
         shareUrl: p.shareUrl || null,
         redirectUrl: p.redirectUrl || null,
+        checkoutUrl: p.checkoutUrl || null,
         lastPaymentAttemptStatus: p.lastPaymentAttemptStatus || null,
         createdAt: p.createdAt?.toMillis?.() || Number(p.createdAtMs || 0) || null,
         verifiedAt: p.verifiedAt?.toMillis?.() || null,
