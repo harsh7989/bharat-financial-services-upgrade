@@ -37,7 +37,7 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
   const [error,setError]=useState('');
   const [info,setInfo]=useState('');
   const [createdApplication,setCreatedApplication]=useState(null);
-  const [paymentOptions,setPaymentOptions]=useState({cashfree:false,phonepe:false,directUpi:false});
+  const [paymentOptions,setPaymentOptions]=useState({cashfree:false,youpi:false});
   const [paymentBusy,setPaymentBusy]=useState(false);
 
   useEffect(()=>{
@@ -60,14 +60,10 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
       if(provider==='cashfree'){
         const result=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId}});
         await openCashfree(result);
-      }else if(provider==='phonepe'){
-        const result=await apiRequest('phonepe-create-order',{method:'POST',body:{applicationId}});
-        if(!result.redirectUrl)throw new Error('PhonePe did not return a checkout URL.');
-        window.location.assign(result.redirectUrl);
-      }else if(provider==='direct_upi'){
-        const result=await apiRequest('create-manual-upi-order',{method:'POST',body:{applicationId}});
-        if(!result.shareUrl)throw new Error('BFS could not create a direct UPI link.');
-        window.location.assign(result.shareUrl);
+      }else if(provider==='youpi'){
+        const result=await apiRequest('youpi-create-order',{method:'POST',body:{applicationId}});
+        if(!result.checkoutUrl)throw new Error('YouPI PG did not return a hosted checkout URL.');
+        window.location.assign(result.checkoutUrl);
       }
     }catch(e){setError(e.message||'Could not start the selected payment method.');}
     finally{setPaymentBusy(false);}
@@ -205,10 +201,9 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
         <p>Application ID: <b>{createdApplication?.applicationId}</b></p>
         <p>Registration fee: <b>₹{Number(createdApplication?.registrationFee||registrationFee).toLocaleString('en-IN')}</b></p>
         {paymentOptions.cashfree&&<button className="primary-btn full" disabled={paymentBusy} onClick={()=>startPayment('cashfree')}>{paymentBusy?'Opening secure checkout…':'Pay with Cashfree'} <ArrowUpRight size={16}/></button>}
-        {paymentOptions.phonepe&&<button className="primary-btn full" disabled={paymentBusy} onClick={()=>startPayment('phonepe')}>{paymentBusy?'Opening secure checkout…':'Pay with PhonePe'} <ArrowUpRight size={16}/></button>}
-        {paymentOptions.directUpi&&<button className="secondary-btn full" disabled={paymentBusy} onClick={()=>startPayment('direct_upi')}>{paymentBusy?'Preparing payment link…':'Pay directly by UPI'} <ArrowUpRight size={16}/></button>}
-        {!paymentOptions.cashfree&&!paymentOptions.phonepe&&!paymentOptions.directUpi&&<div className="bfs-info">No payment method is configured at the moment. Your application is saved, but payment cannot be completed yet. Contact the BFS team; do not transfer money to an unverified UPI ID.</div>}
-        <p className="bfs-muted-note">Payment is confirmed only after server-side provider verification or, for direct UPI, after the BFS team matches the bank credit. Payment does not guarantee application approval.</p>
+        {paymentOptions.youpi&&<button className="primary-btn full" disabled={paymentBusy} onClick={()=>startPayment('youpi')}>{paymentBusy?'Preparing YouPI checkout…':'Pay with YouPI PG'} <ArrowUpRight size={16}/></button>}
+        {!paymentOptions.cashfree&&!paymentOptions.youpi&&<div className="bfs-info">No payment method is configured at the moment. Your application is saved, but payment cannot be completed yet. Contact the BFS team; do not transfer money to an unverified UPI ID.</div>}
+        <p className="bfs-muted-note">Cashfree confirms payment through its server-side API. YouPI UPI payments are confirmed only after the gateway reports a matching bank-statement reconciliation. Payment does not guarantee application approval.</p>
         <button type="button" className="secondary-btn full" disabled={paymentBusy} onClick={()=>{setStage('complete');setInfo('Your application is saved and payment is pending. Sign in to the applicant portal to continue when a payment method is available.');}}>Pay later</button>
       </div>}
 
@@ -227,7 +222,7 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
 
 export function ApplicantPortal({user,onLogout,onStartApplication}){
   const [application,setApplication]=useState(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [info,setInfo]=useState('');
-  const [paymentOptions,setPaymentOptions]=useState({cashfree:false,phonepe:false,directUpi:false});
+  const [paymentOptions,setPaymentOptions]=useState({cashfree:false,youpi:false});
   const [noApplication,setNoApplication]=useState(false);
   const [edit,setEdit]=useState({...blank});
   const [files,setFiles]=useState([]);const [docCategory,setDocCategory]=useState('Business Documents');const [docBusy,setDocBusy]=useState(false);const [notifications,setNotifications]=useState([]);
@@ -237,8 +232,8 @@ export function ApplicantPortal({user,onLogout,onStartApplication}){
       const params = new URLSearchParams(window.location.search);
       const returnedOrderId = params.get('order_id');
       const returnedProvider = params.get('provider') || 'cashfree';
-      if(returnedOrderId && returnedProvider==='phonepe'){
-        await apiRequest('verify-phonepe-order',{method:'POST',body:{orderId:returnedOrderId}}).catch(e=>setInfo(e.message||'PhonePe payment status is still being checked.'));
+      if(returnedOrderId && returnedProvider==='youpi'){
+        await apiRequest('verify-youpi-order',{method:'POST',body:{orderId:returnedOrderId}}).catch(e=>setInfo(e.message||'YouPI payment is awaiting bank-statement reconciliation.'));
       }else if(returnedOrderId && returnedProvider==='cashfree'){
         await apiRequest('verify-cashfree-order',{method:'POST',body:{orderId:returnedOrderId}}).catch(e=>setInfo(e.message||'Cashfree payment status is still being checked.'));
       }
@@ -271,12 +266,10 @@ export function ApplicantPortal({user,onLogout,onStartApplication}){
       if(provider==='cashfree'){
         const result=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:application.applicationId}});
         await openCashfree(result);
-      }else if(provider==='phonepe'){
-        const result=await apiRequest('phonepe-create-order',{method:'POST',body:{applicationId:application.applicationId}});
-        window.location.assign(result.redirectUrl);
-      }else if(provider==='direct_upi'){
-        const result=await apiRequest('create-manual-upi-order',{method:'POST',body:{applicationId:application.applicationId}});
-        window.location.assign(result.shareUrl);
+      }else if(provider==='youpi'){
+        const result=await apiRequest('youpi-create-order',{method:'POST',body:{applicationId:application.applicationId}});
+        if(!result.checkoutUrl)throw new Error('YouPI PG did not return a hosted checkout URL.');
+        window.location.assign(result.checkoutUrl);
       }
     }catch(e){setError(e.message||'Could not start payment.');}
     finally{setBusy(false);}
@@ -297,22 +290,19 @@ export function ApplicantPortal({user,onLogout,onStartApplication}){
       {application.reviewHistory?.length>0&&<details className="bfs-app-review-history"><summary>Application review history ({application.reviewHistory.length})</summary>{application.reviewHistory.map((entry,index)=><p key={index}><b>{entry.action?.replaceAll('_',' ')}</b> · {entry.createdAt?new Date(entry.createdAt).toLocaleString('en-IN'):'Date unavailable'}{entry.message?` — ${entry.message}`:''}{entry.reason?` — ${entry.reason}`:''}</p>)}</details>}
       {notifications.length>0&&<section className="bfs-app-notifications"><h3>Notifications</h3>{notifications.map(note=><div key={note.id}><b>{note.title}</b><p>{note.message}</p><small>{note.createdAt?new Date(note.createdAt).toLocaleString('en-IN'):'Date unavailable'}</small></div>)}</section>}
       {application.status==='payment_pending'&&application.paymentRequired!==false&&<>
-        {['PENDING','PENDING_REVIEW'].includes(application.manualUpiPayment?.status)
+        {['PENDING','OBSERVED_SUCCESS','MANUAL_REVIEW'].includes(String(application.youpiPayment?.status||''))
           ? <div className="bfs-verify-box">
-              <h3>Direct UPI payment already started</h3>
-              {application.manualUpiPayment.status==='PENDING'&&<>
-                <p>A payment link has already been created for this application.</p>
-                {application.manualUpiPayment.shareUrl&&<a className="primary-btn full" href={application.manualUpiPayment.shareUrl} target="_blank" rel="noopener noreferrer">Open existing UPI payment page <ArrowUpRight size={16}/></a>}
-              </>}
-              {application.manualUpiPayment.status==='PENDING_REVIEW'&&<p>Your UTR has been submitted. BFS must verify the actual bank credit before confirming payment.</p>}
-              <p className="bfs-muted-note">Do not start another payment or transfer the fee again while this direct UPI request is active or under review. Contact BFS if the link has expired or the reference needs correction.</p>
+              <h3>{application.youpiPayment.status==='OBSERVED_SUCCESS'?'Payment alert received':'YouPI payment already started'}</h3>
+              <p>{application.youpiPayment.status==='OBSERVED_SUCCESS'?'YouPI has observed a payment notification. Final confirmation is pending bank-statement reconciliation.':'A hosted YouPI checkout was already created for this application.'}</p>
+              {application.youpiPayment.status==='PENDING'&&application.youpiPayment.checkoutUrl&&<a className="primary-btn full" href={application.youpiPayment.checkoutUrl} target="_blank" rel="noopener noreferrer">Continue existing YouPI checkout <ArrowUpRight size={16}/></a>}
+              {application.youpiPayment.status==='MANUAL_REVIEW'&&<p>The YouPI gateway flagged this payment for manual review. Do not pay again; contact BFS support.</p>}
+              <p className="bfs-muted-note">Do not start another payment while this YouPI order is active, observed or under review. YouPI UPI payments are confirmed only after statement reconciliation.</p>
             </div>
           : <div className="bfs-verify-box">
               <h3>Continue ₹{Number(application.registrationFee||0).toLocaleString('en-IN')} payment</h3>
               {paymentOptions.cashfree&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('cashfree')}>Pay with Cashfree <ArrowUpRight size={16}/></button>}
-              {paymentOptions.phonepe&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('phonepe')}>Pay with PhonePe <ArrowUpRight size={16}/></button>}
-              {paymentOptions.directUpi&&<button className="secondary-btn full" disabled={busy} onClick={()=>resumePayment('direct_upi')}>Pay directly by UPI <ArrowUpRight size={16}/></button>}
-              {!paymentOptions.cashfree&&!paymentOptions.phonepe&&!paymentOptions.directUpi&&<p className="bfs-muted-note">No payment provider is currently configured. Your application is saved; contact BFS before making any transfer.</p>}
+              {paymentOptions.youpi&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('youpi')}>Pay with YouPI PG <ArrowUpRight size={16}/></button>}
+              {!paymentOptions.cashfree&&!paymentOptions.youpi&&<p className="bfs-muted-note">No payment provider is currently configured. Your application is saved; contact BFS before making any transfer.</p>}
             </div>}
       </>}
       {application.status==='additional_information_requested'&&<form className="bfs-apply-form" onSubmit={updateApplication}><h3>Update requested information</h3><div className="bfs-form-grid">{['fullName','fatherName','mobile','address','state','district','city','pinCode',...(application.agentType==='sales'?['bankName','preferredTerritory','salesExperience']:['shopName','businessAddress','cscId'])].map(key=><label key={key}>{({fullName:'Full name',fatherName:"Father's name",mobile:'Mobile number',address:'Residential address',state:'State',district:'District',city:'City',pinCode:'PIN code',shopName:'Shop / business name',businessAddress:'Business address',cscId:'CSC ID',bankName:'Bank / institution',preferredTerritory:'Preferred sales territory',salesExperience:'Relevant sales experience'})[key]}<input required={!['fatherName','shopName','businessAddress','cscId','bankName','preferredTerritory','salesExperience'].includes(key)} value={edit[key]||''} onChange={e=>setEdit(x=>({...x,[key]:e.target.value}))}/></label>)}</div><button className="primary-btn full" disabled={busy}>Submit updated information</button></form>}
