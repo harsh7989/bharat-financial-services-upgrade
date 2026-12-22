@@ -140,7 +140,7 @@ export default async request => {
       amountPaise,
       returnUrl,
       description: targetType === 'application' ? 'BFS agent application fee' : 'BFS customer loan service payment',
-      customer: { name: target.fullName || target.customerName, phoneNumber: target.mobile || target.phone },
+      customer: { name: target.fullName || target.customerName, email: target.email || target.customerEmail, phoneNumber: target.mobile || target.phone },
       metadata: targetType === 'application'
         ? { bfsApplicationId: targetId, agentType: target.agentType || 'csc' }
         : { bfsLeadId: targetId, paymentCategory: 'CUSTOMER_LEAD' },
