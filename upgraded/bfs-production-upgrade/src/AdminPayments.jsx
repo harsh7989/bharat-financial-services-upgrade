@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {apiRequest} from './firebase';
 import {RefreshCw,IndianRupee,Receipt,Link2,AlertTriangle} from 'lucide-react';
 
-export default function AdminPayments({onToast,canManageFees=false,canAttachExternal=false}) {
+export default function AdminPayments({onToast,canManageFees=false,canAttachExternal=false,isSystemOwner=false}) {
   const [items,setItems] = useState([]);
   const [externalLinks,setExternalLinks] = useState([]);
   const [totalRevenue,setTotalRevenue] = useState(0);
@@ -15,6 +15,8 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
   const [linkForm,setLinkForm] = useState({
     targetType:'application', targetId:'', linkId:'', expectedAmount:'499', confirmUniqueLink:false,
   });
+  const [youpiLinkForm,setYoupiLinkForm] = useState({targetType:'lead',targetId:'',expectedAmount:''});
+  const [youpiLinkCreated,setYoupiLinkCreated] = useState(null);
 
   function applyRecords(result) {
     setItems(result.items || []);
@@ -114,6 +116,30 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
     }
   }
 
+  async function createYoupiLink(e) {
+    e.preventDefault();
+    setSaving(true);
+    setYoupiLinkCreated(null);
+    try {
+      const result = await apiRequest('admin-create-youpi-link',{
+        method:'POST',
+        body:{
+          targetType:youpiLinkForm.targetType,
+          targetId:youpiLinkForm.targetId.trim(),
+          expectedAmount:youpiLinkForm.targetType==='lead'?youpiLinkForm.expectedAmount:undefined,
+        },
+      });
+      setYoupiLinkCreated(result);
+      setYoupiLinkForm(x=>({...x,targetId:'',expectedAmount:''}));
+      onToast('YouPI hosted checkout created for '+fmt(result.expectedAmount)+'. Share the checkout URL with the customer.');
+      await load({autoSync:false});
+    } catch(e) {
+      onToast(e.message||'Could not create a YouPI payment link.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function syncOne(link) {
     setSaving(true);
     try {
@@ -138,7 +164,7 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
       <div>
         <div className="eyebrow dark">PAYMENT MANAGEMENT</div>
         <h1>Payment records</h1>
-        <p>Cashfree orders and externally created payment links, verified by the server.</p>
+        <p>Cashfree and YouPI PG payments. YouPI UPI payments are confirmed only after the gateway reports a matching bank-statement reconciliation.</p>
       </div>
       <button className="secondary-btn" onClick={()=>load()} disabled={loading}>
         <RefreshCw size={15}/> {loading?'Checking…':'Refresh'}
@@ -191,6 +217,33 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
       <small className="bfs-link-security-note"><AlertTriangle size={13}/> Enter the Cashfree merchant Link ID shown in link details, not just the public payments URL. Customer email/mobile returned by Cashfree must match the selected record when provided. Amount and status are fetched server-side; never mark payment paid manually.</small>
     </section>}
 
+    {isSystemOwner && <section className="bfs-external-link-panel">
+      <div className="bfs-external-link-heading">
+        <div><b><Link2 size={16}/> Create a YouPI PG payment link</b><p>Create a hosted YouPI checkout for an existing agent application or customer loan lead. The customer is redirected to the self-hosted YouPI checkout; the link and payment status are tracked against the BFS record.</p></div>
+      </div>
+      <form className="bfs-external-link-form" onSubmit={createYoupiLink}>
+        <label>Record type
+          <select value={youpiLinkForm.targetType} onChange={e=>setYoupiLinkForm(x=>({...x,targetType:e.target.value}))}>
+            <option value="lead">Customer Lead</option>
+            <option value="application">Agent Application</option>
+          </select>
+        </label>
+        <label>{youpiLinkForm.targetType==='application'?'Application ID':'Lead ID'}
+          <input required value={youpiLinkForm.targetId} onChange={e=>setYoupiLinkForm(x=>({...x,targetId:e.target.value}))} placeholder="Paste record ID"/>
+        </label>
+        {youpiLinkForm.targetType==='lead'&&<label>Expected amount (₹)
+          <input type="number" min="1" max="1000000" step="0.01" required value={youpiLinkForm.expectedAmount} onChange={e=>setYoupiLinkForm(x=>({...x,expectedAmount:e.target.value}))}/>
+        </label>}
+        {youpiLinkForm.targetType==='application'&&<p className="bfs-external-fee-note">The registration fee is read from the selected application and cannot be changed here.</p>}
+        <button className="primary-btn" disabled={saving}>{saving?'Creating YouPI checkout…':'Create YouPI payment link'}</button>
+      </form>
+      {youpiLinkCreated?.checkoutUrl&&<div className="bfs-info" style={{marginTop:12}}>
+        <b>YouPI checkout created · {fmt(youpiLinkCreated.expectedAmount)}</b>
+        <p><a href={youpiLinkCreated.checkoutUrl} target="_blank" rel="noopener noreferrer">{youpiLinkCreated.checkoutUrl}</a></p>
+        <button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(youpiLinkCreated.checkoutUrl);onToast('YouPI payment link copied.');}catch{onToast('Select and copy the YouPI payment link manually.');}}}>Copy YouPI payment link</button>
+      </div>}
+    </section>}
+
     <div className="bfs-payment-total">
       <span>
         <IndianRupee size={18}/> Successful and externally received amounts
@@ -223,20 +276,25 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
     </section>
 
     <section className="bfs-internal-payments">
-      <div className="bfs-external-link-heading"><div><b>Website Cashfree checkouts</b><p>Orders started from the applicant portal.</p></div></div>
+      <div className="bfs-external-link-heading"><div><b>Website payment orders</b><p>Cashfree and YouPI orders started from the applicant portal.</p></div></div>
       {items.length === 0
-        ? <div className="empty-state"><Receipt size={26}/><b>No website payment orders yet</b><span>Cashfree checkout orders will appear here.</span></div>
+        ? <div className="empty-state"><Receipt size={26}/><b>No website payment orders yet</b><span>Cashfree and YouPI checkout orders will appear here.</span></div>
         : items.map(item => <article className="bfs-payment-row" key={item.id}>
           <div>
             <b>{item.orderId}</b>
-            <small>Application: {item.applicationId}</small>
+            <small>{item.targetType==='lead'?'Customer lead':'Agent application'}: {item.targetId||item.applicationId||'—'}</small>
+            <small>Provider: {item.provider==='youpi'?'YouPI PG':item.provider==='cashfree'?'Cashfree':'Legacy provider'}</small>
             <small>{item.createdAt ? new Date(item.createdAt).toLocaleString('en-IN') : 'Date unavailable'}</small>
           </div>
           <div>
             <strong>{fmt(item.amount)}</strong>
-            <span className={'bfs-app-status '+(item.status==='SUCCESS'?'approved':'payment_pending')}>{item.status}</span>
-            <small>{item.environment==='production'?'Live':'Sandbox'}</small>
+            <span className={'bfs-app-status '+(['SUCCESS','RECONCILED'].includes(item.status)?'approved':'payment_pending')}>{item.status}</span>
+            <small>{item.environment==='production'?'Live':item.environment==='manual'?'Manual bank verification':'Sandbox'}</small>
+            {item.upiUtr&&<small>UTR: {item.upiUtr}</small>}
+            {isSystemOwner&&item.provider==='youpi'&&item.checkoutUrl&&['PENDING','CREATING','CREATE_UNKNOWN'].includes(item.status)&&<button type="button" className="secondary-btn" onClick={async()=>{try{await navigator.clipboard.writeText(item.checkoutUrl);onToast('YouPI checkout link copied.');}catch{onToast('Select and copy the YouPI checkout link manually.');}}}>Copy YouPI checkout link</button>}
+            {item.reviewReason&&<small>{item.reviewReason}</small>}
             {item.lastPaymentAttemptStatus&&<small>Last attempt: {item.lastPaymentAttemptStatus}</small>}
+
           </div>
         </article>)
       }

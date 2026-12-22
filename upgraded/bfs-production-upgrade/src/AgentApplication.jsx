@@ -37,6 +37,8 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
   const [error,setError]=useState('');
   const [info,setInfo]=useState('');
   const [createdApplication,setCreatedApplication]=useState(null);
+  const [paymentOptions,setPaymentOptions]=useState({cashfree:false,youpi:false});
+  const [paymentBusy,setPaymentBusy]=useState(false);
 
   useEffect(()=>{
     publicApiRequest('registration-fee',{query:{agentType}})
@@ -50,6 +52,22 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
 
   const change=(key,value)=>setForm(current=>({...current,[key]:value}));
   const typeName=agentLabels[agentType];
+
+  async function startPayment(provider,applicationId=createdApplication?.applicationId){
+    if(!applicationId)throw new Error('Application ID is missing.');
+    setPaymentBusy(true);setError('');setInfo('');
+    try{
+      if(provider==='cashfree'){
+        const result=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId}});
+        await openCashfree(result);
+      }else if(provider==='youpi'){
+        const result=await apiRequest('youpi-create-order',{method:'POST',body:{applicationId}});
+        if(!result.checkoutUrl)throw new Error('YouPI PG did not return a hosted checkout URL.');
+        window.location.assign(result.checkoutUrl);
+      }
+    }catch(e){setError(e.message||'Could not start the selected payment method.');}
+    finally{setPaymentBusy(false);}
+  }
 
   async function createAccount(event){
     event.preventDefault();
@@ -86,13 +104,14 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
       await refreshCurrentUser();
       setCreatedApplication(result);
       if(result.paymentRequired&&Number(result.registrationFee)>0&&!result.paymentHandledExternally){
-        setInfo('Your application is saved. Continue to the secure Cashfree payment page.');
-        const payment=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:result.applicationId}});
-        await openCashfree(payment);
+        const options=await publicApiRequest('payment-options').catch(()=>({methods:{}}));
+        setPaymentOptions(options.methods||{});
+        setStage('payment');
+        setInfo('Your application is saved. Choose one available payment method below. Your application will remain pending until payment is verified.');
       }else{
         setStage('complete');
         setInfo(result.paymentHandledExternally
-          ? 'Your application is linked to a Cashfree payment link created by the BFS team. Sign in to the applicant portal to see the payment status and continue.'
+          ? 'Your application has a payment link created by the BFS team. Sign in to the applicant portal to view the payment status and continue.'
           : result.claimedManualRecord
             ? 'Your invitation has been verified and your account is now linked to the existing candidate record.'
             : 'Your application has been submitted. No registration payment is required for this programme.');
@@ -108,7 +127,7 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
     </div>
     <div className="bfs-application-card">
       <div className="eyebrow dark">AGENT PARTNER PROGRAMME</div>
-      <h1>{stage==='complete'?'Application received':('Apply as a '+typeName)}</h1>
+      <h1>{stage==='complete'?'Application received':stage==='payment'?'Choose payment method':('Apply as a '+typeName)}</h1>
       <p className="bfs-application-intro">Apply online yourself, or claim a candidate invitation created by the Bharat Financial Services team. Every application is subject to manual review.</p>
       {stage!=='complete'&&<div className="bfs-form-grid">
         <label>Programme type
@@ -118,7 +137,7 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
           </select>
         </label>
       </div>}
-      {stage!=='complete'&&<div className="bfs-application-steps">
+      {stage!=='complete'&&stage!=='payment'&&<div className="bfs-application-steps">
         <span className={stage==='account'?'current':''}><i>1</i> Account</span>
         <span className={stage==='verify'?'current':''}><i>2</i> Email verification</span>
         <span className={stage==='details'?'current':''}><i>3</i> Application</span>
@@ -174,8 +193,19 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
           <span>{paymentRequired?'One-time application fee':'Application fee'}</span>
           <b>{registrationFee>0?'₹'+registrationFee.toLocaleString('en-IN'):'No fee'}</b>
         </div>
-        <button className="primary-btn full" disabled={busy}>{busy?'Submitting…':paymentRequired?'Submit application & continue to Cashfree':'Submit application'} <ArrowUpRight size={16}/></button>
+        <button className="primary-btn full" disabled={busy}>{busy?'Submitting…':paymentRequired?'Submit application & choose payment':'Submit application'} <ArrowUpRight size={16}/></button>
       </form>}
+
+      {stage==='payment'&&<div className="bfs-verify-box">
+        <ShieldCheck size={30}/><h3>Choose a payment method</h3>
+        <p>Application ID: <b>{createdApplication?.applicationId}</b></p>
+        <p>Registration fee: <b>₹{Number(createdApplication?.registrationFee||registrationFee).toLocaleString('en-IN')}</b></p>
+        {paymentOptions.cashfree&&<button className="primary-btn full" disabled={paymentBusy} onClick={()=>startPayment('cashfree')}>{paymentBusy?'Opening secure checkout…':'Pay with Cashfree'} <ArrowUpRight size={16}/></button>}
+        {paymentOptions.youpi&&<button className="primary-btn full" disabled={paymentBusy} onClick={()=>startPayment('youpi')}>{paymentBusy?'Preparing YouPI checkout…':'Pay with YouPI PG'} <ArrowUpRight size={16}/></button>}
+        {!paymentOptions.cashfree&&!paymentOptions.youpi&&<div className="bfs-info">No payment method is configured at the moment. Your application is saved, but payment cannot be completed yet. Contact the BFS team; do not transfer money to an unverified UPI ID.</div>}
+        <p className="bfs-muted-note">Cashfree confirms payment through its server-side API. YouPI UPI payments are confirmed only after the gateway reports a matching bank-statement reconciliation. Payment does not guarantee application approval.</p>
+        <button type="button" className="secondary-btn full" disabled={paymentBusy} onClick={()=>{setStage('complete');setInfo('Your application is saved and payment is pending. Sign in to the applicant portal to continue when a payment method is available.');}}>Pay later</button>
+      </div>}
 
       {stage==='complete'&&<div className="bfs-verify-box">
         <CheckCircle2 size={32}/><h3>Next step: application review</h3>
@@ -192,14 +222,21 @@ export default function AgentApplication({user,onBack,onLogout,initialAgentType=
 
 export function ApplicantPortal({user,onLogout,onStartApplication}){
   const [application,setApplication]=useState(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [info,setInfo]=useState('');
+  const [paymentOptions,setPaymentOptions]=useState({cashfree:false,youpi:false});
   const [noApplication,setNoApplication]=useState(false);
   const [edit,setEdit]=useState({...blank});
   const [files,setFiles]=useState([]);const [docCategory,setDocCategory]=useState('Business Documents');const [docBusy,setDocBusy]=useState(false);const [notifications,setNotifications]=useState([]);
   async function refresh(){
     setBusy(true);setError('');
     try{
-      const returnedOrderId = new URLSearchParams(window.location.search).get('order_id');
-      await apiRequest('verify-cashfree-order',{method:'POST',body:returnedOrderId?{orderId:returnedOrderId}:{}}).catch(()=>null);
+      const params = new URLSearchParams(window.location.search);
+      const returnedOrderId = params.get('order_id');
+      const returnedProvider = params.get('provider') || 'cashfree';
+      if(returnedOrderId && returnedProvider==='youpi'){
+        await apiRequest('verify-youpi-order',{method:'POST',body:{orderId:returnedOrderId}}).catch(e=>setInfo(e.message||'YouPI payment is awaiting bank-statement reconciliation.'));
+      }else if(returnedOrderId && returnedProvider==='cashfree'){
+        await apiRequest('verify-cashfree-order',{method:'POST',body:{orderId:returnedOrderId}}).catch(e=>setInfo(e.message||'Cashfree payment status is still being checked.'));
+      }
       let result;
       try {
         result=await apiRequest('applicant-status');
@@ -215,13 +252,28 @@ export function ApplicantPortal({user,onLogout,onStartApplication}){
       }
       setNoApplication(false);
       setApplication(result);
+      const options=await publicApiRequest('payment-options').catch(()=>({methods:{}}));
+      setPaymentOptions(options.methods||{});
       const uploaded=await apiRequest('list-application-files',{query:{applicationId:result.applicationId}}).catch(()=>({items:[]}));setFiles(uploaded.items||[]);
       const notices=await apiRequest('list-applicant-notifications').catch(()=>({items:[]}));setNotifications(notices.items||[]);
       setEdit({fullName:result.fullName||'',fatherName:result.fatherName||'',mobile:result.mobile||'',address:result.address||'',state:result.state||'Uttar Pradesh',district:result.district||'',city:result.city||'',pinCode:result.pinCode||'',shopName:result.shopName||'',businessAddress:result.businessAddress||'',cscId:result.cscId||'',bankName:result.bankName||'',preferredTerritory:result.preferredTerritory||'',salesExperience:result.salesExperience||''});
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
   useEffect(()=>{refresh();},[]);
-  async function resumePayment(){setBusy(true);setError('');try{const result=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:application.applicationId}});await openCashfree(result);}catch(e){setError(e.message);}finally{setBusy(false);}}
+  async function resumePayment(provider){
+    setBusy(true);setError('');setInfo('');
+    try{
+      if(provider==='cashfree'){
+        const result=await apiRequest('cashfree-create-order',{method:'POST',body:{applicationId:application.applicationId}});
+        await openCashfree(result);
+      }else if(provider==='youpi'){
+        const result=await apiRequest('youpi-create-order',{method:'POST',body:{applicationId:application.applicationId}});
+        if(!result.checkoutUrl)throw new Error('YouPI PG did not return a hosted checkout URL.');
+        window.location.assign(result.checkoutUrl);
+      }
+    }catch(e){setError(e.message||'Could not start payment.');}
+    finally{setBusy(false);}
+  }
   async function updateApplication(event){event.preventDefault();setBusy(true);setError('');try{await apiRequest('update-agent-application',{method:'PATCH',body:edit});setInfo('Your additional information has been submitted for another admin review.');await refresh();}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function uploadApplicationFiles(event){const selected=Array.from(event.target.files||[]);if(!selected.length)return;setDocBusy(true);setError('');try{for(let i=0;i<selected.length;i++){const file=selected[i];const prepared=await apiRequest('create-upload-url',{method:'POST',body:{applicationId:application.applicationId,fileName:file.name,contentType:file.type,size:file.size,category:docCategory,kind:'document'}});const uploaded=await fetch(prepared.uploadUrl,{method:'PUT',headers:prepared.headers,body:file});if(!uploaded.ok)throw new Error(`Storage rejected ${file.name} (${uploaded.status}). Check R2 CORS configuration.`);await apiRequest('confirm-upload',{method:'POST',body:{fileId:prepared.fileId}});}setInfo('Supporting documents uploaded securely.');const result=await apiRequest('list-application-files',{query:{applicationId:application.applicationId}});setFiles(result.items||[]);}catch(e){setError(e.message||'Document upload failed.');}finally{setDocBusy(false);event.target.value='';}}
   async function downloadApplicationFile(file,preview=false){try{const result=await apiRequest('create-download-url',{query:{applicationId:application.applicationId,fileId:file.fileId,preview:preview?'1':'0'}});const a=document.createElement('a');a.href=result.downloadUrl;a.target='_blank';a.rel='noopener noreferrer';a.click();}catch(e){setError(e.message);}}
@@ -229,15 +281,30 @@ export function ApplicantPortal({user,onLogout,onStartApplication}){
   const paymentReady=application?.paymentRequired===false||application?.automaticVerification?.paymentVerified;
   return <div className="bfs-public-page"><div className="bfs-public-top"><div className="brand-mark"><div className="brand-icon"><Building2 size={21}/></div><div><b>Bharat Financial</b><small>SERVICES · AGENT PORTAL</small></div></div><button className="secondary-btn" onClick={onLogout}>Sign out</button></div><div className="bfs-application-card"><div className="eyebrow dark">APPLICANT PORTAL</div><h1>Application status</h1><p>Welcome, {user.name}.</p><p><b>{application?.agentTypeLabel||'Agent Partner Programme'}</b></p>{error&&<div className="bfs-error">{error}</div>}{info&&<div className="bfs-info">{info}</div>}{noApplication?<div className="bfs-verify-box"><CheckCircle2 size={32}/><h3>No application is linked to this account yet</h3><p>The BFS team may have created a candidate record for you. You can enter its invitation code after choosing the correct agent programme, or start a new application.</p><button className="primary-btn full" onClick={onStartApplication}>Continue to agent application / invitation claim</button><button className="secondary-btn full" onClick={refresh} disabled={busy}>Check again</button></div>:busy&&!application?<p>Loading application…</p>:application&&<>
       <div className="bfs-status-card"><small>Current status</small><strong>{states[application.status]||application.status}</strong><span>Application ID: {application.applicationId}</span></div>
-      <div className="bfs-status-grid"><div><small>Registration payment</small><b>{application.paymentRequired===false?'NOT REQUIRED':application.automaticVerification?.paymentVerified?'PAID':'PENDING'}</b></div><div><small>Automatic checks</small><b>{application.automaticVerification?.requiredFields&&application.automaticVerification?.emailVerified&&application.automaticVerification?.mobileFormatValid&&application.automaticVerification?.duplicateCheck&&application.automaticVerification?.documentsUploaded&&paymentReady?'COMPLETED':'PENDING'}</b></div><div><small>Manual review</small><b>{application.status==='approved'?'APPROVED':application.status==='rejected'?'REJECTED':'PENDING'}</b></div></div>
-      {application.externalPayment?.paymentUrl&&application.paymentRequired&&['PENDING','PARTIAL'].includes(application.externalPayment.status)&&<div className="bfs-info">A Cashfree payment link is attached to this application. Amount received: ₹{Number(application.externalPayment.amountPaid||0).toLocaleString('en-IN')} of ₹{Number(application.externalPayment.expectedAmount||0).toLocaleString('en-IN')}. <a href={application.externalPayment.paymentUrl} target="_blank" rel="noopener noreferrer">Open Cashfree payment page</a>. Refresh this page after payment.</div>}
+      <div className="bfs-status-grid"><div><small>Registration payment</small><b>{application.paymentRequired===false?'NOT REQUIRED':application.automaticVerification?.paymentVerified?'PAID':application.youpiPayment?.status==='OBSERVED_SUCCESS'?'BANK RECONCILIATION PENDING':application.youpiPayment?.status==='MANUAL_REVIEW'?'MANUAL REVIEW':'PENDING'}</b></div><div><small>Automatic checks</small><b>{application.automaticVerification?.requiredFields&&application.automaticVerification?.emailVerified&&application.automaticVerification?.mobileFormatValid&&application.automaticVerification?.duplicateCheck&&application.automaticVerification?.documentsUploaded&&paymentReady?'COMPLETED':'PENDING'}</b></div><div><small>Manual review</small><b>{application.status==='approved'?'APPROVED':application.status==='rejected'?'REJECTED':'PENDING'}</b></div></div>
+      {application.externalPayment?.paymentUrl&&application.paymentRequired&&['PENDING','PARTIAL','OBSERVED_SUCCESS','MANUAL_REVIEW'].includes(String(application.externalPayment.status||''))&&<div className="bfs-info">A {application.externalPayment.provider==='youpi'?'YouPI PG':'Cashfree'} payment link is attached to this application. Amount received: ₹{Number(application.externalPayment.amountPaid||0).toLocaleString('en-IN')} of ₹{Number(application.externalPayment.expectedAmount||0).toLocaleString('en-IN')}. <a href={application.externalPayment.paymentUrl} target="_blank" rel="noopener noreferrer">Open hosted payment page</a>. Refresh this page for status updates.</div>}
       <section className="bfs-app-documents"><div className="bfs-app-doc-head"><div><h3>Supporting documents</h3><p>Upload documents requested for your application. Each file is private and linked to this application.</p></div><FileText size={19}/></div><label className="bfs-select-label">Document category<select value={docCategory} onChange={e=>setDocCategory(e.target.value)}><option>Business Documents</option><option>Identity Proof</option><option>Address Proof</option><option>Photograph</option><option>Other</option></select></label><label className="bfs-upload-button"><Upload size={16}/> {docBusy?'Uploading…':'Upload supporting files (PDF, JPG, PNG, DOC, DOCX)'}<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" disabled={docBusy} onChange={uploadApplicationFiles}/></label>{files.length?files.map(file=><div className="bfs-file-row" key={file.fileId}><FileText size={16}/><div className="bfs-file-meta"><b>{file.fileName}</b><small>{file.category||'Document'} · {file.uploadedAt?new Date(file.uploadedAt).toLocaleDateString('en-IN'):'Uploaded'}</small></div>{['application/pdf','image/jpeg','image/png'].includes(file.contentType)&&<button type="button" className="bfs-tool-icon" onClick={()=>downloadApplicationFile(file,true)} title="Preview"><Eye size={16}/></button>}<button type="button" className="bfs-tool-icon" onClick={()=>downloadApplicationFile(file)} title="Download"><Download size={16}/></button></div>):<p className="bfs-empty">No supporting documents uploaded yet.</p>}<small className="bfs-muted-note">Maximum 15 MB per file. Do not upload Aadhaar unless the administrator has a lawful, necessary reason and an approved process.</small></section>
       {application.agentId&&<div className="bfs-info"><CheckCircle2 size={16}/> Approved. Your Agent ID is <b>{application.agentId}</b>. Sign out and sign in again to refresh your agent access.</div>}
       {application.rejectionReason&&<div className="bfs-error">Rejection reason: {application.rejectionReason}</div>}
       {application.additionalInformationRequest&&<div className="bfs-info">Additional information requested: {application.additionalInformationRequest}</div>}
       {application.reviewHistory?.length>0&&<details className="bfs-app-review-history"><summary>Application review history ({application.reviewHistory.length})</summary>{application.reviewHistory.map((entry,index)=><p key={index}><b>{entry.action?.replaceAll('_',' ')}</b> · {entry.createdAt?new Date(entry.createdAt).toLocaleString('en-IN'):'Date unavailable'}{entry.message?` — ${entry.message}`:''}{entry.reason?` — ${entry.reason}`:''}</p>)}</details>}
       {notifications.length>0&&<section className="bfs-app-notifications"><h3>Notifications</h3>{notifications.map(note=><div key={note.id}><b>{note.title}</b><p>{note.message}</p><small>{note.createdAt?new Date(note.createdAt).toLocaleString('en-IN'):'Date unavailable'}</small></div>)}</section>}
-      {application.status==='payment_pending'&&application.paymentRequired!==false&&<button className="primary-btn full" disabled={busy} onClick={resumePayment}>Continue ₹{Number(application.registrationFee||0).toLocaleString('en-IN')} payment <ArrowUpRight size={16}/></button>}
+      {application.status==='payment_pending'&&application.paymentRequired!==false&&<>
+        {['CREATING','CREATE_UNKNOWN','PENDING','OBSERVED_SUCCESS','MANUAL_REVIEW'].includes(String(application.youpiPayment?.status||''))
+          ? <div className="bfs-verify-box">
+              <h3>{application.youpiPayment.status==='OBSERVED_SUCCESS'?'Payment alert received':application.youpiPayment.status==='MANUAL_REVIEW'?'YouPI payment needs review':'YouPI payment already started'}</h3>
+              <p>{application.youpiPayment.status==='OBSERVED_SUCCESS'?'YouPI has observed a payment notification. Final confirmation is pending bank-statement reconciliation.':application.youpiPayment.status==='MANUAL_REVIEW'?'The gateway flagged the payment for review. Do not pay again.':application.youpiPayment.status==='CREATE_UNKNOWN'?'BFS could not confirm whether the gateway created the checkout. Do not start another payment; contact BFS support to resolve this order.':application.youpiPayment.status==='CREATING'?'BFS is creating your hosted checkout. Refresh this page before trying again.':'A hosted YouPI checkout was already created for this application.'}</p>
+              {application.youpiPayment.status==='PENDING'&&application.youpiPayment.checkoutUrl&&<a className="primary-btn full" href={application.youpiPayment.checkoutUrl} target="_blank" rel="noopener noreferrer">Continue existing YouPI checkout <ArrowUpRight size={16}/></a>}
+              {application.youpiPayment.status==='MANUAL_REVIEW'&&<p>The YouPI gateway flagged this payment for manual review. Do not pay again; contact BFS support.</p>}
+              <p className="bfs-muted-note">Do not start another payment while this YouPI order is active, observed or under review. YouPI UPI payments are confirmed only after statement reconciliation.</p>
+            </div>
+          : <div className="bfs-verify-box">
+              <h3>Continue ₹{Number(application.registrationFee||0).toLocaleString('en-IN')} payment</h3>
+              {paymentOptions.cashfree&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('cashfree')}>Pay with Cashfree <ArrowUpRight size={16}/></button>}
+              {paymentOptions.youpi&&<button className="primary-btn full" disabled={busy} onClick={()=>resumePayment('youpi')}>Pay with YouPI PG <ArrowUpRight size={16}/></button>}
+              {!paymentOptions.cashfree&&!paymentOptions.youpi&&<p className="bfs-muted-note">No payment provider is currently configured. Your application is saved; contact BFS before making any transfer.</p>}
+            </div>}
+      </>}
       {application.status==='additional_information_requested'&&<form className="bfs-apply-form" onSubmit={updateApplication}><h3>Update requested information</h3><div className="bfs-form-grid">{['fullName','fatherName','mobile','address','state','district','city','pinCode',...(application.agentType==='sales'?['bankName','preferredTerritory','salesExperience']:['shopName','businessAddress','cscId'])].map(key=><label key={key}>{({fullName:'Full name',fatherName:"Father's name",mobile:'Mobile number',address:'Residential address',state:'State',district:'District',city:'City',pinCode:'PIN code',shopName:'Shop / business name',businessAddress:'Business address',cscId:'CSC ID',bankName:'Bank / institution',preferredTerritory:'Preferred sales territory',salesExperience:'Relevant sales experience'})[key]}<input required={!['fatherName','shopName','businessAddress','cscId','bankName','preferredTerritory','salesExperience'].includes(key)} value={edit[key]||''} onChange={e=>setEdit(x=>({...x,[key]:e.target.value}))}/></label>)}</div><button className="primary-btn full" disabled={busy}>Submit updated information</button></form>}
       <button className="secondary-btn" onClick={refresh} disabled={busy}>Refresh status</button>
     </>}</div></div>;

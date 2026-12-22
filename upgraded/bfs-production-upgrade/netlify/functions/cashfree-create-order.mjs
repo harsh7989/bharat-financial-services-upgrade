@@ -68,6 +68,9 @@ export default async (request) => {
 
   try {
     const user = await requireUser(request, ['applicant']);
+    if (process.env.CASHFREE_ENABLED !== 'true') {
+      return json(503, { error: 'Cashfree checkout is temporarily disabled by the BFS administrator. Choose another available payment method.' });
+    }
     await rateLimit(user, 'cashfree-order', 4, 10 * 60 * 1000);
 
     const body = await parseJson(request);
