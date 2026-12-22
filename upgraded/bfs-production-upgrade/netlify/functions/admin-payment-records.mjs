@@ -3,7 +3,7 @@ import { requireUser, getApplicationForUser, getLeadForUser, errorStatus } from 
 import { json, methodNotAllowed } from './shared/http.mjs';
 
 const cashfreeEnvironment = process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox';
-const phonepeEnvironment = process.env.PHONEPE_ENV === 'production' ? 'production' : 'sandbox';
+const youpiEnvironment = process.env.YOUPI_ENV === 'production' ? 'production' : 'sandbox';
 
 export default async request => {
   if (request.method !== 'GET') return methodNotAllowed('GET');
@@ -23,9 +23,11 @@ export default async request => {
       const environment = String(p.environment || '');
       const visibleEnvironment = provider === 'manual_upi'
         ? environment === 'manual'
-        : provider === 'phonepe'
-          ? environment === phonepeEnvironment
-          : environment === cashfreeEnvironment;
+        : provider === 'youpi'
+          ? environment === youpiEnvironment
+          : provider === 'phonepe'
+            ? environment === (process.env.PHONEPE_ENV === 'production' ? 'production' : 'sandbox')
+            : environment === cashfreeEnvironment;
       if (!visibleEnvironment) return null;
       return {
         id: d.id,
@@ -121,12 +123,13 @@ export default async request => {
     }
 
     const internalRevenue = visibleItems
-      .filter(item => item.status === 'SUCCESS')
+      .filter(item => ['SUCCESS', 'RECONCILED'].includes(item.status))
       .reduce((sum,item) => sum + Number(item.amount || 0), 0);
     const externalRevenue = visibleExternalLinks
       .reduce((sum,link) => sum + Number(link.amountPaid || 0), 0);
     return json(200, {
       environment: cashfreeEnvironment,
+      youpiEnvironment,
       totalRevenue: internalRevenue + externalRevenue,
       internalRevenue,
       externalRevenue,
