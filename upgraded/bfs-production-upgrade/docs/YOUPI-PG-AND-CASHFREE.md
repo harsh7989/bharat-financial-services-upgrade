@@ -118,3 +118,8 @@ The HMAC key is `YOUPI_WEBHOOK_SECRET`. BFS verifies the raw body and delivery m
 - An observer alert is not a bank settlement. BFS must wait for YouPI's `RECONCILED` webhook before setting its application/lead payment as received.
 - Use the merchant account and receiving bank account authorised for the business and fee being collected.
 - Historical PhonePe/manual-UPI payment records are retained for audit but those providers are not exposed as active options.
+
+## YouPI source and deployment rights
+
+BFS integrates with the YouPI merchant REST API; it does not copy or bundle the YouPI gateway source code into the BFS application. The current YouPI repository root package declares a **Commercial** license. Confirm that the business has permission/a licence to deploy and operate that repository before hosting it for commercial BFS collections. A tested deployment does not change the repository's stated licensing terms.
+
