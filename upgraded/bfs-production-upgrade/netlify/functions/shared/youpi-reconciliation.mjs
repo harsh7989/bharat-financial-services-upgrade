@@ -8,18 +8,24 @@ const PAID_APPLICATION_STATUSES = new Set([
   'approved',
 ]);
 
-function duplicateNoticeId(orderId) {
-  return 'youpi-duplicate-' + String(orderId);
+function notificationId(orderId, type) {
+  return 'youpi-' + type + '-' + String(orderId);
 }
 
 export async function applyYoupiEvent(payload) {
   const orderId = String(payload?.orderId || '');
+  if (!/^bfsyp_[a-f0-9]{32}$/.test(orderId)) {
+    return { ignored: true, reason: 'invalid_order_id' };
+  }
+
   const paymentRef = db.collection('payments').doc(orderId);
   const paymentSnap = await paymentRef.get();
   if (!paymentSnap.exists) return { ignored: true, reason: 'payment_not_found' };
 
   const initial = paymentSnap.data();
-  if (initial.provider !== 'youpi') return { ignored: true, reason: 'provider_mismatch' };
+  if (initial.provider !== 'youpi' || String(initial.orderId || orderId) !== orderId) {
+    return { ignored: true, reason: 'provider_or_order_mismatch' };
+  }
   const targetType = String(initial.targetType || (initial.applicationId ? 'application' : initial.leadId ? 'lead' : ''));
   const targetId = String(initial.targetId || initial.applicationId || initial.leadId || '');
   if (!['application', 'lead'].includes(targetType) || !targetId) {
@@ -41,11 +47,25 @@ export async function applyYoupiEvent(payload) {
     ? db.collection('paymentOrderLocks').doc(targetId)
     : null;
 
+  let noticeRef = null;
+  if (eventType === 'MANUAL_REVIEW') noticeRef = db.collection('notifications').doc(notificationId(orderId, 'review'));
+  if (eventType === 'RECONCILED') {
+    noticeRef = targetType === 'application'
+      ? db.collection('notifications').doc(notificationId(orderId, 'applicant'))
+      : db.collection('notifications').doc(notificationId(orderId, 'lead-paid'));
+  }
+  const duplicateNoticeRef = eventType === 'RECONCILED'
+    ? db.collection('notifications').doc(notificationId(orderId, 'duplicate'))
+    : null;
+
   return db.runTransaction(async tx => {
-    const [freshPaymentSnap, targetSnap, lockSnap] = await Promise.all([
+    // Read every document before making any transaction writes.
+    const [freshPaymentSnap, targetSnap, lockSnap, noticeSnap, duplicateNoticeSnap] = await Promise.all([
       tx.get(paymentRef),
       tx.get(targetRef),
       lockRef ? tx.get(lockRef) : Promise.resolve(null),
+      noticeRef ? tx.get(noticeRef) : Promise.resolve(null),
+      duplicateNoticeRef ? tx.get(duplicateNoticeRef) : Promise.resolve(null),
     ]);
     if (!freshPaymentSnap.exists || !targetSnap.exists) {
       return { ignored: true, reason: 'target_missing' };
@@ -59,8 +79,11 @@ export async function applyYoupiEvent(payload) {
       throw Object.assign(new Error('YouPI payment record no longer matches this event.'), { status: 409 });
     }
 
-    if (['RECONCILED', 'DUPLICATE_PAID'].includes(String(payment.status || ''))) {
-      return { paid: payment.status === 'RECONCILED', duplicatePaid: payment.status === 'DUPLICATE_PAID', alreadyFinal: true, status: payment.status };
+    if (payment.status === 'RECONCILED') {
+      return { paid: true, alreadyPaid: true, status: 'RECONCILED' };
+    }
+    if (payment.status === 'DUPLICATE_PAID') {
+      return { paid: true, duplicatePaid: true, alreadyFinal: true, status: 'DUPLICATE_PAID' };
     }
 
     const eventCommon = {
@@ -70,18 +93,20 @@ export async function applyYoupiEvent(payload) {
     };
 
     if (eventType !== 'RECONCILED') {
-      const status = eventType;
       tx.update(paymentRef, {
-        status,
+        status: eventType,
         ...eventCommon,
         ...(payload.utr ? { upiUtr: String(payload.utr).slice(0, 40) } : {}),
+        ...(payload.settlementState ? { settlementState: String(payload.settlementState) } : {}),
       });
+
       if (targetType === 'application' && String(target.currentOrderId || '') === orderId) {
         tx.update(targetRef, {
           youpiPayment: {
             ...(target.youpiPayment || {}),
             orderId,
-            status,
+            paymentId: payment.youpiPaymentId || payload.paymentId || null,
+            status: eventType,
             updatedAt: FieldValue.serverTimestamp(),
           },
           updatedAt: FieldValue.serverTimestamp(),
@@ -92,18 +117,28 @@ export async function applyYoupiEvent(payload) {
             ...(target.externalPayment || {}),
             provider: 'youpi',
             orderId,
-            status,
-            linkStatus: status === 'FAILED' || status === 'EXPIRED' || status === 'CANCELLED' ? status : 'ACTIVE',
-            youpiStatus: status,
+            status: eventType,
+            linkStatus: ['FAILED', 'EXPIRED', 'CANCELLED'].includes(eventType) ? eventType : 'ACTIVE',
+            youpiStatus: eventType,
             updatedAt: FieldValue.serverTimestamp(),
           },
           updatedAt: FieldValue.serverTimestamp(),
         });
       }
-      if (eventType === 'MANUAL_REVIEW') {
-        const noticeRef = db.collection('notifications').doc('youpi-review-' + orderId);
-        const noticeSnap = await tx.get(noticeRef);
-        if (!noticeSnap.exists) tx.create(noticeRef, {
+
+      if (lockRef && lockSnap?.exists && String(lockSnap.data().orderId || '') === orderId) {
+        const lockStatus = ({
+          OBSERVED_SUCCESS: 'observed_success',
+          MANUAL_REVIEW: 'manual_review',
+          FAILED: 'failed',
+          EXPIRED: 'expired',
+          CANCELLED: 'cancelled',
+        })[eventType];
+        if (lockStatus) tx.update(lockRef, { status: lockStatus, updatedAt: FieldValue.serverTimestamp() });
+      }
+
+      if (eventType === 'MANUAL_REVIEW' && !noticeSnap?.exists) {
+        tx.create(noticeRef, {
           recipientRole: 'admin',
           recipientUid: null,
           title: 'YouPI payment requires review',
@@ -115,11 +150,12 @@ export async function applyYoupiEvent(payload) {
           read: false,
         });
       }
-      return { paid: false, status };
+      return { paid: false, status: eventType };
     }
 
     const targetIsStillCurrent = targetType === 'application'
-      ? String(target.currentOrderId || '') === orderId && target.uid === payment.uid &&
+      ? String(target.currentOrderId || '') === orderId &&
+        target.uid === payment.uid &&
         (target.status === 'payment_pending' || PAID_APPLICATION_STATUSES.has(String(target.status || '')))
       : String(target.externalPayment?.orderId || '') === orderId &&
         target.externalPayment?.provider === 'youpi' &&
@@ -134,12 +170,10 @@ export async function applyYoupiEvent(payload) {
         duplicatePaidAt: FieldValue.serverTimestamp(),
         upiUtr: String(payload.utr || '').slice(0, 40) || null,
       });
-      if (!lockSnap || lockSnap.exists) {
-        if (lockRef && lockSnap?.exists) tx.update(lockRef, { status: 'duplicate_paid', updatedAt: FieldValue.serverTimestamp() });
+      if (lockRef && lockSnap?.exists && String(lockSnap.data().orderId || '') === orderId) {
+        tx.update(lockRef, { status: 'duplicate_paid', updatedAt: FieldValue.serverTimestamp() });
       }
-      const noticeRef = db.collection('notifications').doc(duplicateNoticeId(orderId));
-      const noticeSnap = await tx.get(noticeRef);
-      if (!noticeSnap.exists) tx.create(noticeRef, {
+      if (!duplicateNoticeSnap?.exists) tx.create(duplicateNoticeRef, {
         recipientRole: 'admin',
         recipientUid: null,
         title: 'Late or duplicate YouPI payment: refund review required',
@@ -163,8 +197,11 @@ export async function applyYoupiEvent(payload) {
       verifiedAt: FieldValue.serverTimestamp(),
     });
 
+    if (lockRef && lockSnap?.exists && String(lockSnap.data().orderId || '') === orderId) {
+      tx.update(lockRef, { status: 'paid', updatedAt: FieldValue.serverTimestamp() });
+    }
+
     if (targetType === 'application') {
-      if (lockRef && lockSnap?.exists) tx.update(lockRef, { status: 'paid', updatedAt: FieldValue.serverTimestamp() });
       tx.update(targetRef, {
         status: 'manual_verification_pending',
         currentOrderId: orderId,
@@ -173,8 +210,8 @@ export async function applyYoupiEvent(payload) {
         youpiPayment: {
           ...(target.youpiPayment || {}),
           orderId,
-          status: 'RECONCILED',
           paymentId: payment.youpiPaymentId || payload.paymentId,
+          status: 'RECONCILED',
           utr: String(payload.utr || '').slice(0, 40) || null,
           reconciledAt: FieldValue.serverTimestamp(),
         },
@@ -186,9 +223,7 @@ export async function applyYoupiEvent(payload) {
         },
         updatedAt: FieldValue.serverTimestamp(),
       });
-      const applicantNotice = db.collection('notifications').doc('youpi-applicant-' + orderId);
-      const applicantSnap = await tx.get(applicantNotice);
-      if (!applicantSnap.exists) tx.create(applicantNotice, {
+      if (!noticeSnap?.exists) tx.create(noticeRef, {
         recipientUid: payment.uid,
         title: 'Registration payment reconciled',
         message: 'Your UPI payment has been matched to the receiving-bank statement. Your application is awaiting BFS review.',
@@ -216,9 +251,7 @@ export async function applyYoupiEvent(payload) {
         },
         updatedAt: FieldValue.serverTimestamp(),
       });
-      const noticeRef = db.collection('notifications').doc('youpi-lead-paid-' + orderId);
-      const noticeSnap = await tx.get(noticeRef);
-      if (!noticeSnap.exists) tx.create(noticeRef, {
+      if (!noticeSnap?.exists) tx.create(noticeRef, {
         recipientRole: 'admin',
         recipientUid: null,
         title: 'YouPI customer payment reconciled',
