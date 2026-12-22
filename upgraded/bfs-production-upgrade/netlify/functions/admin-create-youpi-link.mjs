@@ -53,7 +53,7 @@ export default async request => {
       target = found.lead;
       amountPaise = parseINRAmountToPaise(body?.expectedAmount);
       const existing = target.externalPayment || {};
-      if (['PENDING', 'OBSERVED_SUCCESS', 'MANUAL_REVIEW', 'PAID', 'PARTIAL'].includes(String(existing.status || '').toUpperCase())) {
+      if (['CREATING', 'CREATE_UNKNOWN', 'PENDING', 'OBSERVED_SUCCESS', 'MANUAL_REVIEW', 'PAID', 'PARTIAL'].includes(String(existing.status || '').toUpperCase())) {
         return badRequest('This lead already has an active or paid payment request. Resolve it before creating another.', 409);
       }
     }
@@ -99,7 +99,7 @@ export default async request => {
         });
       } else {
         const ext = fresh.externalPayment || {};
-        if (['PENDING', 'OBSERVED_SUCCESS', 'MANUAL_REVIEW', 'PAID', 'PARTIAL'].includes(String(ext.status || '').toUpperCase())) {
+        if (['CREATING', 'CREATE_UNKNOWN', 'PENDING', 'OBSERVED_SUCCESS', 'MANUAL_REVIEW', 'PAID', 'PARTIAL'].includes(String(ext.status || '').toUpperCase())) {
           throw Object.assign(new Error('This lead already has an active or paid payment request.'), { status: 409 });
         }
         tx.update(targetRef, {
