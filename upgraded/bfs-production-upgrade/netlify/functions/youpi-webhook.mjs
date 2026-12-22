@@ -26,13 +26,21 @@ export default async request => {
     const existing = await deliveryRef.get();
     if (existing.exists) return json(200, { received: true, duplicate: true });
 
+    // applyYoupiEvent is itself transactionally idempotent. Persist the delivery
+    // marker with a transaction as a second layer so concurrent retries are safe.
     const applied = await applyYoupiEvent(event);
-    await deliveryRef.create({
-      orderId,
-      event: String(event.event || ''),
-      processedAt: FieldValue.serverTimestamp(),
-      providerPaymentId: String(event.paymentId || ''),
+    const recorded = await db.runTransaction(async tx => {
+      const current = await tx.get(deliveryRef);
+      if (current.exists) return false;
+      tx.create(deliveryRef, {
+        orderId,
+        event: String(event.event || ''),
+        processedAt: FieldValue.serverTimestamp(),
+        providerPaymentId: String(event.paymentId || ''),
+      });
+      return true;
     });
+    if (!recorded) return json(200, { received: true, duplicate: true });
 
     return json(200, {
       received: true,
