@@ -283,7 +283,7 @@ export default function AdminPayments({onToast,canManageFees=false,canAttachExte
           <div>
             <b>{item.orderId}</b>
             <small>{item.targetType==='lead'?'Customer lead':'Agent application'}: {item.targetId||item.applicationId||'—'}</small>
-            <small>Provider: {item.provider==='youpi'?'YouPI PG':item.provider==='phonepe'?'Legacy PhonePe':item.provider==='manual_upi'?'Legacy direct UPI':'Cashfree'}</small>
+            <small>Provider: {item.provider==='youpi'?'YouPI PG':item.provider==='cashfree'?'Cashfree':'Legacy provider'}</small>
             <small>{item.createdAt ? new Date(item.createdAt).toLocaleString('en-IN') : 'Date unavailable'}</small>
           </div>
           <div>
