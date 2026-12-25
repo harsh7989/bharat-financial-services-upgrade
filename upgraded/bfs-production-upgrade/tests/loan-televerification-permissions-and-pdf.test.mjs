@@ -158,13 +158,14 @@ test('final customer PDF includes the form only when explicitly selected and bef
   assert.match(source, /Complete and save the structured loan tele-verification form before including it/);
 });
 
-test('first visit photograph shares the Visit Photographs page with its heading', async () => {
+test('visit photographs share the section-title page when space permits and continue cleanly', async () => {
   const source = await readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8');
-  assert.match(source, /page=addSectionTitle\(pdf,'ADMIN VISIT PHOTOGRAPHS',bold\)/);
-  assert.match(source, /const isFirstVisitImage = firstVisitImage;/);
-  assert.match(source, /if \(!isFirstVisitImage\) \{\s*page=pdf\.addPage/);
-  assert.match(source, /let imageTop = isFirstVisitImage \? y : PAGE_H-78;/);
-  assert.match(source, /const maxH=Math\.max\(180,imageTop-MARGIN-15\)/);
+  assert.match(source, /page=addSectionTitle\\(pdf,'ADMIN VISIT PHOTOGRAPHS',bold\\)/);
+  assert.match(source, /let visitY = y;/);
+  assert.match(source, /function wrappedLineCount/);
+  assert.match(source, /if \\(availableForImage < 135\\) \\{/);
+  assert.match(source, /ADMIN VISIT PHOTOGRAPHS — CONTINUED/);
+  assert.match(source, /const maxH=Math\\.max\\(120,visitY-MARGIN-12\\)/);
 });
 
 
