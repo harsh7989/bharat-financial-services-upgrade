@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import {
+  withEffectiveStaffPermissions,
+} from '../netlify/functions/shared/staff-role-permissions.mjs';
+import {
+  assertCurrentStaffLeadMutation,
+  assertStaffLeadAccess,
+  assertStaffRoutePermission,
+} from '../netlify/functions/shared/access-control.mjs';
+
+const forbidden = error => error?.status === 403;
+const assignedLead = {
+  id: 'QA-LOAN-TV-001',
+  ownerUid: 'lead-owner',
+  assignedStaffUids: ['verify-1'],
+  agentType: 'csc',
+  loan: 'Personal Loan',
+};
+
+function staff(roleId, overrides = {}) {
+  const role = withEffectiveStaffPermissions({
+    id: roleId,
+    builtIn: true,
+    active: true,
+    agentTypeScope: 'all',
+    leadScope: 'assigned',
+    permissions: { 'leads.read_assigned': true },
+    ...overrides.role,
+  });
+  return {
+    user: {
+      uid: 'verify-1',
+      role: 'staff',
+      staffRoleId: roleId,
+      staffRole: role,
+      claims: { auth_time: 200 },
+      ...overrides.user,
+    },
+    role,
+    access: {
+      active: true,
+      roleId,
+      validAfter: 199,
+      ...overrides.access,
+    },
+  };
+}
+
+test('built-in operational roles receive form grants but custom roles do not', () => {
+  const verifier = withEffectiveStaffPermissions({ id: 'verification_officer', builtIn: true, active: true, permissions: {} });
+  assert.equal(verifier.permissions['televerification.read'], true);
+  assert.equal(verifier.permissions['televerification.create'], true);
+  assert.equal(verifier.permissions['televerification.update'], true);
+  assert.equal(verifier.permissions['televerification.export'], true);
+  assert.equal(verifier.permissions['televerification.outcome_update'], undefined);
+
+  const telecaller = withEffectiveStaffPermissions({ id: 'telecaller', builtIn: true, active: true, permissions: {} });
+  assert.equal(telecaller.permissions['televerification.create'], true);
+
+  const operations = withEffectiveStaffPermissions({ id: 'operations_manager', builtIn: true, active: true, permissions: {} });
+  assert.equal(operations.permissions['televerification.outcome_update'], true);
+
+  const auditor = withEffectiveStaffPermissions({ id: 'auditor', builtIn: true, active: true, permissions: {} });
+  assert.equal(auditor.permissions['televerification.read'], true);
+  assert.equal(auditor.permissions['televerification.create'], undefined);
+  assert.equal(auditor.permissions['televerification.update'], undefined);
+  assert.equal(auditor.permissions['televerification.export'], undefined);
+
+  const custom = { id: 'verification_officer', builtIn: false, active: true, permissions: {} };
+  assert.equal(withEffectiveStaffPermissions(custom), custom);
+});
+
+test('assigned Verification Officer may read, create, update and export only within current lead scope', () => {
+  const actor = staff('verification_officer');
+  assert.doesNotThrow(() => assertStaffLeadAccess(actor.user, assignedLead, 'televerification.read'));
+  assert.doesNotThrow(() => assertStaffRoutePermission(actor.user, 'get-loan-televerification'));
+  assert.doesNotThrow(() => assertStaffRoutePermission(actor.user, 'generate-loan-televerification-pdf'));
+  assert.doesNotThrow(() => assertCurrentStaffLeadMutation(actor.user, actor.access, actor.role, assignedLead, 'televerification.create'));
+  assert.doesNotThrow(() => assertCurrentStaffLeadMutation(actor.user, actor.access, actor.role, assignedLead, 'televerification.update'));
+  assert.doesNotThrow(() => assertCurrentStaffLeadMutation(actor.user, actor.access, actor.role, assignedLead, 'televerification.export'));
+});
+
+test('unassigned leads and wrong-programme leads are rejected', () => {
+  const actor = staff('verification_officer');
+  assert.throws(() => assertCurrentStaffLeadMutation(
+    actor.user, actor.access, actor.role,
+    { ...assignedLead, assignedStaffUids: ['someone-else'] },
+    'televerification.create',
+  ), forbidden);
+
+  const cscOnly = staff('verification_officer', { role: { agentTypeScope: 'csc' } });
+  assert.throws(() => assertCurrentStaffLeadMutation(
+    cscOnly.user, cscOnly.access, cscOnly.role,
+    { ...assignedLead, agentType: 'sales' },
+    'televerification.create',
+  ), forbidden);
+});
+
+test('suspension, stale auth time, inactive role or changed role blocks form mutation', () => {
+  const suspended = staff('verification_officer', { access: { active: false } });
+  assert.throws(() => assertCurrentStaffLeadMutation(suspended.user, suspended.access, suspended.role, assignedLead, 'televerification.create'), forbidden);
+
+  const stale = staff('verification_officer', { access: { validAfter: 201 } });
+  assert.throws(() => assertCurrentStaffLeadMutation(stale.user, stale.access, stale.role, assignedLead, 'televerification.create'), forbidden);
+
+  const inactive = staff('verification_officer', { role: { active: false } });
+  assert.throws(() => assertCurrentStaffLeadMutation(inactive.user, inactive.access, inactive.role, assignedLead, 'televerification.create'), forbidden);
+
+  const changed = staff('verification_officer', { access: { roleId: 'loan_officer' } });
+  assert.throws(() => assertCurrentStaffLeadMutation(changed.user, changed.access, changed.role, assignedLead, 'televerification.create'), forbidden);
+});
+
+test('read-only Auditor may read form but cannot save or export it', () => {
+  const auditor = staff('auditor', { role: { leadScope: 'all', permissions: { 'leads.read_all': true } } });
+  const lead = { ...assignedLead, assignedStaffUids: [] };
+  assert.doesNotThrow(() => assertStaffLeadAccess(auditor.user, lead, 'televerification.read'));
+  assert.throws(() => assertCurrentStaffLeadMutation(auditor.user, auditor.access, auditor.role, lead, 'televerification.create'), forbidden);
+  assert.throws(() => assertCurrentStaffLeadMutation(auditor.user, auditor.access, auditor.role, lead, 'televerification.update'), forbidden);
+  assert.throws(() => assertStaffRoutePermission(auditor.user, 'generate-loan-televerification-pdf'), forbidden);
+});
+
+test('Firestore rules keep the structured form subcollection backend-only', async () => {
+  const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
+  assert.match(rules, /match \/\{subcollection\}\/\{documentId\} \{\s*allow read, write: if false;/);
+  assert.doesNotMatch(rules, /match \/loanTeleverification/);
+});
+
+test('LeadTools keeps structured application, quick questionnaire, supporting documents and visit photos separate', async () => {
+  const source = await readFile(new URL('../src/LeadTools.jsx', import.meta.url), 'utf8');
+  assert.match(source, /LoanTeleverificationForm/);
+  assert.match(source, /Application Form/);
+  assert.match(source, /Questionnaire/);
+  assert.match(source, /Supporting Documents/);
+  assert.match(source, /Visit Photos/);
+  assert.match(source, /save-telephone-verification/);
+  assert.match(source, /list-verification-questions/);
+  assert.match(source, /includeLoanTeleverification/);
+});
+
+test('standalone PDF is built from the form only and does not include supporting files or visit images', async () => {
+  const source = await readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8');
+  assert.match(source, /loanTeleverification/);
+  assert.match(source, /televerificationPdfs/);
+  assert.doesNotMatch(source, /getObjectBytes/);
+  assert.doesNotMatch(source, /collection\('documents'\)/);
+  assert.doesNotMatch(source, /collection\('visitImages'\)/);
+  assert.match(source, /televerification\.export/);
+});
+
+test('final customer PDF includes the form only when explicitly selected and before supporting documents', async () => {
+  const source = await readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8');
+  assert.match(source, /includeLoanTeleverification: Boolean\(options\.includeLoanTeleverification\)/);
+  assert.match(source, /options\.includeLoanTeleverification\s*\?\s*leadRef\.collection\('loanTeleverification'\)/);
+  assert.ok(source.indexOf('if (options.includeLoanTeleverification)') < source.indexOf('// Document index includes unsupported/missing entries'));
+  assert.match(source, /loanTeleverificationIncluded:Boolean\(options\.includeLoanTeleverification\)/);
+});
+
+test('first visit photograph shares the Visit Photographs page with its heading', async () => {
+  const source = await readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8');
+  assert.match(source, /page=addSectionTitle\(pdf,'ADMIN VISIT PHOTOGRAPHS',bold\)/);
+  assert.match(source, /const isFirstVisitImage = firstVisitImage;/);
+  assert.match(source, /if \(!isFirstVisitImage\) \{\s*page=pdf\.addPage/);
+  assert.match(source, /const maxH=PAGE_H-245/);
+});
