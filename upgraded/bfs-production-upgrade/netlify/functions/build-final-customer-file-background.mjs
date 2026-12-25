@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import { randomUUID } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
+import { wrapPdfText } from './shared/pdf-layout.mjs';
 import { requireUser, getLeadForUser } from './shared/auth.mjs';
 import { requireAdminUser } from './shared/access-control.mjs';
 import { getObjectBytes, putObject, deleteObject } from './shared/r2.mjs';
@@ -170,11 +171,13 @@ async function markOwnedJobFailed(jobRef, user, leadId, error) {
 
 
 function addLoanTeleverificationSection(pdf, current, bold, regular, muted) {
-  let page = addSectionTitle(pdf, 'LOAN APPLICATION / TELEPHONE VERIFICATION FORM', bold);
+  let page = addSectionTitle(pdf, 'LOAN APPLICATION', bold);
   let y = PAGE_H - 108;
   const left = MARGIN;
-  const valueX = 205;
-  const rightWidth = PAGE_W - MARGIN - valueX;
+  const labelWidth = 190;
+  const columnGap = 14;
+  const valueX = left + labelWidth + columnGap;
+  const valueWidth = PAGE_W - MARGIN - valueX;
 
   function section(title) {
     if (y < 88) { page = pdf.addPage([PAGE_W,PAGE_H]); y = PAGE_H - 58; }
@@ -184,21 +187,19 @@ function addLoanTeleverificationSection(pdf, current, bold, regular, muted) {
   }
   function row(label, value) {
     if (value === undefined || value === null || value === '') return;
-    const labelText = safePdfText(label).slice(0, 60);
+    const labelText = safePdfText(label).replace(/[\r\n]+/g, ' ').slice(0, 500);
     const valueText = safePdfText(value).replace(/[\r\n]+/g, ' ').slice(0, 500);
-    const words = valueText.split(/\s+/);
-    const lines = [];
-    let line = '';
-    for (const word of words) {
-      const candidate = line ? line + ' ' + word : word;
-      if (regular.widthOfTextAtSize(candidate, 8.5) > rightWidth && line) { lines.push(line); line = word; }
-      else line = candidate;
-    }
-    if (line) lines.push(line);
-    const height = Math.max(16, lines.length * 11 + 4);
+    const labelLines = wrapPdfText(labelText, bold, 8, labelWidth);
+    const valueLines = wrapPdfText(valueText, regular, 8.5, valueWidth);
+    const lineCount = Math.max(1, labelLines.length, valueLines.length);
+    const height = Math.max(16, lineCount * 11 + 4);
     if (y < MARGIN + height) { page = pdf.addPage([PAGE_W,PAGE_H]); y = PAGE_H - 55; }
-    page.drawText(labelText, { x: left, y, font: bold, size: 8, color: muted });
-    lines.forEach((text, index) => page.drawText(text, { x: valueX, y: y - index*11, font: regular, size: 8.5, color: rgb(0.13,0.16,0.2) }));
+    labelLines.forEach((text, index) => page.drawText(text, {
+      x: left, y: y - index*11, font: bold, size: 8, color: muted,
+    }));
+    valueLines.forEach((text, index) => page.drawText(text, {
+      x: valueX, y: y - index*11, font: regular, size: 8.5, color: rgb(0.13,0.16,0.2),
+    }));
     y -= height;
   }
   const money = value => value === null || value === undefined || value === '' ? '' : 'INR ' + Number(value).toLocaleString('en-IN');
