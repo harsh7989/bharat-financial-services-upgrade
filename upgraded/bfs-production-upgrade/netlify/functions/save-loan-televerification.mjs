@@ -68,6 +68,36 @@ function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
 }
 
 
+function fieldProvenanceFor(lead, form, source) {
+  const provenance = {};
+  const assign = (path, origin) => { provenance[path] = origin; };
+  if (lead.name) assign('applicant.name', 'lead_prefilled');
+  if (lead.mobile) assign('contact.primaryMobile', 'lead_prefilled');
+  if (lead.alt) assign('contact.alternateMobile', 'lead_prefilled');
+  if (lead.city) assign('address.city', 'lead_prefilled');
+  if (lead.state) assign('address.state', 'lead_prefilled');
+  if (lead.employment) assign('employment.type', 'lead_prefilled');
+  if (Number(lead.income) > 0) assign('employment.netMonthlyIncome', 'lead_prefilled');
+  if (lead.loan) assign('loan.product', 'lead_prefilled');
+  if (Number(lead.amount) > 0) assign('loan.requestedAmount', 'lead_prefilled');
+  for (const section of ['applicant','contact','address','employment','loan','bank','kyc','references','nominee','manager','documentsProvided','call']) {
+    const value = form[section];
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const key of Object.keys(value)) {
+        const path = section + '.' + key;
+        if (!provenance[path]) assign(path, 'verifier_entered_or_confirmed');
+      }
+    }
+  }
+  for (const key of Object.keys(form.postSanction || {})) {
+    assign('postSanction.' + key, 'lender_reported');
+  }
+  for (const key of Object.keys(source || {})) {
+    assign('sourceSnapshot.' + key, 'server_derived');
+  }
+  return provenance;
+}
+
 function hasSensitiveOutcomeInput(value) {
   return value && typeof value === 'object' && Object.values(value)
     .some(item => item !== '' && item !== null && item !== undefined);
@@ -193,6 +223,7 @@ export default async request => {
       }
 
       const source = existing?.sourceSnapshot || sourceSnapshotFor({ lead, ownerProfile, agentProfile: ownerAgent, leadId });
+      const fieldProvenance = fieldProvenanceFor(lead, normalized, source);
       const nextRevision = currentRevision + 1;
       const revisionRef = revisionsRef.doc('revision_' + String(nextRevision).padStart(6, '0'));
       const actorName = String(actorProfile.displayName || user.claims?.name || user.email || 'BFS user').slice(0, 100);
@@ -205,6 +236,7 @@ export default async request => {
         revision: nextRevision,
         formStatus,
         form: normalized,
+        fieldProvenance,
         sourceSnapshot: source,
         verifier: { uid: user.uid, name: actorName, email: user.email || '', role: user.role },
         createdAt: existing?.createdAt || createdAt,
@@ -218,6 +250,7 @@ export default async request => {
         revision: nextRevision,
         formStatus,
         form: normalized,
+        fieldProvenance,
         sourceSnapshot: source,
         actorUid: user.uid,
         actorName,
