@@ -135,3 +135,30 @@ test('accepts valid Indian mobile, PIN, IFSC, date and four-digit account suffix
   assert.equal(result.nominee.contactLast4, '4567');
   assert.equal(result.references[0].contactLast4, '6789');
 });
+
+
+test('completed home and secured vehicle loans require product-specific information', () => {
+  const complete = {
+    applicant:{name:'QA Applicant',dateOfBirth:'1990-05-02',gender:'male'},
+    contact:{primaryMobile:'9876543210'},
+    address:{line1:'Test address',pinCode:'243001',city:'Bareilly',state:'Uttar Pradesh'},
+    employment:{type:'salaried_private',organisation:'QA Company',designation:'Officer',natureOfWork:'Operations',netMonthlyIncome:35000},
+    loan:{product:'Home Loan',requestedAmount:2500000,purpose:'Purchase'},
+    call:{outcome:'connected',customerConfirmed:true},
+  };
+  assert.throws(()=>assertLoanTeleverificationComplete(complete),/home-loan property purpose/);
+  assert.equal(assertLoanTeleverificationComplete({
+    ...complete,
+    loan:{...complete.loan,productDetails:{propertyPurpose:'Purchase',propertyType:'Flat',propertyAddress:'Bareilly'}},
+  }),true);
+  assert.throws(()=>assertLoanTeleverificationComplete({
+    ...complete,
+    loan:{product:'New Car Loan',requestedAmount:800000,purpose:'New car'},
+  }),/make, model, variant, dealer and on-road price/);
+  assert.equal(assertLoanTeleverificationComplete({
+    ...complete,
+    loan:{product:'Used Car Loan',requestedAmount:300000,purpose:'Used car',productDetails:{
+      vehicleMake:'Maruti',vehicleModel:'Swift',vehicleYear:2020,sellerName:'QA Seller',usedVehicleValuation:350000,
+    }},
+  }),true);
+});
