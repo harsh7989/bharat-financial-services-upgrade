@@ -197,3 +197,10 @@ test('standalone PDF generation and download require both form read and export a
   assert.match(download, /getLeadForUser\(user, leadId, 'televerification\.read'\)/);
   assert.match(download, /getLeadForUser\(user, leadId, 'televerification\.export'\)/);
 });
+
+
+test('download URL route has explicit Firebase Admin SDK dependency for application lookup', async () => {
+  const source = await readFile(new URL('../netlify/functions/create-download-url.mjs', import.meta.url), 'utf8');
+  assert.match(source, /import \{ db \} from '\.\/shared\/admin\.mjs'/);
+  assert.match(source, /kind: isTeleverificationPdf \? 'televerification-pdf' : kind/);
+});
