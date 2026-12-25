@@ -128,6 +128,7 @@ export function normalizeLoanTeleverificationForm(input, {
   assertKeys(productDetails, ALLOWED_KEYS.productDetails, 'loan product details');
   assertKeys(bank, ALLOWED_KEYS.bank, 'bank details');
   assertKeys(kyc, ALLOWED_KEYS.kyc, 'KYC details');
+  assertKeys(nominee, ALLOWED_KEYS.nominee, 'nominee');
   assertKeys(manager, ALLOWED_KEYS.manager, 'manager');
   assertKeys(call, ALLOWED_KEYS.call, 'call outcome');
   assertKeys(postSanction, ALLOWED_KEYS.postSanction, 'post-sanction details');
@@ -243,11 +244,11 @@ export function normalizeLoanTeleverificationForm(input, {
       officeCity: text(employment.officeCity, 80, 'Office city'),
       officeDistrict: text(employment.officeDistrict, 80, 'Office district'),
       officeState: text(employment.officeState, 80, 'Office state'),
-      officialPhone: mobile(employment.officialPhone, 'Official phone'),
+      officialPhone: text(employment.officialPhone, 20, 'Official phone'),
       officialEmail: email(employment.officialEmail, 'Official email'),
-      designation: text(employment.designation, 100, 'Designation'),
+      designation: employmentType === 'self_employed' ? '' : text(employment.designation, 100, 'Designation'),
       natureOfWork: text(employment.natureOfWork, 160, 'Nature of work/business'),
-      industryType: text(employment.industryType, 120, 'Industry type'),
+      industryType: employmentType === 'self_employed' ? text(employment.industryType, 120, 'Industry type') : '',
       totalExperienceYears: number(employment.totalExperienceYears, 80, 'Total work/business experience'),
       currentTenureYears: number(employment.currentTenureYears, 80, 'Current job/business tenure'),
       netMonthlyIncome: number(employment.netMonthlyIncome, 100000000, 'Net monthly income'),
@@ -277,10 +278,10 @@ export function normalizeLoanTeleverificationForm(input, {
     },
     references,
     nominee: {
-      name: text(object(root.nominee, 'Nominee').name, 100, 'Nominee name'),
-      relationship: text(root.nominee?.relationship, 60, 'Nominee relationship'),
+      name: text(nominee.name, 100, 'Nominee name'),
+      relationship: text(nominee.relationship, 60, 'Nominee relationship'),
       gender: choice(root.nominee?.gender, genderValues, 'nominee gender'),
-      contactLast4: lastFour(root.nominee?.contactLast4, 'Nominee contact last four'),
+      contactLast4: lastFour(nominee.contactLast4, 'Nominee contact last four'),
     },
     manager: {
       name: text(manager.name, 100, 'Manager name'),
