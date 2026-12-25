@@ -413,3 +413,54 @@ test('standalone and combined renderers both use the draw-time PDF geometry guar
   assert.match(standalone, /valueX: MARGIN \+ labelWidth \+ columnGap/);
   assert.match(combined, /valueX,/);
 });
+
+
+test('actual multi-page PDF can be generated and reopened with long loan answers', async () => {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const { wrapPdfText, paginatePdfColumns, drawPdfColumnChunk } = await import('../netlify/functions/shared/pdf-layout.mjs');
+  const sourcePdf = await PDFDocument.create();
+  const regular = await sourcePdf.embedFont(StandardFonts.Helvetica);
+  const bold = await sourcePdf.embedFont(StandardFonts.HelveticaBold);
+  const labelText = 'Customer explanation and special instructions';
+  const valueText = ('Customer explained the repayment source, current obligations, and requested tenure in detail. ').repeat(100);
+  const labelLines = wrapPdfText(labelText, bold, 8.5, 190);
+  const valueLines = wrapPdfText(valueText, regular, 8.5, 299);
+  const chunks = paginatePdfColumns(labelLines, valueLines, 55);
+  assert.ok(chunks.length > 1);
+
+  for (const [index, chunk] of chunks.entries()) {
+    const page = sourcePdf.addPage([595.28, 841.89]);
+    page.drawText(index === 0 ? 'LOAN APPLICATION' : 'LOAN APPLICATION (CONTINUED)', {
+      x: 46, y: 780, font: bold, size: 12, color: rgb(0.05, 0.17, 0.30),
+    });
+    drawPdfColumnChunk({
+      page,
+      labelLines: chunk.labelLines,
+      valueLines: chunk.valueLines,
+      labelX: 46,
+      valueX: 250,
+      labelWidth: 190,
+      valueWidth: 299,
+      pageWidth: 595.28,
+      baselineY: 730,
+      lineHeight: 11,
+      labelFont: bold,
+      valueFont: regular,
+      labelSize: 8,
+      valueSize: 8.5,
+      labelColor: rgb(0.39, 0.44, 0.51),
+      valueColor: rgb(0.13, 0.16, 0.20),
+      minRowHeight: 16,
+      rowPadding: 4,
+    });
+  }
+
+  const bytes = await sourcePdf.save();
+  assert.ok(bytes.byteLength > 1000);
+  const reopened = await PDFDocument.load(bytes);
+  assert.equal(reopened.getPageCount(), chunks.length);
+  for (const page of reopened.getPages()) {
+    assert.equal(page.getWidth(), 595.28);
+    assert.equal(page.getHeight(), 841.89);
+  }
+});
