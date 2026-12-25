@@ -39,7 +39,7 @@ export default async request => {
       creatorUid ? db.collection('users').doc(creatorUid).get() : Promise.resolve(null),
       creatorUid ? db.collection('agentProfiles').doc(creatorUid).get() : Promise.resolve(null),
       ref.collection('loanTeleverification').doc('current').get(),
-      ref.collection('loanTeleverification').where('recordType','==','revision').get(),
+      ref.collection('loanTeleverification').orderBy('revision','desc').limit(21).get(),
       (user.role === 'admin' || user.role === 'agent' || user.staffRole?.permissions?.['televerification.export'] === true)
         ? ref.collection('televerificationPdfs').orderBy('createdAt','desc').limit(10).get()
         : Promise.resolve(null),
@@ -92,7 +92,7 @@ export default async request => {
         postSanction: canUpdateOutcome ? (current.form?.postSanction || {}) : {},
       },
     } : null;
-    const history = revisionsSnap.docs.map(doc => {
+    const history = revisionsSnap.docs.filter(doc => doc.data().recordType === 'revision').map(doc => {
       const data = doc.data();
       return {
         id: doc.id,
