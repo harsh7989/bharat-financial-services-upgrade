@@ -115,8 +115,8 @@ export default async request => {
         user.role === 'staff' ? tx.get(db.collection('staffAccess').doc(user.uid)) : Promise.resolve(null),
         user.role === 'staff' ? tx.get(db.collection('staffRoles').doc(user.staffRoleId)) : Promise.resolve(null),
         user.role === 'admin' ? tx.get(db.collection('settings').doc('adminBootstrap')) : Promise.resolve(null),
-        tx.get(db.collection('users').doc(user.role === 'agent' ? user.uid : '')),
-        tx.get(db.collection('agentProfiles').doc(user.role === 'agent' ? user.uid : '')),
+        user.role === 'agent' ? tx.get(db.collection('users').doc(user.uid)) : Promise.resolve(null),
+        user.role === 'agent' ? tx.get(db.collection('agentProfiles').doc(user.uid)) : Promise.resolve(null),
         tx.get(db.collection('users').doc(user.uid)),
       ]);
 
@@ -180,16 +180,21 @@ export default async request => {
       if (formStatus === 'completed') assertCompletedForm(normalized);
 
       const actorProfile = actorProfileSnap?.exists ? actorProfileSnap.data() : {};
-      const ownerProfile = user.role === 'agent'
+      let ownerProfile = user.role === 'agent'
         ? (ownerProfileSnap?.exists ? ownerProfileSnap.data() : {})
-        : (lead.ownerUid && lead.ownerUid !== user.uid
-          ? (await tx.get(db.collection('users').doc(lead.ownerUid))).data() || {}
-          : actorProfile);
-      const ownerAgent = user.role === 'agent'
+        : {};
+      let ownerAgent = user.role === 'agent'
         ? (ownerAgentSnap?.exists ? ownerAgentSnap.data() : {})
-        : (lead.ownerUid
-          ? (lead.ownerUid === user.uid ? {} : (await tx.get(db.collection('agentProfiles').doc(lead.ownerUid))).data() || {})
-          : {});
+        : {};
+      if (user.role !== 'agent' && lead.ownerUid) {
+        const [leadOwnerProfile, leadOwnerAgent] = await Promise.all([
+          tx.get(db.collection('users').doc(lead.ownerUid)),
+          tx.get(db.collection('agentProfiles').doc(lead.ownerUid)),
+        ]);
+        ownerProfile = leadOwnerProfile.exists ? leadOwnerProfile.data() : {};
+        ownerAgent = leadOwnerAgent.exists ? leadOwnerAgent.data() : {};
+      }
+
       const source = sourceSnapshotFor({ lead, ownerProfile, agentProfile: ownerAgent, leadId });
       const nextRevision = currentRevision + 1;
       const revisionRef = revisionsRef.doc('revision_' + String(nextRevision).padStart(6, '0'));
