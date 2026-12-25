@@ -160,3 +160,8 @@ RBI's KFS directions apply to regulated entities (including banks and NBFCs) for
 ## Outstanding input
 
 The requester mentioned two reference forms; only `Example.pdf` is currently available. Reconcile the second form and its handwritten/field automation notes before finalizing the exact field set.
+
+
+### Customer call consent and completion
+
+The form records whether the customer consented to continue the telephone verification separately from whether the customer confirmed the details read back. A no-answer/callback/declined attempt remains a draft; it cannot be marked completed. Completion requires a connected call, explicit recorded consent, customer confirmation, and minimum product-specific applicant/address/employment/loan details. This is an internal operational record, not a lender declaration or consent for unrelated marketing, credit-bureau or third-party processing.
