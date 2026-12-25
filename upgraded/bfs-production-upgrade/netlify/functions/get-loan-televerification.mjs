@@ -101,7 +101,7 @@ export default async request => {
         actorRole: data.actorRole || '',
         createdAt: millis(data.createdAt),
       };
-    });
+    }).sort((a, b) => Number(b.revision || 0) - Number(a.revision || 0)).slice(0, 20);
     const pdfs = pdfsSnap.docs.map(doc => {
       const data = doc.data();
       return {
@@ -117,9 +117,9 @@ export default async request => {
       ok: true,
       schemaVersion: 1,
       leadId,
-      source,
+      source: current?.sourceSnapshot || source,
       prefill,
-      current,
+      current: visibleCurrent,
       history,
       pdfs,
       permissions: {
