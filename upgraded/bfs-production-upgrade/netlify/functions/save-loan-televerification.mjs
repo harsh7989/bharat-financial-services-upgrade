@@ -56,6 +56,7 @@ function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
     : submitterRole === 'staff' ? 'BFS Staff' : 'Direct / BFS Administrator';
   return {
     sourceType: 'Bharat Financial Services',
+    programme: agentTypeLabel(agentType),
     subSourceType,
     submitterName,
     submitterRole,
