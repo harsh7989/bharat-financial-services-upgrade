@@ -52,7 +52,7 @@ export default async (request) => {
         !file.objectKey.endsWith('.pdf'))) return json(404, { error: 'File not found.' });
     if (file.deletionStatus === 'deleting') return json(404, { error: 'File not found.' });
     const preview = url.searchParams.get('preview') === '1';
-    await audit(user, preview ? 'file.preview-url-created' : 'file.download-url-created', applicationId ? 'agentApplication' : 'lead', applicationId || leadId, { fileId: String(fileId || ''), kind, preview });
+    await audit(user, preview ? 'file.preview-url-created' : 'file.download-url-created', applicationId ? 'agentApplication' : 'lead', applicationId || leadId, { fileId: String(fileId || ''), kind: isTeleverificationPdf ? 'televerification-pdf' : kind, preview });
     const downloadUrl = await signedGet(file.objectKey, file.fileName || `customer-file-${leadId || 'application'}.pdf`, 60, preview ? 'inline' : 'attachment');
     return json(200, { downloadUrl, expiresIn: 60 });
   } catch (error) {
