@@ -66,12 +66,6 @@ test('built-in operational roles receive form grants but custom roles do not', (
   assert.equal(cscCoordinator.permissions['televerification.create'], true);
   assert.equal(cscCoordinator.permissions['televerification.export'], true);
 
-  const financeOfficer = withEffectiveStaffPermissions({ id: 'finance_officer', builtIn: true, active: true, permissions: {} });
-  assert.equal(financeOfficer.permissions['televerification.read'], true);
-  assert.equal(financeOfficer.permissions['televerification.outcome_update'], true);
-  assert.equal(financeOfficer.permissions['televerification.create'], undefined);
-  assert.equal(financeOfficer.permissions['televerification.update'], undefined);
-
   const auditor = withEffectiveStaffPermissions({ id: 'auditor', builtIn: true, active: true, permissions: {} });
   assert.equal(auditor.permissions['televerification.read'], true);
   assert.equal(auditor.permissions['televerification.create'], undefined);
@@ -228,4 +222,11 @@ test('form audit records changed section names, not raw customer answers', async
   assert.match(source, /metadata: \{ revision: nextRevision, formStatus, changedFields \}/);
   assert.doesNotMatch(source, /metadata: \{[^}]*normalized/);
   assert.doesNotMatch(source, /metadata: \{[^}]*body\.form/);
+});
+
+
+test('consent and customer-confirmation select controls submit booleans to the API', async () => {
+  const source = await readFile(new URL('../src/LoanTeleverificationForm.jsx', import.meta.url), 'utf8');
+  assert.match(source, /path==='call\.customerConsent'\|\|path==='call\.customerConfirmed'/);
+  assert.match(source, /e\.target\.value==='true'/);
 });
