@@ -368,6 +368,27 @@ export function assertLoanTeleverificationComplete(form) {
   if (!form?.loan?.product || !(Number(form.loan.requestedAmount) > 0) || !form.loan.purpose) {
     fail('Complete the loan product, customer-requested amount and purpose.');
   }
+  const product = form.loan.product;
+  const details = form.loan.productDetails || {};
+  if (product === 'Home Loan') {
+    if (!details.propertyPurpose || !details.propertyType || !details.propertyAddress) {
+      fail('Complete the home-loan property purpose, type and location.');
+    }
+  } else if (product === 'Loan Against Property') {
+    if (!details.propertyType || !details.propertyAddress || !(Number(details.propertyValue) > 0)) {
+      fail('Complete the property type, location and estimated value for the loan against property.');
+    }
+  } else if (product === 'New Car Loan') {
+    if (!details.vehicleMake || !details.vehicleModel || !details.vehicleVariant ||
+        !details.dealerName || !(Number(details.onRoadPrice) > 0)) {
+      fail('Complete the make, model, variant, dealer and on-road price for a new-car loan.');
+    }
+  } else if (product === 'Used Car Loan') {
+    if (!details.vehicleMake || !details.vehicleModel || !details.vehicleYear ||
+        !details.sellerName || !(Number(details.usedVehicleValuation) > 0)) {
+      fail('Complete the make, model, year, seller and valuation for a used-car loan.');
+    }
+  }
   if (form.call?.outcome !== 'connected' || form.call?.customerConfirmed !== true) {
     fail('A completed tele-verification requires a connected call and customer confirmation. Save this attempt as a draft otherwise.');
   }
