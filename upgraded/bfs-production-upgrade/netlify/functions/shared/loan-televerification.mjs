@@ -130,6 +130,7 @@ export function normalizeLoanTeleverificationForm(input, {
   const productDetails = object(loan.productDetails, 'Loan product details');
   const bank = object(root.bank, 'Bank details');
   const kyc = object(root.kyc, 'KYC details');
+  const nominee = object(root.nominee, 'Nominee');
   const manager = object(root.manager, 'Manager');
   const call = object(root.call, 'Call outcome');
   const postSanction = object(root.postSanction, 'Post-sanction details');
