@@ -165,3 +165,10 @@ The requester mentioned two reference forms; only `Example.pdf` is currently ava
 ### Customer call consent and completion
 
 The form records whether the customer consented to continue the telephone verification separately from whether the customer confirmed the details read back. A no-answer/callback/declined attempt remains a draft; it cannot be marked completed. Completion requires a connected call, explicit recorded consent, customer confirmation, and minimum product-specific applicant/address/employment/loan details. This is an internal operational record, not a lender declaration or consent for unrelated marketing, credit-bureau or third-party processing.
+
+
+### PDF script support and release gate
+
+The current PDF generators use pdf-lib Standard Helvetica and intentionally normalize unsupported characters. They are Latin/English-safe but do not provide reliable Devanagari shaping. Before using the PDF workflow for Hindi-script names or remarks, embed and license a Unicode font with correct Indic shaping and add rendered-PDF tests covering Devanagari conjuncts, matras, punctuation and mixed-script values. Until that is completed, enter text for PDF export in Latin transliteration; this limitation must be shown in the live form/help text.
+
+The supplied reference is a Hero FinCorp personal-loan application. Its lender-specific legal, marketing, credit-bureau and broad third-party declarations have not been copied. BFS must approve its own customer notice/consent wording, privacy notice, purpose, retention, access and deletion policy before production use.
