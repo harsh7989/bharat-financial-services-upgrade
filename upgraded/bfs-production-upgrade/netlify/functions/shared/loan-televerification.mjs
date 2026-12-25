@@ -90,6 +90,12 @@ function lastFour(value, name) {
   return result;
 }
 
+function digitsLastFour(value, name) {
+  const result = text(value, 4, name);
+  if (result && !/^\\d{4}$/.test(result)) fail(name + ' must contain exactly four digits.');
+  return result;
+}
+
 function email(value, name) {
   const result = text(value, 160, name).toLowerCase();
   if (result && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(result)) fail(name + ' is not a valid email address.');
@@ -160,7 +166,7 @@ export function normalizeLoanTeleverificationForm(input, {
     assertKeys(ref, ALLOWED_KEYS.reference, 'reference');
     return {
       name: text(ref.name, 100, 'Reference name'),
-      contactLast4: lastFour(ref.contactLast4, 'Reference contact last four'),
+      contactLast4: digitsLastFour(ref.contactLast4, 'Reference contact last four'),
       relationship: text(ref.relationship, 60, 'Reference relationship'),
     };
   });
@@ -180,8 +186,16 @@ export function normalizeLoanTeleverificationForm(input, {
 
   const approvedAmount = number(postSanction.approvedAmount, 100000000, 'Approved amount');
   const disbursedAmount = number(postSanction.disbursedAmount, 100000000, 'Disbursed amount');
+  const disbursementDate = date(postSanction.disbursementDate, 'Disbursement date');
+  if (disbursedAmount !== null && approvedAmount === null) {
+    fail('Enter the lender-approved amount before recording the disbursed amount.');
+  }
   if (disbursedAmount !== null && approvedAmount !== null && disbursedAmount > approvedAmount) {
     fail('Disbursed amount cannot exceed the approved amount.');
+  }
+  if (disbursedAmount > 0 && !disbursementDate) fail('A disbursement date is required when an amount has been disbursed.');
+  if (disbursementDate && disbursementDate > new Date().toISOString().slice(0, 10)) {
+    fail('Disbursement date cannot be in the future.');
   }
 
   const productDetailsResult = {
@@ -195,7 +209,7 @@ export function normalizeLoanTeleverificationForm(input, {
     vehicleMake: text(productDetails.vehicleMake, 100, 'Vehicle make'),
     vehicleModel: text(productDetails.vehicleModel, 100, 'Vehicle model'),
     vehicleVariant: text(productDetails.vehicleVariant, 100, 'Vehicle variant'),
-    vehicleYear: number(productDetails.vehicleYear, 2100, 'Vehicle year', true, 1900),
+    vehicleYear: number(productDetails.vehicleYear, new Date().getFullYear() + 1, 'Vehicle year', true, 1900),
     vehicleRegistrationLast4: lastFour(productDetails.vehicleRegistrationLast4, 'Vehicle registration last four'),
     dealerName: text(productDetails.dealerName, 160, 'Dealer name'),
     onRoadPrice: number(productDetails.onRoadPrice, 100000000, 'On-road price'),
@@ -211,6 +225,7 @@ export function normalizeLoanTeleverificationForm(input, {
       motherName: text(applicant.motherName, 100, 'Mother name'),
       dateOfBirth: (() => {
         const value = date(applicant.dateOfBirth, 'Date of birth');
+        if (value && value < '1900-01-01') fail('Enter a valid date of birth.');
         if (value && value > new Date().toISOString().slice(0, 10)) fail('Date of birth cannot be in the future.');
         return value;
       })(),
@@ -263,8 +278,8 @@ export function normalizeLoanTeleverificationForm(input, {
       schemeName: text(loan.schemeName, 120, 'Scheme name'),
       requestedAmount: number(loan.requestedAmount, 100000000, 'Requested amount'),
       offeredAmount: number(loan.offeredAmount, 100000000, 'Indicative offered amount'),
-      offeredTenureMonths: number(loan.offeredTenureMonths, 600, 'Indicative offered tenure', true),
-      requestedTenureMonths: number(loan.requestedTenureMonths, 600, 'Requested tenure', true),
+      offeredTenureMonths: number(loan.offeredTenureMonths, 600, 'Indicative offered tenure', true, 1),
+      requestedTenureMonths: number(loan.requestedTenureMonths, 600, 'Requested tenure', true, 1),
       purpose: text(loan.purpose, 250, 'Loan purpose'),
       estimatedEmi: number(loan.estimatedEmi, 100000000, 'Estimated EMI'),
       repaymentMode: choice(loan.repaymentMode, repaymentValues, 'repayment mode'),
@@ -275,7 +290,7 @@ export function normalizeLoanTeleverificationForm(input, {
       branchName: text(bank.branchName, 120, 'Bank branch'),
       ifsc,
       accountHolderName: text(bank.accountHolderName, 120, 'Account holder name'),
-      accountLast4: lastFour(bank.accountLast4, 'Bank account last four'),
+      accountLast4: digitsLastFour(bank.accountLast4, 'Bank account last four'),
     },
     kyc: {
       panLast4: lastFour(kyc.panLast4, 'PAN last four'),
@@ -287,7 +302,7 @@ export function normalizeLoanTeleverificationForm(input, {
       name: text(nominee.name, 100, 'Nominee name'),
       relationship: text(nominee.relationship, 60, 'Nominee relationship'),
       gender: choice(root.nominee?.gender, genderValues, 'nominee gender'),
-      contactLast4: lastFour(nominee.contactLast4, 'Nominee contact last four'),
+      contactLast4: digitsLastFour(nominee.contactLast4, 'Nominee contact last four'),
     },
     manager: {
       name: text(manager.name, 100, 'Manager name'),
@@ -303,13 +318,13 @@ export function normalizeLoanTeleverificationForm(input, {
     },
     postSanction: allowOutcome ? {
       approvedAmount,
-      approvedTenureMonths: number(postSanction.approvedTenureMonths, 600, 'Approved tenure', true),
+      approvedTenureMonths: number(postSanction.approvedTenureMonths, 600, 'Approved tenure', true, 1),
       processingFees: number(postSanction.processingFees, 10000000, 'Processing fees'),
       otherCharges: number(postSanction.otherCharges, 10000000, 'Other charges'),
       insuranceAmount: number(postSanction.insuranceAmount, 10000000, 'Insurance amount'),
       disbursedAmount,
-      disbursementDate: date(postSanction.disbursementDate, 'Disbursement date'),
-      lenderLoanAccountLast4: lastFour(postSanction.lenderLoanAccountLast4, 'Loan account last four'),
+      disbursementDate,
+      lenderLoanAccountLast4: digitsLastFour(postSanction.lenderLoanAccountLast4, 'Loan account last four'),
       reportedBy: text(postSanction.reportedBy, 120, 'Outcome reported by'),
     } : {},
   };
