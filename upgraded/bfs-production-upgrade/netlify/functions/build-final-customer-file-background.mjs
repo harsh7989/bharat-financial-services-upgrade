@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import { randomUUID } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
-import { wrapPdfText } from './shared/pdf-layout.mjs';
+import { wrapPdfText, paginatePdfColumns } from './shared/pdf-layout.mjs';
 import { requireUser, getLeadForUser } from './shared/auth.mjs';
 import { requireAdminUser } from './shared/access-control.mjs';
 import { getObjectBytes, putObject, deleteObject } from './shared/r2.mjs';
@@ -18,15 +18,13 @@ function fitText(text, font, size, maxWidth) {
   return s;
 }
 function addWrapped(page, text, x, y, maxWidth, font, size, lineHeight=14, color=rgb(0.16,0.19,0.24)) {
-  const words = safePdfText(text ?? '').split(/\s+/); let line=''; let cursorY=y;
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (font.widthOfTextAtSize(test,size) > maxWidth && line) {
-      page.drawText(line,{x,y:cursorY,font,size,color}); cursorY-=lineHeight; line=word;
-    } else line=test;
+  const lines = wrapPdfText(safePdfText(text ?? ''), font, size, maxWidth);
+  let cursorY = y;
+  for (const line of lines) {
+    page.drawText(line,{x,y:cursorY,font,size,color});
+    cursorY -= lineHeight;
   }
-  if (line) page.drawText(line,{x,y:cursorY,font,size,color});
-  return cursorY-lineHeight;
+  return cursorY;
 }
 function addSectionTitle(pdf, title, font) {
   const page = pdf.addPage([PAGE_W,PAGE_H]);
@@ -179,28 +177,38 @@ function addLoanTeleverificationSection(pdf, current, bold, regular, muted) {
   const valueX = left + labelWidth + columnGap;
   const valueWidth = PAGE_W - MARGIN - valueX;
 
+  function newContinuationPage() {
+    page = addSectionTitle(pdf, 'LOAN APPLICATION (CONTINUED)', bold);
+    y = PAGE_H - 108;
+  }
   function section(title) {
-    if (y < 88) { page = pdf.addPage([PAGE_W,PAGE_H]); y = PAGE_H - 58; }
+    if (y < 88) newContinuationPage();
     page.drawRectangle({ x: MARGIN, y: y - 5, width: PAGE_W - 2*MARGIN, height: 19, color: rgb(0.91,0.94,0.97) });
     page.drawText(safePdfText(title.toUpperCase()), { x: MARGIN + 6, y: y + 1, font: bold, size: 9, color: rgb(0.07,0.18,0.32) });
     y -= 28;
   }
   function row(label, value) {
     if (value === undefined || value === null || value === '') return;
-    const labelText = safePdfText(label).replace(/[\r\n]+/g, ' ').slice(0, 500);
-    const valueText = safePdfText(value).replace(/[\r\n]+/g, ' ').slice(0, 500);
+    const labelText = safePdfText(label).replace(/[\r\n]+/g, ' ');
+    const valueText = safePdfText(value).replace(/[\r\n]+/g, ' ');
     const labelLines = wrapPdfText(labelText, bold, 8, labelWidth);
     const valueLines = wrapPdfText(valueText, regular, 8.5, valueWidth);
-    const lineCount = Math.max(1, labelLines.length, valueLines.length);
-    const height = Math.max(16, lineCount * 11 + 4);
-    if (y < MARGIN + height) { page = pdf.addPage([PAGE_W,PAGE_H]); y = PAGE_H - 55; }
-    labelLines.forEach((text, index) => page.drawText(text, {
-      x: left, y: y - index*11, font: bold, size: 8, color: muted,
-    }));
-    valueLines.forEach((text, index) => page.drawText(text, {
-      x: valueX, y: y - index*11, font: regular, size: 8.5, color: rgb(0.13,0.16,0.2),
-    }));
-    y -= height;
+    const freshPageLines = Math.floor((PAGE_H - 108 - MARGIN - 5) / 11);
+    const pageChunks = paginatePdfColumns(labelLines, valueLines, freshPageLines);
+    const availableLines = Math.max(0, Math.floor((y - MARGIN - 5) / 11));
+
+    if (pageChunks.length > 1 || pageChunks[0].lineCount > availableLines) newContinuationPage();
+
+    pageChunks.forEach((chunk, chunkIndex) => {
+      if (chunkIndex > 0) newContinuationPage();
+      chunk.labelLines.forEach((text, index) => page.drawText(text, {
+        x: left, y: y - index*11, font: bold, size: 8, color: muted,
+      }));
+      chunk.valueLines.forEach((text, index) => page.drawText(text, {
+        x: valueX, y: y - index*11, font: regular, size: 8.5, color: rgb(0.13,0.16,0.2),
+      }));
+      y -= Math.max(16, chunk.lineCount * 11 + 4);
+    });
   }
   const money = value => value === null || value === undefined || value === '' ? '' : 'INR ' + Number(value).toLocaleString('en-IN');
   const date = value => {
