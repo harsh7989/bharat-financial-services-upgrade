@@ -364,3 +364,52 @@ test('shared PDF text wrapper keeps every line inside its own measured column wi
   assert.equal(valueLines.join(' ').replace(/\s+/g,' '), value);
   assert.equal(longWordLines.join(''), longWord);
 });
+
+
+test('draw-time PDF guard keeps both columns separated and inside page bounds', async () => {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const { wrapPdfText, drawPdfColumnChunk } = await import('../netlify/functions/shared/pdf-layout.mjs');
+  const pdf = await PDFDocument.create();
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const labelText = 'Requested loan amount — customer stated';
+  const valueText = ('Customer provided a long explanation of income, obligations, and repayment sources. ').repeat(8);
+  const labelLines = wrapPdfText(labelText, bold, 8, 190);
+  const valueLines = wrapPdfText(valueText, regular, 8.5, 299);
+  const calls = [];
+  const page = { drawText: (text, options) => calls.push({ text, ...options }) };
+  const layout = {
+    page, labelLines, valueLines,
+    labelX: 46, valueX: 250, labelWidth: 190, valueWidth: 299,
+    pageWidth: 595.28, baselineY: 700, lineHeight: 11,
+    labelFont: bold, valueFont: regular, labelSize: 8, valueSize: 8.5,
+    labelColor: {}, valueColor: {}, rowPadding: 4, minRowHeight: 16,
+  };
+  const rowHeight = drawPdfColumnChunk(layout);
+  const labelCalls = calls.filter(call => call.x === 46);
+  const valueCalls = calls.filter(call => call.x === 250);
+  assert.equal(labelCalls.length, labelLines.length);
+  assert.equal(valueCalls.length, valueLines.length);
+  assert.ok(46 + 190 <= 250);
+  assert.ok(250 + 299 <= 595.28);
+  for (const call of labelCalls) assert.ok(bold.widthOfTextAtSize(call.text, 8) <= 190);
+  for (const call of valueCalls) assert.ok(regular.widthOfTextAtSize(call.text, 8.5) <= 299);
+  for (let index = 0; index < Math.min(labelCalls.length, valueCalls.length); index++) {
+    assert.equal(labelCalls[index].y, valueCalls[index].y, 'both columns must share the same row baseline');
+  }
+  assert.equal(rowHeight, Math.max(16, Math.max(labelLines.length, valueLines.length) * 11 + 4));
+  assert.throws(() => drawPdfColumnChunk({ ...layout, valueX: 220 }), /overlap or exceed/);
+  assert.throws(() => drawPdfColumnChunk({ ...layout, valueWidth: 400 }), /overlap or exceed/);
+  assert.throws(() => drawPdfColumnChunk({ ...layout, labelWidth: 80 }), /label text exceeds/);
+});
+
+test('standalone and combined renderers both use the draw-time PDF geometry guard', async () => {
+  const [standalone, combined] = await Promise.all([
+    readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8'),
+  ]);
+  assert.match(standalone, /drawPdfColumnChunk\\(/);
+  assert.match(combined, /drawPdfColumnChunk\\(/);
+  assert.match(standalone, /valueX: MARGIN \\+ labelWidth \\+ columnGap/);
+  assert.match(combined, /valueX,/);
+});
