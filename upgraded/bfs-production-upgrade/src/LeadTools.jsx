@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { apiRequest } from './firebase';
+import LoanTeleverificationForm from './LoanTeleverificationForm';
 import { Share2, Copy, MessageCircle, Download, Upload, Trash2, FileText, Image as ImageIcon, ShieldCheck, RefreshCw, FileDown, Eye, Replace } from 'lucide-react';
 
 const CATEGORIES=['PAN Card','Aadhaar Card','Photograph','Bank Statement','Salary Slip','ITR','Address Proof','Identity Proof','Property Documents','Business Documents','Loan Application Form','Other'];
@@ -27,6 +28,8 @@ function VisitImageCard({ file, leadId, canManage, onPreview, onDelete, onReplac
 
 export default function LeadTools({lead,user,onToast}) {
   const [files,setFiles]=useState({documents:[],visitImages:[],generatedFiles:[]});
+  const [activeTab,setActiveTab]=useState('application');
+  const [includeLoanTeleverification,setIncludeLoanTeleverification]=useState(false);
   const [category,setCategory]=useState(CATEGORIES[0]);
   const [description,setDescription]=useState('');
   const [uploading,setUploading]=useState(false);
@@ -42,6 +45,11 @@ export default function LeadTools({lead,user,onToast}) {
   const canManageVerificationQuestions = user.role === 'admin' || user.permissions?.includes('verification.manage_questions');
   const canCreateVerification = user.role === 'admin' || user.permissions?.includes('verification.create');
   const canLoadVerificationQuestions = canReadVerification || canManageVerificationQuestions || canCreateVerification;
+  const canUseLoanForm = user.role === 'admin' || user.rawRole === 'agent'
+    || user.permissions?.includes('televerification.read');
+  const canReadDocuments = user.role === 'admin' || user.rawRole === 'agent' || user.permissions?.includes('files.read');
+  const canViewVisitImages = user.role === 'admin';
+
   const canUploadDocuments = user.role === 'admin' || user.rawRole === 'agent' || (user.rawRole === 'staff' && user.permissions?.includes('files.read') && user.permissions?.includes('files.upload'));
   const canDeleteDocuments = user.role === 'admin' || (user.rawRole === 'staff' && user.permissions?.includes('files.read') && user.permissions?.includes('files.delete'));
   const canReplaceDocuments = user.role === 'admin' || (user.rawRole === 'staff' && canUploadDocuments && canDeleteDocuments);
@@ -87,6 +95,17 @@ export default function LeadTools({lead,user,onToast}) {
       .finally(()=>{if(active)setAssignmentLoading(false);});
     return ()=>{active=false;};
   },[lead.id,user.uid,canAssignLead]);
+
+  useEffect(()=>{
+    setIncludeLoanTeleverification(false);
+    setActiveTab('application');
+  },[lead.id]);
+
+  useEffect(()=>{
+    if(activeTab==='application'&&!canUseLoanForm){
+      setActiveTab(canLoadVerificationQuestions?'questionnaire':canReadDocuments?'documents':canViewVisitImages?'visits':'documents');
+    }
+  },[activeTab,canUseLoanForm,canLoadVerificationQuestions,canReadDocuments,canViewVisitImages]);
 
   const assignmentEligibleIds=new Set((assignmentData?.eligibleStaff||[]).map(item=>item.uid));
   const staleAssignmentCount=(assignmentData?.assignedStaffUids||[]).filter(uid=>!assignmentEligibleIds.has(uid)).length;
@@ -229,7 +248,7 @@ export default function LeadTools({lead,user,onToast}) {
     setWorking(true);
     try{
       const jobId=crypto.randomUUID();
-      await apiRequest('build-final-customer-file-background',{method:'POST',body:{leadId:lead.id,jobId}});
+      await apiRequest('build-final-customer-file-background',{method:'POST',body:{leadId:lead.id,jobId,includeLoanTeleverification,includeQuestionnaire:true}});
       onToast('PDF generation started. You can keep this lead open.');
       for(let i=0;i<150;i++){
         await wait(2000);
@@ -294,6 +313,14 @@ export default function LeadTools({lead,user,onToast}) {
       </>}
     </div>}
 
+    <div className="bfs-tool-tabs" role="tablist" aria-label="Lead tools">
+      {canUseLoanForm&&<button type="button" role="tab" aria-selected={activeTab==='application'} className={activeTab==='application'?'active':''} onClick={()=>setActiveTab('application')}>Telephone Verification</button>}
+      {canLoadVerificationQuestions&&<button type="button" role="tab" aria-selected={activeTab==='questionnaire'} className={activeTab==='questionnaire'?'active':''} onClick={()=>setActiveTab('questionnaire')}>Questionnaire</button>}
+      {canReadDocuments&&<button type="button" role="tab" aria-selected={activeTab==='documents'} className={activeTab==='documents'?'active':''} onClick={()=>setActiveTab('documents')}>Supporting Documents</button>}
+      {canViewVisitImages&&<button type="button" role="tab" aria-selected={activeTab==='visits'} className={activeTab==='visits'?'active':''} onClick={()=>setActiveTab('visits')}>Visit Photos</button>}
+    </div>
+    {activeTab==='application'&&canUseLoanForm&&<LoanTeleverificationForm lead={lead} user={user} onToast={onToast}/>}
+    {activeTab==='documents'&&canReadDocuments&&<>
     <div className="bfs-tools-title"><div><h4>Customer documents</h4><p>Files are stored privately and linked to {lead.id}.</p></div><FileText size={18}/></div>
     {canUploadDocuments && <div className="bfs-upload-controls">
           <label className="bfs-select-label">Document category<select value={category} onChange={e=>setCategory(e.target.value)}>{CATEGORIES.map(x=><option key={x}>{x}</option>)}</select></label>
@@ -301,14 +328,17 @@ export default function LeadTools({lead,user,onToast}) {
         </div>}
     {files.documents.length?files.documents.map(f=><FileRow file={f} kind="document" key={f.fileId}/>):<p className="bfs-empty">No customer documents uploaded yet.</p>}
 
+    </>}
+    {activeTab==='visits'&&canViewVisitImages&&<>
     <div className="bfs-tools-title"><div><h4>Admin visit images</h4><p>JPG/PNG photographs associated only with this lead.</p></div><ImageIcon size={18}/></div>
     {user.role==='admin'&&<><label className="bfs-select-label">Optional image description<input value={description} onChange={e=>setDescription(e.target.value)} placeholder="Customer residence, business premises…"/></label>
     <label className="bfs-upload-button"><Upload size={16}/> Upload visit photographs<input type="file" multiple accept="image/jpeg,image/png,.jpg,.jpeg,.png" disabled={uploading} onChange={e=>uploadFiles(e,'visit-image')}/></label></>}
     {files.visitImages.length?<div className="bfs-visit-gallery">{files.visitImages.map(f=><VisitImageCard key={f.fileId} file={f} leadId={lead.id} canManage={user.role==='admin'} onPreview={file=>openFile(file,'visit-image',true)} onDelete={removeFile} onReplace={replaceFile}/>)}</div>:<p className="bfs-empty">No visit photographs uploaded yet.</p>}
     {uploading&&<div className="bfs-upload-progress"><span/>{uploadText}</div>}
 
-    {(canLoadVerificationQuestions || canCreateVerification) && <>
-      <div className="bfs-tools-title"><div><h4>Telephone verification</h4><p>{canCreateVerification ? 'Complete telephone verification for this lead. Previous records are retained.' : 'View telephone verification history for this lead.'}</p></div><ShieldCheck size={18}/></div>
+    </>}
+    {activeTab==='questionnaire'&&(canLoadVerificationQuestions || canCreateVerification) && <>
+      <div className="bfs-tools-title"><div><h4>Quick telephone questionnaire</h4><p>{canCreateVerification ? 'Complete telephone verification for this lead. Previous records are retained.' : 'View telephone verification history for this lead.'}</p></div><ShieldCheck size={18}/></div>
       {canCreateVerification && canLoadVerificationQuestions && (questions.length===0
         ? <p className="bfs-empty">No active verification questions are configured yet.</p>
         : <form className="bfs-verification-form" onSubmit={saveVerification}>
@@ -320,11 +350,13 @@ export default function LeadTools({lead,user,onToast}) {
       {canCreateVerification && !canLoadVerificationQuestions && <p className="bfs-empty">Your role can submit verifications, but it also needs permission to view the verification questionnaire.</p>}
       {canReadVerification && history.length>0&&<div className="bfs-history"><b>Previous verification records</b>{history.map(item=><details key={item.id}><summary><span>{item.status}</span><small>{item.createdAt?new Date(item.createdAt).toLocaleString('en-IN'):'Date unavailable'} · {item.callerEmail||'Admin'}</small></summary><div className="bfs-history-answers">{(item.answers||[]).map((a,i)=><p key={i}><b>{a.questionLabel||a.questionId}:</b> {a.answer}{a.remarks?` — ${a.remarks}`:''}</p>)}{item.remarks&&<p><b>Remarks:</b> {item.remarks}</p>}</div></details>)}</div>}
     </>}
-    {user.role==='admin'&&<>
-      <div className="bfs-tools-title"><div><h4>Final customer file</h4><p>Consolidates supported PDFs, images and latest verification report.</p></div><FileDown size={18}/></div>
+    {activeTab==='documents'&&user.role==='admin'&&<>
+      <div className="bfs-tools-title"><div><h4>Final customer file</h4><p>Combines the lead summary, supporting files and selected verification records.</p></div><FileDown size={18}/></div>
+      <label className="bfs-final-form-option"><input type="checkbox" checked={includeLoanTeleverification} onChange={e=>setIncludeLoanTeleverification(e.target.checked)}/> Include the structured loan application / tele-verification form in this PDF</label>
       <button className="bfs-action-primary" type="button" disabled={working} onClick={generateFinalFile}>{working?'Working…':'Generate Final Customer File (PDF)'}</button>
       {files.generatedFiles.length?files.generatedFiles.map(f=><FileRow file={f} kind="generated" key={f.fileId}/>):<p className="bfs-empty">No final PDF generated yet.</p>}
     </>}
-    <button className="bfs-refresh" type="button" onClick={refreshFiles}><RefreshCw size={14}/> Refresh file list</button>
+    {activeTab==='documents'&&<button className="bfs-refresh" type="button" onClick={refreshFiles}><RefreshCw size={14}/> Refresh file list</button>}
+    {activeTab==='visits'&&<button className="bfs-refresh" type="button" onClick={refreshFiles}><RefreshCw size={14}/> Refresh visit photos</button>}
   </section>;
 }
