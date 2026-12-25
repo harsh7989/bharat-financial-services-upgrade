@@ -314,7 +314,7 @@ export default function LeadTools({lead,user,onToast}) {
     </div>}
 
     <div className="bfs-tool-tabs" role="tablist" aria-label="Lead tools">
-      {canUseLoanForm&&<button type="button" role="tab" aria-selected={activeTab==='application'} className={activeTab==='application'?'active':''} onClick={()=>setActiveTab('application')}>Application Form</button>}
+      {canUseLoanForm&&<button type="button" role="tab" aria-selected={activeTab==='application'} className={activeTab==='application'?'active':''} onClick={()=>setActiveTab('application')}>Telephone Verification</button>}
       {canLoadVerificationQuestions&&<button type="button" role="tab" aria-selected={activeTab==='questionnaire'} className={activeTab==='questionnaire'?'active':''} onClick={()=>setActiveTab('questionnaire')}>Questionnaire</button>}
       {canReadDocuments&&<button type="button" role="tab" aria-selected={activeTab==='documents'} className={activeTab==='documents'?'active':''} onClick={()=>setActiveTab('documents')}>Supporting Documents</button>}
       {canViewVisitImages&&<button type="button" role="tab" aria-selected={activeTab==='visits'} className={activeTab==='visits'?'active':''} onClick={()=>setActiveTab('visits')}>Visit Photos</button>}
