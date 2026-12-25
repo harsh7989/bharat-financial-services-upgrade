@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { db, FieldValue } from './shared/admin.mjs';
-import { wrapPdfText, paginatePdfColumns } from './shared/pdf-layout.mjs';
+import { wrapPdfText, paginatePdfColumns, drawPdfColumnChunk } from './shared/pdf-layout.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertStaffLeadAccess } from './shared/access-control.mjs';
 import { staffAuthTimeIsFresh } from './shared/staff-session.mjs';
@@ -92,14 +92,25 @@ function createRenderer(pdf, regular, bold) {
 
     pageChunks.forEach((chunk, chunkIndex) => {
       if (chunkIndex > 0) newPage();
-      chunk.labelLines.forEach((line, index) => page.drawText(line, {
-        x: MARGIN, y: y - (index * 12), font: bold, size: 8.5, color: muted,
-      }));
-      chunk.valueLines.forEach((line, index) => page.drawText(line, {
-        x: MARGIN + labelWidth + columnGap, y: y - (index * 12),
-        font: regular, size: 8.5, color: rgb(0.12,0.15,0.19),
-      }));
-      y -= Math.max(17, chunk.lineCount * 12 + 5);
+      const rowHeight = drawPdfColumnChunk({
+        page,
+        labelLines: chunk.labelLines,
+        valueLines: chunk.valueLines,
+        labelX: MARGIN,
+        valueX: MARGIN + labelWidth + columnGap,
+        labelWidth,
+        valueWidth,
+        pageWidth: PAGE_W,
+        baselineY: y,
+        lineHeight: 12,
+        labelFont: bold,
+        valueFont: regular,
+        labelSize: 8.5,
+        valueSize: 8.5,
+        labelColor: muted,
+        valueColor: rgb(0.12,0.15,0.19),
+      });
+      y -= rowHeight;
     });
   }
 
