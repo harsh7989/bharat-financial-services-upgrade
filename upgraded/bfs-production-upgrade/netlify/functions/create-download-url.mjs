@@ -32,8 +32,14 @@ export default async (request) => {
         parentRef=scoped.ref;
       }else return json(403,{error:'Application access denied.'});
     } else {
-      const result=await getLeadForUser(user,leadId,isTeleverificationPdf?'televerification.export':'files.read');
-      parentRef=result.ref;
+      if (isTeleverificationPdf) {
+        const readable = await getLeadForUser(user, leadId, 'televerification.read');
+        await getLeadForUser(user, leadId, 'televerification.export');
+        parentRef = readable.ref;
+      } else {
+        const result=await getLeadForUser(user,leadId,'files.read');
+        parentRef=result.ref;
+      }
     }
     let fileSnap;
     if (isTeleverificationPdf) {
