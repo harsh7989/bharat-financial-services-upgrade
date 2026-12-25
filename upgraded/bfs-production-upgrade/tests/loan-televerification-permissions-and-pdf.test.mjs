@@ -256,3 +256,52 @@ test('saved drafts can be exported only as clearly identified incomplete PDFs', 
   assert.match(generator, /!\['draft','completed'\]\.includes\(current\.formStatus\)/);
   assert.match(generator, /DRAFT — INCOMPLETE RECORD/);
 });
+
+
+test('PDF layouts wrap labels and values independently without dropping text', async () => {
+  const helper = await readFile(new URL('../netlify/functions/shared/pdf-layout.mjs', import.meta.url), 'utf8');
+  const [standalone, combined] = await Promise.all([
+    readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8'),
+  ]);
+  assert.match(standalone, /wrapPdfText\(labelText, bold, 8\.5, labelWidth\)/);
+  assert.match(standalone, /wrapPdfText\(valueText, regular, 8\.5, valueWidth\)/);
+  assert.match(combined, /wrapPdfText\(labelText, bold, 8, labelWidth\)/);
+  assert.match(combined, /wrapPdfText\(valueText, regular, 8\.5, valueWidth\)/);
+  assert.match(helper, /splitLongWord/);
+  assert.doesNotMatch(standalone, /labelText\.slice\(0, 44\)/);
+  assert.doesNotMatch(combined, /labelText\.slice\(0, 60\)/);
+});
+
+test('loan PDFs say Loan Application while the lead dashboard says Telephone Verification', async () => {
+  const [standalone, combined, leadTools, form] = await Promise.all([
+    readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../src/LeadTools.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/LoanTeleverificationForm.jsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(standalone, /LOAN APPLICATION/);
+  assert.doesNotMatch(standalone, /LOAN TELEPHONE VERIFICATION APPLICATION/);
+  assert.match(combined, /addSectionTitle\(pdf, 'LOAN APPLICATION', bold\)/);
+  assert.match(leadTools, />Telephone Verification<\/button>/);
+  assert.match(form, /<h3>Telephone Verification<\/h3>/);
+});
+
+test('shared PDF text wrapper keeps normal and unbroken text inside the requested column width', async () => {
+  const { wrapPdfText } = await import('../netlify/functions/shared/pdf-layout.mjs');
+  const font = { widthOfTextAtSize: (value, size) => Array.from(value).length * size * 0.55 };
+  const label = 'Requested loan amount - customer stated';
+  const value = 'INR 84,59,459 and a long customer note that should wrap into the next line safely';
+  const labelLines = wrapPdfText(label, font, 8.5, 95);
+  const valueLines = wrapPdfText(value, font, 8.5, 120);
+  const longWordLines = wrapPdfText('BFSREF12345678901234567890', font, 8.5, 35);
+  assert.ok(labelLines.length > 1);
+  assert.ok(valueLines.length > 1);
+  assert.ok(longWordLines.length > 1);
+  for (const line of [...labelLines, ...valueLines, ...longWordLines]) {
+    assert.ok(font.widthOfTextAtSize(line, 8.5) <= 120);
+  }
+  assert.equal(labelLines.join(' ').replace(/\s+/g,' '), label);
+  assert.equal(valueLines.join(' ').replace(/\s+/g,' '), value);
+  assert.equal(longWordLines.join(''), 'BFSREF12345678901234567890');
+});
