@@ -164,7 +164,7 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
   if(error&&!source&&!current)return <section className="ltv-panel"><div className="ltv-error">{error}</div><button className="ltv-secondary" onClick={load}><RefreshCw size={14}/> Retry</button></section>;
 
   return <section className="ltv-panel">
-    <header className="ltv-head"><div><span className="ltv-kicker">STRUCTURED LOAN TELE-VERIFICATION</span><h3>Customer application form</h3><p>Prefilled lead details are automatic. Confirm information with the customer before completing the form.</p></div><span className={'ltv-status '+(current?.formStatus||'new')}>{current?.formStatus||'Not started'}{revision?' · v'+revision:''}</span></header>
+    <header className="ltv-head"><div><span className="ltv-kicker">STRUCTURED LOAN TELE-VERIFICATION</span><h3>Telephone Verification</h3><p>Prefilled lead details are automatic. Confirm information with the customer before completing the form.</p></div><span className={'ltv-status '+(current?.formStatus||'new')}>{current?.formStatus||'Not started'}{revision?' · v'+revision:''}</span></header>
     {error&&<div className="ltv-error" role="alert">{error}{revisionConflict&&<button type="button" className="ltv-secondary" onClick={()=>load({silent:true})}>Reload latest saved version</button>}</div>}
     <div className="ltv-source">
       <div><span>Source type · automatic</span><b>{source?.sourceType||'Bharat Financial Services'}</b></div>
