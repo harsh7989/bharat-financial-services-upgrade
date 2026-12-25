@@ -62,6 +62,16 @@ test('built-in operational roles receive form grants but custom roles do not', (
   const operations = withEffectiveStaffPermissions({ id: 'operations_manager', builtIn: true, active: true, permissions: {} });
   assert.equal(operations.permissions['televerification.outcome_update'], true);
 
+  const cscCoordinator = withEffectiveStaffPermissions({ id: 'csc_coordinator', builtIn: true, active: true, permissions: {} });
+  assert.equal(cscCoordinator.permissions['televerification.create'], true);
+  assert.equal(cscCoordinator.permissions['televerification.export'], true);
+
+  const financeOfficer = withEffectiveStaffPermissions({ id: 'finance_officer', builtIn: true, active: true, permissions: {} });
+  assert.equal(financeOfficer.permissions['televerification.read'], true);
+  assert.equal(financeOfficer.permissions['televerification.outcome_update'], true);
+  assert.equal(financeOfficer.permissions['televerification.create'], undefined);
+  assert.equal(financeOfficer.permissions['televerification.update'], undefined);
+
   const auditor = withEffectiveStaffPermissions({ id: 'auditor', builtIn: true, active: true, permissions: {} });
   assert.equal(auditor.permissions['televerification.read'], true);
   assert.equal(auditor.permissions['televerification.create'], undefined);
