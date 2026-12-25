@@ -243,7 +243,9 @@ function addLoanTeleverificationSection(pdf, current, bold, regular, muted) {
 
   section('Loan request and product details');
   const loan = form.loan || {}, detail = loan.productDetails || {};
-  row('Loan product',loan.product); row('Scheme',loan.schemeName); row('Requested amount',money(loan.requestedAmount));
+  row('Loan product',loan.product); row('Scheme',loan.schemeName); row('Requested amount — customer stated',money(loan.requestedAmount));
+  row('Offered / discussed amount — indicative only',money(loan.offeredAmount));
+  row('Offered / discussed tenure (months)',loan.offeredTenureMonths);
   row('Requested tenure (months)',loan.requestedTenureMonths); row('Purpose',loan.purpose);
   row('Estimated EMI (indicative)',money(loan.estimatedEmi)); row('Repayment mode',loan.repaymentMode);
   for (const [key,label] of [
