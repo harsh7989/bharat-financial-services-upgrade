@@ -46,7 +46,7 @@ export default function LeadTools({lead,user,onToast}) {
   const canCreateVerification = user.role === 'admin' || user.permissions?.includes('verification.create');
   const canLoadVerificationQuestions = canReadVerification || canManageVerificationQuestions || canCreateVerification;
   const canUseLoanForm = user.role === 'admin' || user.rawRole === 'agent'
-    || ['televerification.read','televerification.create','televerification.update','televerification.export'].some(permission=>user.permissions?.includes(permission));
+    || user.permissions?.includes('televerification.read');
   const canReadDocuments = user.role === 'admin' || user.rawRole === 'agent' || user.permissions?.includes('files.read');
   const canViewVisitImages = user.role === 'admin';
 
@@ -333,7 +333,7 @@ export default function LeadTools({lead,user,onToast}) {
 
     </>}
     {activeTab==='questionnaire'&&(canLoadVerificationQuestions || canCreateVerification) && <>
-      <div className="bfs-tools-title"><div><h4>Telephone verification</h4><p>{canCreateVerification ? 'Complete telephone verification for this lead. Previous records are retained.' : 'View telephone verification history for this lead.'}</p></div><ShieldCheck size={18}/></div>
+      <div className="bfs-tools-title"><div><h4>Quick telephone questionnaire</h4><p>{canCreateVerification ? 'Complete telephone verification for this lead. Previous records are retained.' : 'View telephone verification history for this lead.'}</p></div><ShieldCheck size={18}/></div>
       {canCreateVerification && canLoadVerificationQuestions && (questions.length===0
         ? <p className="bfs-empty">No active verification questions are configured yet.</p>
         : <form className="bfs-verification-form" onSubmit={saveVerification}>
