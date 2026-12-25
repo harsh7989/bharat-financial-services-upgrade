@@ -345,7 +345,6 @@ export default function LeadTools({lead,user,onToast}) {
       {canCreateVerification && !canLoadVerificationQuestions && <p className="bfs-empty">Your role can submit verifications, but it also needs permission to view the verification questionnaire.</p>}
       {canReadVerification && history.length>0&&<div className="bfs-history"><b>Previous verification records</b>{history.map(item=><details key={item.id}><summary><span>{item.status}</span><small>{item.createdAt?new Date(item.createdAt).toLocaleString('en-IN'):'Date unavailable'} · {item.callerEmail||'Admin'}</small></summary><div className="bfs-history-answers">{(item.answers||[]).map((a,i)=><p key={i}><b>{a.questionLabel||a.questionId}:</b> {a.answer}{a.remarks?` — ${a.remarks}`:''}</p>)}{item.remarks&&<p><b>Remarks:</b> {item.remarks}</p>}</div></details>)}</div>}
     </>}
-    </>}
     {activeTab==='documents'&&user.role==='admin'&&<>
       <div className="bfs-tools-title"><div><h4>Final customer file</h4><p>Combines the lead summary, supporting files and selected verification records.</p></div><FileDown size={18}/></div>
       <label className="bfs-final-form-option"><input type="checkbox" checked={includeLoanTeleverification} onChange={e=>setIncludeLoanTeleverification(e.target.checked)}/> Include the structured loan application / tele-verification form in this PDF</label>
@@ -356,3 +355,10 @@ export default function LeadTools({lead,user,onToast}) {
     {activeTab==='visits'&&<button className="bfs-refresh" type="button" onClick={refreshFiles}><RefreshCw size={14}/> Refresh visit photos</button>}
   </section>;
 }
+
+.bfs-tool-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #e3e9ef;padding:2px 0 10px;margin:6px 0 14px}
+.bfs-tool-tabs button{border:1px solid #dfe6ed;border-radius:8px;background:#fff;color:#52677d;padding:9px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.bfs-tool-tabs button.active,.bfs-tool-tabs button[aria-selected="true"]{background:#eaf2f9;border-color:#8baecb;color:#174d78}
+.bfs-final-form-option{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border:1px solid #dfe7ee;border-radius:8px;background:#f8fafc;color:#455d74;font-size:12px;line-height:1.4}
+.bfs-final-form-option input{accent-color:#1b5c8c;margin-top:1px}
+@media(max-width:560px){.bfs-tool-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.bfs-tool-tabs button{padding:9px 7px}}
