@@ -204,3 +204,18 @@ test('download URL route has explicit Firebase Admin SDK dependency for applicat
   assert.match(source, /import \{ db \} from '\.\/shared\/admin\.mjs'/);
   assert.match(source, /kind: isTeleverificationPdf \? 'televerification-pdf' : kind/);
 });
+
+
+test('standalone PDF cleanup attempts an idempotent delete after uncertain storage writes', async () => {
+  const source = await readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8');
+  assert.match(source, /if \(storageReserved && objectKey\)/);
+  assert.match(source, /await deleteObject\(objectKey\)/);
+  assert.match(source, /storage reservation retained/);
+});
+
+test('form audit records changed section names, not raw customer answers', async () => {
+  const source = await readFile(new URL('../netlify/functions/save-loan-televerification.mjs', import.meta.url), 'utf8');
+  assert.match(source, /metadata: \{ revision: nextRevision, formStatus, changedFields \}/);
+  assert.doesNotMatch(source, /metadata: \{[^}]*normalized/);
+  assert.doesNotMatch(source, /metadata: \{[^}]*body\.form/);
+});
