@@ -4,6 +4,7 @@ import {
   normalizeLoanTeleverificationForm,
   LOAN_FORM_SCHEMA_VERSION,
   LOAN_PRODUCTS,
+  assertLoanTeleverificationComplete,
 } from '../netlify/functions/shared/loan-televerification.mjs';
 
 const base = {
@@ -69,4 +70,20 @@ test('limits references to two, validates call status, and constrains callback d
  assert.throws(()=>normalizeLoanTeleverificationForm({...base,references:[{name:'A'},{name:'B'},{name:'C'}]}),/At most two references/);
  assert.throws(()=>normalizeLoanTeleverificationForm({...base,call:{outcome:'approved'}}),/Invalid call outcome/);
  assert.throws(()=>normalizeLoanTeleverificationForm({...base,call:{callbackAt:'not-a-date'}}),/valid date/);
+});
+
+
+test('completed tele-verification requires a connected call, customer confirmation and minimum loan-profile details', () => {
+  const complete = {
+    applicant: { name: 'QA Applicant', dateOfBirth: '1990-05-02', gender: 'male' },
+    contact: { primaryMobile: '9876543210' },
+    address: { line1: 'Test address', pinCode: '243001', city: 'Bareilly', state: 'Uttar Pradesh' },
+    employment: { type: 'salaried_private', organisation: 'QA Company', designation: 'Officer', natureOfWork: 'Operations', netMonthlyIncome: 35000 },
+    loan: { product: 'Personal Loan', requestedAmount: 200000, purpose: 'Home improvement' },
+    call: { outcome: 'connected', customerConfirmed: true },
+  };
+  assert.equal(assertLoanTeleverificationComplete(complete), true);
+  assert.throws(() => assertLoanTeleverificationComplete({ ...complete, call: { outcome: 'no_answer', customerConfirmed: false } }), /Save this attempt as a draft/);
+  assert.throws(() => assertLoanTeleverificationComplete({ ...complete, address: { line1: 'Test' } }), /residential address/);
+  assert.throws(() => assertLoanTeleverificationComplete({ ...complete, employment: { ...complete.employment, designation: '' } }), /designation and nature of work/);
 });
