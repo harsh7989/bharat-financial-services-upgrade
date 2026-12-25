@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib';
 import { randomUUID } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
-import { wrapPdfText, paginatePdfColumns } from './shared/pdf-layout.mjs';
+import { wrapPdfText, paginatePdfColumns, drawPdfColumnChunk } from './shared/pdf-layout.mjs';
 import { requireUser, getLeadForUser } from './shared/auth.mjs';
 import { requireAdminUser } from './shared/access-control.mjs';
 import { getObjectBytes, putObject, deleteObject } from './shared/r2.mjs';
@@ -201,13 +201,27 @@ function addLoanTeleverificationSection(pdf, current, bold, regular, muted) {
 
     pageChunks.forEach((chunk, chunkIndex) => {
       if (chunkIndex > 0) newContinuationPage();
-      chunk.labelLines.forEach((text, index) => page.drawText(text, {
-        x: left, y: y - index*11, font: bold, size: 8, color: muted,
-      }));
-      chunk.valueLines.forEach((text, index) => page.drawText(text, {
-        x: valueX, y: y - index*11, font: regular, size: 8.5, color: rgb(0.13,0.16,0.2),
-      }));
-      y -= Math.max(16, chunk.lineCount * 11 + 4);
+      const rowHeight = drawPdfColumnChunk({
+        page,
+        labelLines: chunk.labelLines,
+        valueLines: chunk.valueLines,
+        labelX: left,
+        valueX,
+        labelWidth,
+        valueWidth,
+        pageWidth: PAGE_W,
+        baselineY: y,
+        lineHeight: 11,
+        labelFont: bold,
+        valueFont: regular,
+        labelSize: 8,
+        valueSize: 8.5,
+        labelColor: muted,
+        valueColor: rgb(0.13,0.16,0.2),
+        minRowHeight: 16,
+        rowPadding: 4,
+      });
+      y -= rowHeight;
     });
   }
   const money = value => value === null || value === undefined || value === '' ? '' : 'INR ' + Number(value).toLocaleString('en-IN');
