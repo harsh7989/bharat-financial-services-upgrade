@@ -88,7 +88,7 @@ function date(value, name) {
   const match = result.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const valid = match && new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
     .toISOString().slice(0, 10) === result;
-  if (!valid) fail(name + ' must be a valid calendar date.');
+  if (!valid) fail(name + ' must be a valid date in YYYY-MM-DD calendar format.');
   return result;
 }
 
