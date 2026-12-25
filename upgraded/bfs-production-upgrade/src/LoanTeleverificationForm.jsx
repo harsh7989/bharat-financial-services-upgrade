@@ -125,17 +125,31 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
       setRevisionConflict(err.code==='REVISION_CONFLICT');
     }finally{setSaving(false);}
   }
-  async function downloadPdf(fileId){
+  async function downloadPdf(fileId,{notify=true}={}){
     try{
       const signed=await apiRequest('create-download-url',{query:{leadId:lead.id,fileId,kind:'televerification-pdf'}});
-      const a=document.createElement('a');a.href=signed.downloadUrl;a.target='_blank';a.rel='noopener noreferrer';a.click();
-    }catch(err){onToast(err.message||'Could not download the form PDF.');}
+      const a=document.createElement('a');
+      a.href=signed.downloadUrl;
+      a.target='_blank';
+      a.rel='noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return true;
+    }catch(err){
+      if(notify)onToast(err.message||'Could not download the form PDF.');
+      return false;
+    }
   }
   async function generatePdf(){
     if(exporting)return;setExporting(true);
     try{
       const result=await apiRequest('generate-loan-televerification-pdf',{method:'POST',body:{leadId:lead.id}});
-      await load({silent:true});await downloadPdf(result.fileId);onToast('Standalone telephone verification PDF is ready.');
+      await load({silent:true});
+      const downloaded=await downloadPdf(result.fileId,{notify:false});
+      onToast(downloaded
+        ? 'Standalone telephone verification PDF is ready.'
+        : 'PDF generated and saved. Use the Download action in the saved PDF list if automatic opening was blocked.');
     }catch(err){onToast(err.message||'Could not generate the telephone verification PDF.');}
     finally{setExporting(false);}
   }
