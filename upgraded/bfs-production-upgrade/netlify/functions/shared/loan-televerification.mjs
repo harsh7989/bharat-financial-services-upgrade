@@ -356,7 +356,7 @@ export function normalizeLoanTeleverificationForm(input, {
 
 export function assertLoanTeleverificationComplete(form) {
   const fail = message => {
-    throw Object.assign(new Error(message), { status: 409 });
+    throw Object.assign(new Error(message), { status: 422, code: 'FORM_INCOMPLETE' });
   };
   if (!form?.applicant?.name || !form?.applicant?.dateOfBirth || !form?.applicant?.gender) {
     fail('Complete the applicant name, date of birth and gender before marking the form complete.');
