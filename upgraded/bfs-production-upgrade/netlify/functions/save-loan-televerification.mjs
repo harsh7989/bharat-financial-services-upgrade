@@ -166,7 +166,7 @@ export default async request => {
         fail('This form was changed by another user. Reload the form before saving your changes.', 409);
       }
 
-      const outcomeAllowed = user.role === 'admin' || user.role === 'agent' ||
+      const outcomeAllowed = user.role === 'admin' ||
         (user.role === 'staff' && withEffectiveStaffPermissions({
           id: staffRoleSnap.id, ...staffRoleSnap.data(),
         }).permissions?.['televerification.outcome_update'] === true);
