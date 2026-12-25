@@ -97,6 +97,11 @@ export default function LeadTools({lead,user,onToast}) {
   },[lead.id,user.uid,canAssignLead]);
 
   useEffect(()=>{
+    setIncludeLoanTeleverification(false);
+    setActiveTab('application');
+  },[lead.id]);
+
+  useEffect(()=>{
     if(activeTab==='application'&&!canUseLoanForm){
       setActiveTab(canLoadVerificationQuestions?'questionnaire':canReadDocuments?'documents':canViewVisitImages?'visits':'documents');
     }
