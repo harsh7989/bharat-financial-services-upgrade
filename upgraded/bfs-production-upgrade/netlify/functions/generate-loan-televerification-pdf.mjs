@@ -276,7 +276,6 @@ export default async request => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   let objectKey = '';
   let reservedBytes = 0;
-  let uploaded = false;
   let storageReserved = false;
 
   try {
@@ -328,7 +327,6 @@ export default async request => {
     storageReserved = true;
 
     await putObject(objectKey, bytes, 'application/pdf');
-    uploaded = true;
 
     const metadataRef = leadRef.collection('televerificationPdfs').doc(fileId);
     const auditRef = db.collection('auditLogs').doc(randomUUID());
