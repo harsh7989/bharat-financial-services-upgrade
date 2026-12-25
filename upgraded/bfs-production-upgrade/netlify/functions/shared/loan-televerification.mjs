@@ -11,7 +11,7 @@ const ALLOWED_KEYS = Object.freeze({
   reference: ['name','contactLast4','relationship'],
   nominee: ['name','relationship','gender','contactLast4'],
   manager: ['name','code'],
-  call: ['outcome','language','customerConfirmed','callbackAt','remarks'],
+  call: ['outcome','language','customerConsent','customerConfirmed','callbackAt','remarks'],
   postSanction: ['approvedAmount','approvedTenureMonths','processingFees','otherCharges','insuranceAmount','disbursedAmount','disbursementDate','lenderLoanAccountLast4','reportedBy'],
 });
 
@@ -321,6 +321,7 @@ export function normalizeLoanTeleverificationForm(input, {
     call: {
       outcome: callOutcome,
       language: text(call.language, 60, 'Call language'),
+      customerConsent: bool(call.customerConsent, 'Customer consent to continue', null),
       customerConfirmed: bool(call.customerConfirmed, 'Customer confirmation', null),
       callbackAt: date(call.callbackAt, 'Callback date'),
       remarks: text(call.remarks, 1500, 'Call remarks'),
@@ -389,8 +390,8 @@ export function assertLoanTeleverificationComplete(form) {
       fail('Complete the make, model, year, seller and valuation for a used-car loan.');
     }
   }
-  if (form.call?.outcome !== 'connected' || form.call?.customerConfirmed !== true) {
-    fail('A completed tele-verification requires a connected call and customer confirmation. Save this attempt as a draft otherwise.');
+  if (form.call?.outcome !== 'connected' || form.call?.customerConsent !== true || form.call?.customerConfirmed !== true) {
+    fail('A completed tele-verification requires a connected call, customer consent to continue and customer confirmation of the details. Save this attempt as a draft otherwise.');
   }
   return true;
 }
