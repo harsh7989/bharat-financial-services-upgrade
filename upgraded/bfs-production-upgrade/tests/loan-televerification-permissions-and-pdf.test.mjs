@@ -186,3 +186,13 @@ test('offered, sanctioned and disbursed values remain separate from the requeste
   assert.match(standalone, /Actually disbursed amount/);
   assert.match(finalPdf, /Offered \/ discussed amount — indicative only/);
 });
+
+
+test('standalone PDF generation and download require both form read and export access', async () => {
+  const generator = await readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8');
+  const download = await readFile(new URL('../netlify/functions/create-download-url.mjs', import.meta.url), 'utf8');
+  assert.match(generator, /getLeadForUser\(user, leadId, 'televerification\.read'\)/);
+  assert.match(generator, /getLeadForUser\(user, leadId, 'televerification\.export'\)/);
+  assert.match(download, /getLeadForUser\(user, leadId, 'televerification\.read'\)/);
+  assert.match(download, /getLeadForUser\(user, leadId, 'televerification\.export'\)/);
+});
