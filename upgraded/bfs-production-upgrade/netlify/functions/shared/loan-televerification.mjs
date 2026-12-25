@@ -160,8 +160,21 @@ export function normalizeLoanTeleverificationForm(input, {
     fail('At most two references may be recorded.');
   }
 
-  const product = choice(loan.product || leadLoan, LOAN_PRODUCTS, 'loan product');
-  if (leadLoan && product && product.toLowerCase() !== String(leadLoan).trim().toLowerCase()) {
+  const productAliases = new Map([
+    ['lap', 'Loan Against Property'],
+    ['loan against property (lap)', 'Loan Against Property'],
+    ['new vehicle loan', 'New Car Loan'],
+    ['used vehicle loan', 'Used Car Loan'],
+  ]);
+  const canonicalProduct = value => {
+    const raw = text(value, 80, 'loan product').replace(/\\s+/g, ' ').trim().toLowerCase();
+    return LOAN_PRODUCTS.find(item => item.toLowerCase() === raw) || productAliases.get(raw) || '';
+  };
+  const rawProduct = loan.product || leadLoan;
+  const product = canonicalProduct(rawProduct);
+  if (rawProduct && !product) fail('Invalid loan product.');
+  const leadProduct = canonicalProduct(leadLoan);
+  if (leadLoan && product && leadProduct !== product) {
     fail('The form loan product must match the lead loan product.', 409);
   }
   const employmentType = choice(employment.type, EMPLOYMENT_TYPES, 'employment type');
