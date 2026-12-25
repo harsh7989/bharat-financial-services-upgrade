@@ -305,3 +305,61 @@ test('shared PDF text wrapper keeps normal and unbroken text inside the requeste
   assert.equal(valueLines.join(' ').replace(/\s+/g,' '), value);
   assert.equal(longWordLines.join(''), 'BFSREF12345678901234567890');
 });
+
+
+test('long loan answers are not clipped and are split into page-safe aligned chunks', async () => {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const { wrapPdfText, paginatePdfColumns } = await import('../netlify/functions/shared/pdf-layout.mjs');
+  const pdf = await PDFDocument.create();
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const longAnswer = ('Customer explained the repayment source, current obligations, and requested tenure in detail. ').repeat(24);
+  assert.ok(longAnswer.length > 2000);
+  const labelLines = wrapPdfText('Customer explanation and special instructions', bold, 8.5, 190);
+  const valueLines = wrapPdfText(longAnswer, regular, 8.5, 303);
+  assert.ok(valueLines.length > 55, 'test answer should require a continuation page');
+  for (const line of valueLines) assert.ok(regular.widthOfTextAtSize(line, 8.5) <= 303);
+  const chunks = paginatePdfColumns(labelLines, valueLines, 55);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every(chunk => chunk.lineCount <= 55));
+  assert.equal(chunks.flatMap(chunk => chunk.labelLines).join(' '), labelLines.join(' '));
+  assert.equal(chunks.flatMap(chunk => chunk.valueLines).join(' '), valueLines.join(' '));
+});
+
+test('both PDF renderers use safe page chunks and do not truncate loan field values at 500 characters', async () => {
+  const [standalone, combined] = await Promise.all([
+    readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8'),
+  ]);
+  assert.match(standalone, /paginatePdfColumns\(labelLines, valueLines, freshPageLines\)/);
+  assert.match(combined, /paginatePdfColumns\(labelLines, valueLines, freshPageLines\)/);
+  assert.doesNotMatch(standalone, /const valueText = safeText\(value\)[^;]*\.slice\(0,\s*500\)/);
+  const combinedLoanSection = combined.slice(combined.indexOf('function addLoanTeleverificationSection'), combined.indexOf('async function generate'));
+  assert.doesNotMatch(combinedLoanSection, /const valueText = safePdfText\(value\)[^;]*\.slice\(0,\s*500\)/);
+  assert.match(standalone, /if \(chunkIndex > 0\) newPage\(\)/);
+  assert.match(combinedLoanSection, /if \(chunkIndex > 0\) newContinuationPage\(\)/);
+  assert.match(combined, /const lines = wrapPdfText\(safePdfText\(text \?\? ''\), font, size, maxWidth\)/);
+});
+
+test('shared PDF text wrapper keeps every line inside its own measured column with real Helvetica metrics', async () => {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const { wrapPdfText } = await import('../netlify/functions/shared/pdf-layout.mjs');
+  const pdf = await PDFDocument.create();
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const label = 'Requested loan amount - customer stated';
+  const value = 'INR 84,59,459 and a long customer note that should wrap into the next line safely';
+  const labelLines = wrapPdfText(label, bold, 8.5, 95);
+  const valueLines = wrapPdfText(value, regular, 8.5, 120);
+  const longWord = 'BFSREF12345678901234567890'.repeat(8);
+  const longWordLines = wrapPdfText(longWord, regular, 8.5, 35);
+  assert.ok(labelLines.length > 1);
+  assert.ok(valueLines.length > 1);
+  assert.ok(longWordLines.length > 1);
+  for (const line of labelLines) assert.ok(bold.widthOfTextAtSize(line, 8.5) <= 95);
+  for (const line of valueLines) assert.ok(regular.widthOfTextAtSize(line, 8.5) <= 120);
+  for (const line of longWordLines) assert.ok(regular.widthOfTextAtSize(line, 8.5) <= 35);
+  assert.equal(labelLines.join(' ').replace(/\s+/g,' '), label);
+  assert.equal(valueLines.join(' ').replace(/\s+/g,' '), value);
+  assert.equal(longWordLines.join(''), longWord);
+});
