@@ -294,7 +294,7 @@ export default async request => {
     if (!leadSnap.exists || !currentSnap.exists) return json(404, { error: 'A saved tele-verification form was not found.' });
     const lead = leadSnap.data();
     const current = currentSnap.data();
-    if (current.formStatus !== 'completed') return json(409, { error: 'Complete and save the telephone verification form before exporting its PDF.' });
+    if (!['draft','completed'].includes(current.formStatus)) return json(409, { error: 'Save the telephone verification form before exporting its PDF.' });
 
     const canSeeOutcome = user.role === 'admin' || (user.role === 'staff' && user.staffRole?.permissions?.['televerification.outcome_update'] === true);
     const outcomeIncluded = canSeeOutcome && Object.values(current.form?.postSanction || {}).some(value => value !== '' && value !== null && value !== undefined);
@@ -304,6 +304,9 @@ export default async request => {
     const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
     const renderer = createRenderer(pdf, regular, bold);
     renderer.newPage();
+    if (current.formStatus === 'draft') {
+      renderer.note('DRAFT — INCOMPLETE RECORD. This PDF reflects the saved draft only; it is not a completed tele-verification and must not be treated as a verified application.');
+    }
     addFormSections(renderer, visibleCurrent);
     const bytes = Buffer.from(await pdf.save({ useObjectStreams: true }));
     if (bytes.length > 8 * 1024 * 1024) return json(413, { error: 'The generated form is too large to store safely.' });
@@ -372,7 +375,7 @@ export default async request => {
       }, { merge: true });
       tx.create(metadataRef, {
         fileId, leadId, objectKey,
-        fileName: `${leadId}-Telephone-Verification-Form.pdf`,
+        fileName: `${leadId}-${current.formStatus === 'draft' ? 'Draft-' : ''}Telephone-Verification-Form.pdf`,
         contentType: 'application/pdf',
         size: reservedBytes,
         revision: current.revision,
@@ -392,7 +395,7 @@ export default async request => {
       });
     });
 
-    return json(201, { ok: true, fileId, revision: current.revision, fileName: `${leadId}-Telephone-Verification-Form.pdf` });
+    return json(201, { ok: true, fileId, revision: current.revision, formStatus: current.formStatus, fileName: `${leadId}-${current.formStatus === 'draft' ? 'Draft-' : ''}Telephone-Verification-Form.pdf` });
   } catch (error) {
     console.error('generate-loan-televerification-pdf', error);
     let objectRemoved = !storageReserved;
