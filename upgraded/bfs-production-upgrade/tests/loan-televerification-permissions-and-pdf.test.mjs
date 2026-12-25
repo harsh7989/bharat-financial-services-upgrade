@@ -160,12 +160,12 @@ test('final customer PDF includes the form only when explicitly selected and bef
 
 test('visit photographs share the section-title page when space permits and continue cleanly', async () => {
   const source = await readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8');
-  assert.match(source, /page=addSectionTitle\\(pdf,'ADMIN VISIT PHOTOGRAPHS',bold\\)/);
+  assert.match(source, /page=addSectionTitle\(pdf,'ADMIN VISIT PHOTOGRAPHS',bold\)/);
   assert.match(source, /let visitY = y;/);
   assert.match(source, /function wrappedLineCount/);
-  assert.match(source, /if \\(availableForImage < 135\\) \\{/);
+  assert.match(source, /if \(availableForImage < 135\) \{/);
   assert.match(source, /ADMIN VISIT PHOTOGRAPHS — CONTINUED/);
-  assert.match(source, /const maxH=Math\\.max\\(120,visitY-MARGIN-12\\)/);
+  assert.match(source, /const maxH=Math\.max\(120,visitY-MARGIN-12\)/);
 });
 
 
