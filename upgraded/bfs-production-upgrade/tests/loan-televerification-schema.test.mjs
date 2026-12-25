@@ -80,10 +80,10 @@ test('completed tele-verification requires a connected call, customer confirmati
     address: { line1: 'Test address', pinCode: '243001', city: 'Bareilly', state: 'Uttar Pradesh' },
     employment: { type: 'salaried_private', organisation: 'QA Company', designation: 'Officer', natureOfWork: 'Operations', netMonthlyIncome: 35000 },
     loan: { product: 'Personal Loan', requestedAmount: 200000, purpose: 'Home improvement' },
-    call: { outcome: 'connected', customerConfirmed: true },
+    call: { outcome: 'connected', customerConsent: true, customerConfirmed: true },
   };
   assert.equal(assertLoanTeleverificationComplete(complete), true);
-  assert.throws(() => assertLoanTeleverificationComplete({ ...complete, call: { outcome: 'no_answer', customerConfirmed: false } }), /Save this attempt as a draft/);
+  assert.throws(() => assertLoanTeleverificationComplete({ ...complete, call: { outcome: 'no_answer', customerConsent: false, customerConfirmed: false } }), /Save this attempt as a draft/);
   assert.throws(() => assertLoanTeleverificationComplete({ ...complete, address: { line1: 'Test' } }), /residential address/);
   assert.throws(() => assertLoanTeleverificationComplete({ ...complete, employment: { ...complete.employment, designation: '' } }), /designation and nature of work/);
 });
@@ -161,4 +161,18 @@ test('completed home and secured vehicle loans require product-specific informat
       vehicleMake:'Maruti',vehicleModel:'Swift',vehicleYear:2020,sellerName:'QA Seller',usedVehicleValuation:350000,
     }},
   }),true);
+});
+
+
+test('completed form requires explicit customer consent to continue', () => {
+  const complete = {
+    applicant: { name:'QA Applicant',dateOfBirth:'1990-05-02',gender:'male' },
+    contact: { primaryMobile:'9876543210' },
+    address: { line1:'Test address',pinCode:'243001',city:'Bareilly',state:'Uttar Pradesh' },
+    employment: { type:'salaried_private',organisation:'QA Company',designation:'Officer',natureOfWork:'Operations',netMonthlyIncome:35000 },
+    loan: { product:'Personal Loan',requestedAmount:200000,purpose:'Home improvement' },
+    call: { outcome:'connected',customerConfirmed:true,customerConsent:false },
+  };
+  assert.throws(()=>assertLoanTeleverificationComplete(complete),/customer consent to continue/);
+  assert.equal(assertLoanTeleverificationComplete({...complete,call:{...complete.call,customerConsent:true}}),true);
 });
