@@ -124,7 +124,7 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
     {error&&<div className="ltv-error" role="alert">{error}</div>}
     <div className="ltv-source">
       <div><span>Source type · automatic</span><b>{source?.sourceType||'Bharat Financial Services'}</b></div>
-      <div><span>Programme / sub-source · automatic</span><b>{source?.subSourceType||'Not available'}</b></div>
+      <div><span>Programme / sub-source · automatic</span><b>{[source?.programme,source?.subSourceType].filter(Boolean).join(' · ')||'Not available'}</b></div>
       <div><span>Sourcing representative · automatic</span><b>{source?.submitterName||'Not available'}</b></div>
       <div><span>Agent code · automatic</span><b>{source?.agentCode||'Not applicable for BFS-created lead'}</b></div>
       <div><span>Login date · automatic</span><b>{source?.loginDate||'Not available'}</b></div>
