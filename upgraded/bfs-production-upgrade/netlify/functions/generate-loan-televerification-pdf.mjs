@@ -236,6 +236,7 @@ function addFormSections(renderer, current) {
   const call = form.call || {};
   field(renderer, 'Call outcome', call.outcome);
   field(renderer, 'Language used', call.language);
+  field(renderer, 'Customer consented to continue verification', call.customerConsent === true ? 'Yes' : call.customerConsent === false ? 'No' : 'Not recorded');
   field(renderer, 'Information read back / customer confirmed', call.customerConfirmed === true ? 'Yes' : call.customerConfirmed === false ? 'No' : 'Not recorded');
   field(renderer, 'Callback date', formatDate(call.callbackAt));
   field(renderer, 'Call remarks', call.remarks);
