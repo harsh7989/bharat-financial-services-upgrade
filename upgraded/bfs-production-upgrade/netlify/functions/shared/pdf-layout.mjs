@@ -10,7 +10,7 @@ export function wrapPdfText(value, font, size, maxWidth) {
   if (!Number.isFinite(maxWidth) || maxWidth <= 0) {
     throw new RangeError('PDF text column width must be positive.');
   }
-  const source = String(value ?? '').replace(/[\\r\\n]+/g, ' ').replace(/\\s+/g, ' ').trim();
+  const source = String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!source) return [];
 
   const widthOf = text => font.widthOfTextAtSize(text, size);
