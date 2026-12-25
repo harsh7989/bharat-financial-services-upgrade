@@ -12,8 +12,8 @@ import { json, methodNotAllowed } from './shared/http.mjs';
 const SUBMISSION_ID_PATTERN = /^[A-Za-z0-9_-]{16,80}$/;
 const MAX_BODY_BYTES = 48 * 1024;
 
-function fail(message, status = 400) {
-  throw Object.assign(new Error(message), { status });
+function fail(message, status = 400, code = '') {
+  throw Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 }
 
 async function readBody(request) {
@@ -196,7 +196,7 @@ export default async request => {
       }
 
       if (currentRevision !== expectedRevision) {
-        fail('This form was changed by another user. Reload the form before saving your changes.', 409);
+        fail('This form was changed by another user. Reload the form before saving your changes.', 409, 'REVISION_CONFLICT');
       }
 
       const outcomeAllowed = user.role === 'admin' ||
@@ -294,6 +294,9 @@ export default async request => {
     });
   } catch (error) {
     console.error('save-loan-televerification', error);
-    return json(errorStatus(error), { error: error.message || 'Could not save the loan tele-verification form.' });
+    return json(errorStatus(error), {
+      error: error.message || 'Could not save the loan tele-verification form.',
+      ...(typeof error.code === 'string' ? { code: error.code } : {}),
+    });
   }
 };
