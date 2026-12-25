@@ -144,7 +144,7 @@ test('completed home and secured vehicle loans require product-specific informat
     address:{line1:'Test address',pinCode:'243001',city:'Bareilly',state:'Uttar Pradesh'},
     employment:{type:'salaried_private',organisation:'QA Company',designation:'Officer',natureOfWork:'Operations',netMonthlyIncome:35000},
     loan:{product:'Home Loan',requestedAmount:2500000,purpose:'Purchase'},
-    call:{outcome:'connected',customerConfirmed:true},
+    call:{outcome:'connected',customerConsent:true,customerConfirmed:true},
   };
   assert.throws(()=>assertLoanTeleverificationComplete(complete),/home-loan property purpose/);
   assert.equal(assertLoanTeleverificationComplete({
