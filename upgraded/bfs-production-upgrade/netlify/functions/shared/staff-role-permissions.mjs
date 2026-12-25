@@ -1,5 +1,4 @@
 const BUILT_IN_PERMISSION_GRANTS = Object.freeze({
-  business_admin: Object.freeze(['leads.assign_staff']),
   operations_manager: Object.freeze(['leads.assign_staff','televerification.read','televerification.create','televerification.update','televerification.outcome_update','televerification.export']),
   business_admin: Object.freeze(['leads.assign_staff','televerification.read','televerification.create','televerification.update','televerification.outcome_update','televerification.export']),
   lead_manager: Object.freeze(['televerification.read','televerification.create','televerification.update','televerification.export']),
