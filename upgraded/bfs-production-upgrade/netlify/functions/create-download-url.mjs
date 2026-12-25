@@ -47,6 +47,9 @@ export default async (request) => {
     }
     if (!fileSnap.exists) return json(404, { error: 'File not found.' });
     const file = fileSnap.data();
+    if (isTeleverificationPdf && (file.leadId !== leadId || file.contentType !== 'application/pdf' ||
+        typeof file.objectKey !== 'string' || !file.objectKey.startsWith('private/leads/' + leadId + '/televerification/') ||
+        !file.objectKey.endsWith('.pdf'))) return json(404, { error: 'File not found.' });
     if (file.deletionStatus === 'deleting') return json(404, { error: 'File not found.' });
     const preview = url.searchParams.get('preview') === '1';
     await audit(user, preview ? 'file.preview-url-created' : 'file.download-url-created', applicationId ? 'agentApplication' : 'lead', applicationId || leadId, { fileId: String(fileId || ''), kind, preview });
