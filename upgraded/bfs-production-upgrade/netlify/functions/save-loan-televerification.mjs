@@ -195,7 +195,7 @@ export default async request => {
         ownerAgent = leadOwnerAgent.exists ? leadOwnerAgent.data() : {};
       }
 
-      const source = sourceSnapshotFor({ lead, ownerProfile, agentProfile: ownerAgent, leadId });
+      const source = existing?.sourceSnapshot || sourceSnapshotFor({ lead, ownerProfile, agentProfile: ownerAgent, leadId });
       const nextRevision = currentRevision + 1;
       const revisionRef = revisionsRef.doc('revision_' + String(nextRevision).padStart(6, '0'));
       const actorName = String(actorProfile.displayName || user.claims?.name || user.email || 'BFS user').slice(0, 100);
