@@ -191,3 +191,10 @@ test('normalizes existing BFS loan labels including LAP aliases', () => {
     ...base, loan:{product:'Home Loan',requestedAmount:200000},
   }, { leadLoan:'Personal Loan' }),/must match the lead loan product/);
 });
+
+test('incomplete completed-form validation is not treated as a revision conflict', () => {
+  assert.throws(
+    () => assertLoanTeleverificationComplete({}),
+    error => error?.status === 422 && error?.code === 'FORM_INCOMPLETE',
+  );
+});
