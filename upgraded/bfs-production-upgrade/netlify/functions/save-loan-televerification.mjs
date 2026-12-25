@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
-import {
-  assertCurrentStaffLeadMutation,
-} from './shared/access-control.mjs';
+import { assertCurrentStaffLeadMutation } from './shared/access-control.mjs';
 import { isAgentSuspended } from './shared/agent-access.mjs';
+import { withEffectiveStaffPermissions } from './shared/staff-role-permissions.mjs';
 import { normalizeLoanTeleverificationForm, LOAN_FORM_SCHEMA_VERSION } from './shared/loan-televerification.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, methodNotAllowed } from './shared/http.mjs';
@@ -27,16 +26,11 @@ async function readBody(request) {
   return body;
 }
 
-function can(user, permission) {
-  return user?.role === 'admin' || user?.role === 'agent' ||
-    user?.staffRole?.permissions?.[permission] === true;
-}
-
-function formChangedSections(previous = {}, next = {}) {
+function changedSections(previous = {}, next = {}) {
   const keys = new Set([...Object.keys(previous || {}), ...Object.keys(next || {})]);
-  return [...keys].filter(key => JSON.stringify(previous?.[key] ?? null) !== JSON.stringify(next?.[key] ?? null))
-    .filter(key => key !== 'postSanction' || true)
-    .slice(0, 20);
+  return [...keys].filter(key =>
+    JSON.stringify(previous?.[key] ?? null) !== JSON.stringify(next?.[key] ?? null)
+  ).slice(0, 20);
 }
 
 function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
@@ -48,9 +42,12 @@ function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
   const agentCode = submitterRole === 'agent' && typeof agentProfile?.agentId === 'string'
     ? agentProfile.agentId.slice(0, 80)
     : null;
-  const dateValue = lead.createdAt?.toDate?.() || (lead.createdAt instanceof Date ? lead.createdAt : null);
-  const loginDate = dateValue
-    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(dateValue)
+  const createdDate = lead.createdAt?.toDate?.()
+    || (lead.createdAt instanceof Date ? lead.createdAt : null);
+  const loginDate = createdDate
+    ? new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(createdDate)
     : '';
   const subSourceType = submitterRole === 'agent'
     ? (agentType === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)')
@@ -74,6 +71,11 @@ function assertCompletedForm(form) {
   }
 }
 
+function hasSensitiveOutcomeInput(value) {
+  return value && typeof value === 'object' && Object.values(value)
+    .some(item => item !== '' && item !== null && item !== undefined);
+}
+
 export default async request => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
 
@@ -85,7 +87,8 @@ export default async request => {
     const leadId = typeof body.leadId === 'string' ? body.leadId.trim() : '';
     const submissionId = typeof body.submissionId === 'string' ? body.submissionId.trim() : '';
     const expectedRevision = Number(body.expectedRevision);
-    const formStatus = body.formStatus === 'completed' ? 'completed' : body.formStatus === 'draft' ? 'draft' : '';
+    const formStatus = body.formStatus === 'completed' ? 'completed'
+      : body.formStatus === 'draft' ? 'draft' : '';
     if (!leadId || !SUBMISSION_ID_PATTERN.test(submissionId) ||
         !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || !formStatus ||
         !body.form || typeof body.form !== 'object' || Array.isArray(body.form)) {
@@ -99,27 +102,57 @@ export default async request => {
     const requestRef = db.collection('loanTeleverificationSubmissions').doc(
       createHash('sha256').update(user.uid + ':' + leadId + ':' + submissionId).digest('hex')
     );
-
-    const canOutcome = can(user, 'televerification.outcome_update');
-    const normalized = normalizeLoanTeleverificationForm(body.form, {
-      leadLoan: String((await leadRef.get()).data()?.loan || ''),
-      allowOutcome: canOutcome,
-    });
-    if (formStatus === 'completed') assertCompletedForm(normalized);
-
     const requestHash = createHash('sha256').update(JSON.stringify({
-      form: normalized, formStatus, expectedRevision,
+      form: body.form, formStatus, expectedRevision,
     })).digest('hex');
 
     const result = await db.runTransaction(async tx => {
-      const [leadSnap, currentSnap, requestSnap] = await Promise.all([
-        tx.get(leadRef), tx.get(currentRef), tx.get(requestRef),
+      const [leadSnap, currentSnap, requestSnap, staffAccessSnap, staffRoleSnap,
+        ownerMarkerSnap, ownerProfileSnap, ownerAgentSnap, actorProfileSnap] = await Promise.all([
+        tx.get(leadRef),
+        tx.get(currentRef),
+        tx.get(requestRef),
+        user.role === 'staff' ? tx.get(db.collection('staffAccess').doc(user.uid)) : Promise.resolve(null),
+        user.role === 'staff' ? tx.get(db.collection('staffRoles').doc(user.staffRoleId)) : Promise.resolve(null),
+        user.role === 'admin' ? tx.get(db.collection('settings').doc('adminBootstrap')) : Promise.resolve(null),
+        tx.get(db.collection('users').doc(user.role === 'agent' ? user.uid : '')),
+        tx.get(db.collection('agentProfiles').doc(user.role === 'agent' ? user.uid : '')),
+        tx.get(db.collection('users').doc(user.uid)),
       ]);
-      const lead = leadSnap.exists ? leadSnap.data() : null;
-      if (!lead) fail('Lead not found.', 404);
 
+      if (!leadSnap.exists) fail('Lead not found.', 404);
+      const lead = leadSnap.data();
       const existing = currentSnap.exists ? currentSnap.data() : null;
       const currentRevision = Number(existing?.revision || 0);
+      const isCreate = !existing;
+      const requiredPermission = isCreate ? 'televerification.create' : 'televerification.update';
+
+      if (user.role === 'admin') {
+        if (ownerMarkerSnap?.data()?.uid !== user.uid) {
+          fail('System Owner access changed. Sign in again.', 403);
+        }
+      } else if (user.role === 'staff') {
+        if (!staffAccessSnap?.exists || !staffRoleSnap?.exists) {
+          fail('Your staff access changed. Sign in again.', 403);
+        }
+        const liveRole = withEffectiveStaffPermissions({
+          id: staffRoleSnap.id, ...staffRoleSnap.data(),
+        });
+        assertCurrentStaffLeadMutation(
+          user, staffAccessSnap.data(), liveRole, lead, requiredPermission
+        );
+        if (hasSensitiveOutcomeInput(body.form.postSanction) &&
+            liveRole.permissions?.['televerification.outcome_update'] !== true) {
+          fail('Your role cannot update sanction and disbursement details.', 403);
+        }
+      } else if (user.role === 'agent') {
+        if (lead.ownerUid !== user.uid) fail('Agents can only update forms for their own leads.', 403);
+        const agentProfile = ownerAgentSnap?.exists ? ownerAgentSnap.data() : {};
+        const userProfile = ownerProfileSnap?.exists ? ownerProfileSnap.data() : {};
+        if (isAgentSuspended({ userProfile, agentProfile })) fail('This agent account is suspended.', 403);
+      } else {
+        fail('You do not have permission to save this form.', 403);
+      }
 
       if (requestSnap.exists) {
         const prior = requestSnap.data();
@@ -133,58 +166,36 @@ export default async request => {
         fail('This form was changed by another user. Reload the form before saving your changes.', 409);
       }
 
-      const isCreate = !existing;
-      const requiredPermission = isCreate ? 'televerification.create' : 'televerification.update';
-      if (!can(user, requiredPermission)) fail('Your role cannot ' + (isCreate ? 'create' : 'update') + ' this tele-verification form.', 403);
-
-      const [staffAccessSnap, staffRoleSnap, ownerMarkerSnap, ownerProfileSnap, ownerAgentSnap, actorProfileSnap] = await Promise.all([
-        user.role === 'staff' ? tx.get(db.collection('staffAccess').doc(user.uid)) : Promise.resolve(null),
-        user.role === 'staff' ? tx.get(db.collection('staffRoles').doc(user.staffRoleId)) : Promise.resolve(null),
-        user.role === 'admin' ? tx.get(db.collection('settings').doc('adminBootstrap')) : Promise.resolve(null),
-        lead.ownerUid ? tx.get(db.collection('users').doc(lead.ownerUid)) : Promise.resolve(null),
-        lead.ownerUid ? tx.get(db.collection('agentProfiles').doc(lead.ownerUid)) : Promise.resolve(null),
-        tx.get(db.collection('users').doc(user.uid)),
-      ]);
-
-      if (user.role === 'admin' && ownerMarkerSnap?.data()?.uid !== user.uid) {
-        fail('System Owner access changed. Sign in again.', 403);
+      const outcomeAllowed = user.role === 'admin' || user.role === 'agent' ||
+        (user.role === 'staff' && withEffectiveStaffPermissions({
+          id: staffRoleSnap.id, ...staffRoleSnap.data(),
+        }).permissions?.['televerification.outcome_update'] === true);
+      const normalized = normalizeLoanTeleverificationForm(body.form, {
+        leadLoan: String(lead.loan || ''),
+        allowOutcome: outcomeAllowed,
+      });
+      if (!outcomeAllowed && existing?.form?.postSanction) {
+        normalized.postSanction = existing.form.postSanction;
       }
-      if (user.role === 'staff') {
-        if (!staffAccessSnap?.exists || !staffRoleSnap?.exists) {
-          fail('Your staff access changed. Sign in again.', 403);
-        }
-        assertCurrentStaffLeadMutation(
-          user,
-          staffAccessSnap.data(),
-          { id: staffRoleSnap.id, ...staffRoleSnap.data() },
-          lead,
-          requiredPermission,
-        );
-        if (canOutcome && Object.keys(normalized.postSanction || {}).length === 0 &&
-            Object.values(body.form.postSanction || {}).some(value => value !== '' && value !== null && value !== undefined)) {
-          fail('Your role cannot update sanction and disbursement details.', 403);
-        }
-      } else if (user.role === 'agent') {
-        if (lead.ownerUid !== user.uid) fail('Agents can only update forms for their own leads.', 403);
-        const ownerProfile = ownerProfileSnap?.exists ? ownerProfileSnap.data() : {};
-        const ownerAgent = ownerAgentSnap?.exists ? ownerAgentSnap.data() : {};
-        if (isAgentSuspended({ userProfile: ownerProfile, agentProfile: ownerAgent })) {
-          fail('This agent account is suspended.', 403);
-        }
-      }
+      if (formStatus === 'completed') assertCompletedForm(normalized);
 
       const actorProfile = actorProfileSnap?.exists ? actorProfileSnap.data() : {};
-      const ownerProfile = ownerProfileSnap?.exists ? ownerProfileSnap.data() : {};
-      const ownerAgent = ownerAgentSnap?.exists ? ownerAgentSnap.data() : {};
+      const ownerProfile = user.role === 'agent'
+        ? (ownerProfileSnap?.exists ? ownerProfileSnap.data() : {})
+        : (lead.ownerUid && lead.ownerUid !== user.uid
+          ? (await tx.get(db.collection('users').doc(lead.ownerUid))).data() || {}
+          : actorProfile);
+      const ownerAgent = user.role === 'agent'
+        ? (ownerAgentSnap?.exists ? ownerAgentSnap.data() : {})
+        : (lead.ownerUid
+          ? (lead.ownerUid === user.uid ? {} : (await tx.get(db.collection('agentProfiles').doc(lead.ownerUid))).data() || {})
+          : {});
       const source = sourceSnapshotFor({ lead, ownerProfile, agentProfile: ownerAgent, leadId });
       const nextRevision = currentRevision + 1;
-      const revisionId = 'revision_' + String(nextRevision).padStart(6, '0');
-      const revisionRef = revisionsRef.doc(revisionId);
+      const revisionRef = revisionsRef.doc('revision_' + String(nextRevision).padStart(6, '0'));
       const actorName = String(actorProfile.displayName || user.claims?.name || user.email || 'BFS user').slice(0, 100);
       const createdAt = FieldValue.serverTimestamp();
-      const priorForm = existing?.form || {};
-      const changedFields = formChangedSections(priorForm, normalized);
-
+      const changedFields = changedSections(existing?.form || {}, normalized);
       const record = {
         recordType: 'current',
         leadId,
@@ -193,12 +204,7 @@ export default async request => {
         formStatus,
         form: normalized,
         sourceSnapshot: source,
-        verifier: {
-          uid: user.uid,
-          name: actorName,
-          email: user.email || '',
-          role: user.role,
-        },
+        verifier: { uid: user.uid, name: actorName, email: user.email || '', role: user.role },
         createdAt: existing?.createdAt || createdAt,
         updatedAt: createdAt,
         updatedByUid: user.uid,
@@ -223,12 +229,8 @@ export default async request => {
       else tx.create(currentRef, record);
       tx.create(revisionRef, revisionRecord);
       tx.create(requestRef, {
-        uid: user.uid,
-        leadId,
-        requestHash,
-        revision: nextRevision,
-        formStatus,
-        createdAt,
+        uid: user.uid, leadId, requestHash,
+        revision: nextRevision, formStatus, createdAt,
       });
       tx.create(auditRef, {
         actorUid: user.uid,
