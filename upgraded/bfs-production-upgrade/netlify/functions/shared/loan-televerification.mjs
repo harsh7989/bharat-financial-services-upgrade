@@ -134,13 +134,11 @@ export function normalizeLoanTeleverificationForm(input, {
   }
   const employmentType = choice(employment.type, EMPLOYMENT_TYPES, 'employment type');
   const callOutcome = choice(call.outcome, TELEPHONE_CALL_OUTCOMES, 'call outcome');
-  const documentsProvided = Array.isArray(root.documentsProvided) ? [...new Set(root.documentsProvided.map(value =>
-    choice(value, DOCUMENT_TYPES, 'document type')
-  ))].filter(Boolean) : [];
+  if (root.documentsProvided !== undefined && (!Array.isArray(root.documentsProvided) || root.documentsProvided.length > DOCUMENT_TYPES.length)) {\n    throw Object.assign(new Error('Invalid document checklist.'), { status: 400 });\n  }\n  const documentsProvided = Array.isArray(root.documentsProvided) ? [...new Set(root.documentsProvided.map(value =>\n    choice(value, DOCUMENT_TYPES, 'document type')\n  ))].filter(Boolean) : [];
   if (documentsProvided.length > DOCUMENT_TYPES.length) {
     throw Object.assign(new Error('Too many document types were selected.'), { status: 400 });
   }
-  const references = Array.isArray(root.references) ? root.references.slice(0, 2).map((item, index) => {
+  if (Array.isArray(root.references) && root.references.length > 2) {\n    throw Object.assign(new Error('At most two references may be recorded.'), { status: 400 });\n  }\n  const references = Array.isArray(root.references) ? root.references.map((item, index) => {
     const ref = object(item, 'Reference ' + (index + 1));
     assertKeys(ref, ALLOWED_KEYS.reference, 'reference');
     return {
@@ -152,7 +150,7 @@ export function normalizeLoanTeleverificationForm(input, {
   if (root.references !== undefined && !Array.isArray(root.references)) {
     throw Object.assign(new Error('References must be a list.'), { status: 400 });
   }
-  if (references.length > 2) throw Object.assign(new Error('At most two references may be recorded.'), { status: 400; });
+  if (references.length > 2) throw Object.assign(new Error('At most two references may be recorded.'), { status: 400 });
   const nominee = object(root.nominee, 'Nominee');
   assertKeys(nominee, ALLOWED_KEYS.nominee, 'nominee');
   const genderValues = ['male','female','third_gender','prefer_not_to_say'];
