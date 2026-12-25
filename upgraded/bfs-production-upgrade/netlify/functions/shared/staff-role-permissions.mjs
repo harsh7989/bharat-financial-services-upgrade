@@ -8,6 +8,7 @@ const BUILT_IN_PERMISSION_GRANTS = Object.freeze({
   sales_manager: Object.freeze(['televerification.read','televerification.create','televerification.update','televerification.export']),
   verification_officer: Object.freeze(['televerification.read','televerification.create','televerification.update','televerification.export']),
   auditor: Object.freeze(['televerification.read']),
+  telecaller: Object.freeze(['televerification.read','televerification.create','televerification.update','televerification.export']),
 });
 
 /**
