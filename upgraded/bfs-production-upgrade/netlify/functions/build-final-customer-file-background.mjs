@@ -218,7 +218,8 @@ function addLoanTeleverificationSection(pdf, current, bold, regular, muted) {
   row('Form reference', source.formReference);
   row('Lead reference', current.leadId);
   row('Source type', source.sourceType);
-  row('Programme / sub-source', source.subSourceType);
+  row('Programme', source.programme);
+  row('Sub-source', source.subSourceType);
   row('Sourcing representative', source.submitterName);
   row('Agent code', source.agentCode || 'Not applicable for BFS-created lead');
   row('Login date (IST)', source.loginDate);
