@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { db, FieldValue } from './shared/admin.mjs';
-import { wrapPdfText } from './shared/pdf-layout.mjs';
+import { wrapPdfText, paginatePdfColumns } from './shared/pdf-layout.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertStaffLeadAccess } from './shared/access-control.mjs';
 import { staffAuthTimeIsFresh } from './shared/staff-session.mjs';
@@ -21,8 +21,7 @@ const safeText = value => String(value ?? 'Not provided')
   .replace(/[\u201C\u201D]/g, '"')
   .replace(/[\u2013\u2014]/g, '-')
   .replace(/[^\u0000-\u00FF]/g, '?')
-  .replace(/[\r\n]+/g, ' ')
-  .slice(0, 500);
+  .replace(/[\r\n]+/g, ' ');
 
 function formatDate(value) {
   if (!value) return 'Not provided';
@@ -85,17 +84,23 @@ function createRenderer(pdf, regular, bold) {
     const valueWidth = PAGE_W - MARGIN * 2 - labelWidth - columnGap;
     const labelLines = wrapPdfText(labelText, bold, 8.5, labelWidth);
     const valueLines = wrapPdfText(valueText, regular, 8.5, valueWidth);
-    const lineCount = Math.max(1, labelLines.length, valueLines.length);
-    const needed = Math.max(17, lineCount * 12 + 5);
-    ensure(needed);
-    labelLines.forEach((line, index) => page.drawText(line, {
-      x: MARGIN, y: y - (index * 12), font: bold, size: 8.5, color: muted,
-    }));
-    valueLines.forEach((line, index) => page.drawText(line, {
-      x: MARGIN + labelWidth + columnGap, y: y - (index * 12),
-      font: regular, size: 8.5, color: rgb(0.12,0.15,0.19),
-    }));
-    y -= needed;
+    const freshPageLines = Math.floor((PAGE_H - 132 - MARGIN - 5) / 12);
+    const pageChunks = paginatePdfColumns(labelLines, valueLines, freshPageLines);
+    const availableLines = Math.max(0, Math.floor((y - MARGIN - 5) / 12));
+
+    if (pageChunks.length > 1 || pageChunks[0].lineCount > availableLines) newPage();
+
+    pageChunks.forEach((chunk, chunkIndex) => {
+      if (chunkIndex > 0) newPage();
+      chunk.labelLines.forEach((line, index) => page.drawText(line, {
+        x: MARGIN, y: y - (index * 12), font: bold, size: 8.5, color: muted,
+      }));
+      chunk.valueLines.forEach((line, index) => page.drawText(line, {
+        x: MARGIN + labelWidth + columnGap, y: y - (index * 12),
+        font: regular, size: 8.5, color: rgb(0.12,0.15,0.19),
+      }));
+      y -= Math.max(17, chunk.lineCount * 12 + 5);
+    });
   }
 
   function note(text) {
