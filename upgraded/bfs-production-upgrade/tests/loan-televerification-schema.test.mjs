@@ -55,7 +55,7 @@ test('enforces conditional employment enums and bounded numerical values',()=>{
 });
 
 test('protects sanction/disbursement fields behind a separate permission',()=>{
- const input={...base,postSanction:{approvedAmount:200000,disbursedAmount:180000}};
+ const input={...base,postSanction:{approvedAmount:200000,disbursedAmount:180000,disbursementDate:'2026-12-20'}};
  assert.throws(()=>normalizeLoanTeleverificationForm(input),/require separate permission/);
  const result=normalizeLoanTeleverificationForm(input,{allowOutcome:true});
  assert.equal(result.postSanction.approvedAmount,200000);
