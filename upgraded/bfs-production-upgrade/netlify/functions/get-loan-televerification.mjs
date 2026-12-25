@@ -57,6 +57,7 @@ export default async request => {
       : '';
     const source = {
       sourceType: 'Bharat Financial Services',
+      programme: agentTypeLabel(agentType),
       subSourceType: submittedByRole === 'agent'
         ? agentTypeLabel(agentType)
         : submittedByRole === 'staff' ? 'BFS Staff' : 'Direct / BFS Administrator',
