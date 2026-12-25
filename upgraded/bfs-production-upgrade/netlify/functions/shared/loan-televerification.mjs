@@ -314,3 +314,38 @@ export function normalizeLoanTeleverificationForm(input, {
     } : {},
   };
 }
+
+
+export function assertLoanTeleverificationComplete(form) {
+  const fail = message => {
+    throw Object.assign(new Error(message), { status: 409 });
+  };
+  if (!form?.applicant?.name || !form?.applicant?.dateOfBirth || !form?.applicant?.gender) {
+    fail('Complete the applicant name, date of birth and gender before marking the form complete.');
+  }
+  if (!form?.contact?.primaryMobile) {
+    fail('A verified primary mobile number is required before completing the form.');
+  }
+  if (!form?.address?.line1 || !form?.address?.pinCode || !form?.address?.city || !form?.address?.state) {
+    fail('Complete the customer residential address, PIN code, city and state before completing the form.');
+  }
+  if (!form?.employment?.type || !form?.employment?.organisation) {
+    fail('Complete the customer occupation type and organisation/business details.');
+  }
+  const hasIncome = Number(form.employment.netMonthlyIncome) > 0 || Number(form.employment.lastYearItrAmount) > 0;
+  if (!hasIncome) fail('Enter net monthly income or the last financial year ITR amount.');
+  if (form.employment.type === 'self_employed') {
+    if (!form.employment.natureOfWork || !form.employment.industryType) {
+      fail('Complete the nature of business and industry type for a self-employed applicant.');
+    }
+  } else if (!form.employment.designation || !form.employment.natureOfWork) {
+    fail('Complete the designation and nature of work for a salaried applicant.');
+  }
+  if (!form?.loan?.product || !(Number(form.loan.requestedAmount) > 0) || !form.loan.purpose) {
+    fail('Complete the loan product, customer-requested amount and purpose.');
+  }
+  if (form.call?.outcome !== 'connected' || form.call?.customerConfirmed !== true) {
+    fail('A completed tele-verification requires a connected call and customer confirmation. Save this attempt as a draft otherwise.');
+  }
+  return true;
+}
