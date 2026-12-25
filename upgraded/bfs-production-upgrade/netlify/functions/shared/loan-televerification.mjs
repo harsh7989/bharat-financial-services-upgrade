@@ -167,7 +167,7 @@ export function normalizeLoanTeleverificationForm(input, {
     ['used vehicle loan', 'Used Car Loan'],
   ]);
   const canonicalProduct = value => {
-    const raw = text(value, 80, 'loan product').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const raw = text(value, 80, 'loan product').replace(/\s+/g, ' ').trim().toLowerCase();
     return LOAN_PRODUCTS.find(item => item.toLowerCase() === raw) || productAliases.get(raw) || '';
   };
   const rawProduct = loan.product || leadLoan;
