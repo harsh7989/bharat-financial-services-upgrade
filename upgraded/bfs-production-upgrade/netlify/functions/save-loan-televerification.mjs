@@ -4,6 +4,7 @@ import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertCurrentStaffLeadMutation } from './shared/access-control.mjs';
 import { isAgentSuspended } from './shared/agent-access.mjs';
 import { withEffectiveStaffPermissions } from './shared/staff-role-permissions.mjs';
+import { normalizeAgentType, agentTypeLabel } from './shared/agent-types.mjs';
 import { normalizeLoanTeleverificationForm, assertLoanTeleverificationComplete, LOAN_FORM_SCHEMA_VERSION } from './shared/loan-televerification.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, methodNotAllowed } from './shared/http.mjs';
@@ -35,7 +36,7 @@ function changedSections(previous = {}, next = {}) {
 
 function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
   const submitterRole = String(lead.submittedByRole || ownerProfile?.role || 'admin');
-  const agentType = lead.agentType === 'sales' ? 'sales' : 'csc';
+  const agentType = normalizeAgentType(lead.agentType);
   const submitterName = String(
     agentProfile?.displayName || ownerProfile?.displayName || lead.submittedBy || 'BFS team member'
   ).slice(0, 100);
@@ -51,7 +52,7 @@ function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
       }).format(createdDate)
     : '';
   const subSourceType = submitterRole === 'agent'
-    ? (agentType === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)')
+    ? agentTypeLabel(agentType)
     : submitterRole === 'staff' ? 'BFS Staff' : 'Direct / BFS Administrator';
   return {
     sourceType: 'Bharat Financial Services',
