@@ -273,6 +273,7 @@ export default async request => {
   let objectKey = '';
   let reservedBytes = 0;
   let uploaded = false;
+  let storageReserved = false;
 
   try {
     const user = await requireUser(request, ['admin','agent','staff']);
@@ -316,6 +317,7 @@ export default async request => {
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
     });
+    storageReserved = true;
 
     await putObject(objectKey, bytes, 'application/pdf');
     uploaded = true;
@@ -384,7 +386,7 @@ export default async request => {
   } catch (error) {
     console.error('generate-loan-televerification-pdf', error);
     if (uploaded && objectKey) await deleteObject(objectKey).catch(() => {});
-    if (reservedBytes) {
+    if (storageReserved && reservedBytes) {
       await db.runTransaction(async tx => {
         const ref = db.collection('settings').doc('r2Storage');
         const snap = await tx.get(ref);
