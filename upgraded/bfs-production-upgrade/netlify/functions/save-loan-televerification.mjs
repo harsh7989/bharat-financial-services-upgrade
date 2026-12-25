@@ -71,15 +71,21 @@ function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
 function fieldProvenanceFor(lead, form, source) {
   const provenance = {};
   const assign = (path, origin) => { provenance[path] = origin; };
-  if (lead.name) assign('applicant.name', 'lead_prefilled');
-  if (lead.mobile) assign('contact.primaryMobile', 'lead_prefilled');
-  if (lead.alt) assign('contact.alternateMobile', 'lead_prefilled');
-  if (lead.city) assign('address.city', 'lead_prefilled');
-  if (lead.state) assign('address.state', 'lead_prefilled');
-  if (lead.employment) assign('employment.type', 'lead_prefilled');
-  if (Number(lead.income) > 0) assign('employment.netMonthlyIncome', 'lead_prefilled');
-  if (lead.loan) assign('loan.product', 'lead_prefilled');
-  if (Number(lead.amount) > 0) assign('loan.requestedAmount', 'lead_prefilled');
+  const markPrefill = (path, leadValue, formValue) => {
+    if (leadValue === undefined || leadValue === null || leadValue === '') return;
+    assign(path, String(leadValue).trim() === String(formValue ?? '').trim()
+      ? 'lead_prefilled'
+      : 'verifier_corrected');
+  };
+  markPrefill('applicant.name', lead.name, form.applicant?.name);
+  markPrefill('contact.primaryMobile', lead.mobile, form.contact?.primaryMobile);
+  markPrefill('contact.alternateMobile', lead.alt, form.contact?.alternateMobile);
+  markPrefill('address.city', lead.city, form.address?.city);
+  markPrefill('address.state', lead.state, form.address?.state);
+  markPrefill('employment.type', lead.employment, form.employment?.type);
+  markPrefill('employment.netMonthlyIncome', Number(lead.income) > 0 ? Number(lead.income) : '', form.employment?.netMonthlyIncome);
+  markPrefill('loan.product', lead.loan, form.loan?.product);
+  markPrefill('loan.requestedAmount', Number(lead.amount) > 0 ? Number(lead.amount) : '', form.loan?.requestedAmount);
   for (const section of ['applicant','contact','address','employment','loan','bank','kyc','references','nominee','manager','documentsProvided','call']) {
     const value = form[section];
     if (value && typeof value === 'object' && !Array.isArray(value)) {
