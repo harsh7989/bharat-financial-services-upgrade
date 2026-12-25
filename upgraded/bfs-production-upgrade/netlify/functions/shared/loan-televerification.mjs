@@ -146,7 +146,7 @@ export function normalizeLoanTeleverificationForm(input, {
   }
 
   const product = choice(loan.product || leadLoan, LOAN_PRODUCTS, 'loan product');
-  if (leadLoan && product && product !== leadLoan) {
+  if (leadLoan && product && product.toLowerCase() !== String(leadLoan).trim().toLowerCase()) {
     fail('The form loan product must match the lead loan product.', 409);
   }
   const employmentType = choice(employment.type, EMPLOYMENT_TYPES, 'employment type');
