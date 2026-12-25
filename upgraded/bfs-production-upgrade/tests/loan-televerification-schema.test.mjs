@@ -176,3 +176,18 @@ test('completed form requires explicit customer consent to continue', () => {
   assert.throws(()=>assertLoanTeleverificationComplete(complete),/customer consent to continue/);
   assert.equal(assertLoanTeleverificationComplete({...complete,call:{...complete.call,customerConsent:true}}),true);
 });
+
+
+test('normalizes existing BFS loan labels including LAP aliases', () => {
+  const lap = normalizeLoanTeleverificationForm({
+    ...base, loan:{product:'LAP',requestedAmount:500000},
+  }, { leadLoan:'Loan Against Property' });
+  assert.equal(lap.loan.product,'Loan Against Property');
+  const caseVariant = normalizeLoanTeleverificationForm({
+    ...base, loan:{product:'personal loan',requestedAmount:200000},
+  }, { leadLoan:'Personal Loan' });
+  assert.equal(caseVariant.loan.product,'Personal Loan');
+  assert.throws(() => normalizeLoanTeleverificationForm({
+    ...base, loan:{product:'Home Loan',requestedAmount:200000},
+  }, { leadLoan:'Personal Loan' }),/must match the lead loan product/);
+});
