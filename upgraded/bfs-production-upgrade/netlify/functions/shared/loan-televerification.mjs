@@ -209,7 +209,11 @@ export function normalizeLoanTeleverificationForm(input, {
       name: text(applicant.name, 100, 'Applicant name'),
       fatherOrSpouseName: text(applicant.fatherOrSpouseName, 100, 'Father/spouse name'),
       motherName: text(applicant.motherName, 100, 'Mother name'),
-      dateOfBirth: (() => {\n        const value = date(applicant.dateOfBirth, 'Date of birth');\n        if (value && value > new Date().toISOString().slice(0, 10)) fail('Date of birth cannot be in the future.');\n        return value;\n      })(),
+      dateOfBirth: (() => {
+        const value = date(applicant.dateOfBirth, 'Date of birth');
+        if (value && value > new Date().toISOString().slice(0, 10)) fail('Date of birth cannot be in the future.');
+        return value;
+      })(),
       gender: choice(applicant.gender, genderValues, 'gender'),
       dependents: number(applicant.dependents, 30, 'Dependants', true),
       maritalStatus: choice(applicant.maritalStatus, maritalValues, 'marital status'),
