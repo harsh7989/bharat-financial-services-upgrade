@@ -266,6 +266,7 @@ function assertCurrentStaffExport(user, access, role, lead) {
     throw Object.assign(new Error('Your current staff session or export permission is no longer valid.'), { status: 403 });
   }
   assertStaffLeadAccess({ ...user, staffRole: effectiveRole }, lead, 'televerification.export');
+  return effectiveRole;
 }
 
 export default async request => {
@@ -291,12 +292,15 @@ export default async request => {
     const current = currentSnap.data();
     if (current.formStatus !== 'completed') return json(409, { error: 'Complete and save the telephone verification form before exporting its PDF.' });
 
+    const canSeeOutcome = user.role === 'admin' || (user.role === 'staff' && user.staffRole?.permissions?.['televerification.outcome_update'] === true);
+    const outcomeIncluded = canSeeOutcome && Object.values(current.form?.postSanction || {}).some(value => value !== '' && value !== null && value !== undefined);
+    const visibleCurrent = canSeeOutcome ? current : { ...current, form: { ...(current.form || {}), postSanction: {} } };
     const pdf = await PDFDocument.create();
     const regular = await pdf.embedFont(StandardFonts.Helvetica);
     const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
     const renderer = createRenderer(pdf, regular, bold);
     renderer.newPage();
-    addFormSections(renderer, current);
+    addFormSections(renderer, visibleCurrent);
     const bytes = Buffer.from(await pdf.save({ useObjectStreams: true }));
     if (bytes.length > 8 * 1024 * 1024) return json(413, { error: 'The generated form is too large to store safely.' });
 
@@ -339,7 +343,10 @@ export default async request => {
       if (user.role === 'admin') {
         if (ownerSnap?.data()?.uid !== user.uid) throw Object.assign(new Error('System Owner access changed. Sign in again.'), { status: 403 });
       } else if (user.role === 'staff') {
-        assertCurrentStaffExport(user, accessSnap?.data(), roleSnap?.exists ? { id: roleSnap.id, ...roleSnap.data() } : null, freshLead.data());
+        const liveRole = assertCurrentStaffExport(user, accessSnap?.data(), roleSnap?.exists ? { id: roleSnap.id, ...roleSnap.data() } : null, freshLead.data());
+        if (outcomeIncluded && liveRole.permissions?.['televerification.outcome_update'] !== true) {
+          throw Object.assign(new Error('Your sanction/disbursement permission changed. Refresh before exporting.'), { status: 403 });
+        }
       } else if (user.role === 'agent') {
         const [profileSnap, agentSnap] = await Promise.all([
           tx.get(db.collection('users').doc(user.uid)),
@@ -385,8 +392,12 @@ export default async request => {
     return json(201, { ok: true, fileId, revision: current.revision, fileName: `${leadId}-Telephone-Verification-Form.pdf` });
   } catch (error) {
     console.error('generate-loan-televerification-pdf', error);
-    if (uploaded && objectKey) await deleteObject(objectKey).catch(() => {});
-    if (storageReserved && reservedBytes) {
+    let objectRemoved = !uploaded;
+    if (uploaded && objectKey) {
+      try { await deleteObject(objectKey); objectRemoved = true; }
+      catch (cleanupError) { console.error('tele-verification PDF cleanup failed; storage reservation retained', cleanupError); }
+    }
+    if (storageReserved && reservedBytes && objectRemoved) {
       await db.runTransaction(async tx => {
         const ref = db.collection('settings').doc('r2Storage');
         const snap = await tx.get(ref);
