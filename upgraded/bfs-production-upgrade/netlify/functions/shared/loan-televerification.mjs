@@ -56,7 +56,7 @@ function assertKeys(value, allowed, name) {
 function text(value, max, name) {
   if (value === undefined || value === null || value === '') return '';
   if (typeof value !== 'string' && typeof value !== 'number') fail(name + ' must be text.');
-  const result = String(value).replace(/[\\u0000-\\u001F\\u007F]/g, ' ').trim();
+  const result = String(value).replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
   if (result.length > max) fail(name + ' is too long.');
   return result;
 }
@@ -78,14 +78,14 @@ function choice(value, allowed, name) {
 
 function mobile(value, name) {
   const result = text(value, 10, name);
-  if (result && !/^[6-9]\\d{9}$/.test(result)) fail(name + ' must be a valid 10-digit Indian mobile number.');
+  if (result && !/^[6-9]\d{9}$/.test(result)) fail(name + ' must be a valid 10-digit Indian mobile number.');
   return result;
 }
 
 function date(value, name) {
   const result = text(value, 10, name);
   if (!result) return '';
-  const match = result.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  const match = result.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const valid = match && new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
     .toISOString().slice(0, 10) === result;
   if (!valid) fail(name + ' must be a valid calendar date.');
@@ -100,13 +100,13 @@ function lastFour(value, name) {
 
 function digitsLastFour(value, name) {
   const result = text(value, 4, name);
-  if (result && !/^\\d{4}$/.test(result)) fail(name + ' must contain exactly four digits.');
+  if (result && !/^\d{4}$/.test(result)) fail(name + ' must contain exactly four digits.');
   return result;
 }
 
 function email(value, name) {
   const result = text(value, 160, name).toLowerCase();
-  if (result && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(result)) fail(name + ' is not a valid email address.');
+  if (result && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result)) fail(name + ' is not a valid email address.');
   return result;
 }
 
@@ -188,9 +188,9 @@ export function normalizeLoanTeleverificationForm(input, {
   const ifsc = text(bank.ifsc, 11, 'IFSC').toUpperCase();
   if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) fail('Enter a valid 11-character IFSC code.');
   const pinCode = text(address.pinCode, 6, 'PIN code');
-  if (pinCode && !/^\\d{6}$/.test(pinCode)) fail('PIN code must contain six digits.');
+  if (pinCode && !/^\d{6}$/.test(pinCode)) fail('PIN code must contain six digits.');
   const employmentPinCode = text(employment.officePinCode, 6, 'Office PIN code');
-  if (employmentPinCode && !/^\\d{6}$/.test(employmentPinCode)) fail('Office PIN code must contain six digits.');
+  if (employmentPinCode && !/^\d{6}$/.test(employmentPinCode)) fail('Office PIN code must contain six digits.');
 
   const approvedAmount = number(postSanction.approvedAmount, 100000000, 'Approved amount');
   const disbursedAmount = number(postSanction.disbursedAmount, 100000000, 'Disbursed amount');
