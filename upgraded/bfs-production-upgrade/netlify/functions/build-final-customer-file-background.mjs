@@ -300,6 +300,10 @@ async function generate(leadId, jobId, actor, options = {}) {
       : Promise.resolve(null),
   ]);
   if (!leadSnap.exists) throw new Error('Lead not found.');
+  if (options.includeLoanTeleverification &&
+      (!televerificationSnap?.exists || televerificationSnap.data()?.formStatus !== 'completed')) {
+    throw Object.assign(new Error('Complete and save the structured loan tele-verification form before including it in the final customer PDF.'), { status: 409 });
+  }
   const lead = leadSnap.data();
   const docs = docsSnap.docs.map(d=>({id:d.id,...d.data()}));
   const images = imagesSnap.docs.map(d=>({id:d.id,...d.data()}));
