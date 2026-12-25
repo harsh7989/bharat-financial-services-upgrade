@@ -13,7 +13,7 @@ const emptyForm = () => ({
   contact:{primaryMobile:'',alternateMobile:'',email:'',landlineHome:'',landlineOffice:'',whatsapp:''},
   address:{line1:'',landmark:'',pinCode:'',city:'',district:'',state:'',yearsCurrentAddress:'',yearsCurrentCity:'',isPermanent:false},
   employment:{type:'',organisation:'',organisationType:'',officeAddress:'',officeLandmark:'',officePinCode:'',officeCity:'',officeDistrict:'',officeState:'',officialPhone:'',officialEmail:'',designation:'',natureOfWork:'',industryType:'',totalExperienceYears:'',currentTenureYears:'',netMonthlyIncome:'',lastYearItrAmount:''},
-  loan:{product:'',schemeName:'',requestedAmount:'',requestedTenureMonths:'',purpose:'',estimatedEmi:'',repaymentMode:'',productDetails:{propertyPurpose:'',propertyType:'',propertyAddress:'',propertyValue:'',ownContribution:'',sellerOrBuilder:'',existingPropertyLoan:'',vehicleMake:'',vehicleModel:'',vehicleVariant:'',vehicleYear:'',vehicleRegistrationLast4:'',dealerName:'',onRoadPrice:'',downPayment:'',usedVehicleValuation:'',sellerName:''}},
+  loan:{product:'',schemeName:'',requestedAmount:'',offeredAmount:'',offeredTenureMonths:'',requestedTenureMonths:'',purpose:'',estimatedEmi:'',repaymentMode:'',productDetails:{propertyPurpose:'',propertyType:'',propertyAddress:'',propertyValue:'',ownContribution:'',sellerOrBuilder:'',existingPropertyLoan:'',vehicleMake:'',vehicleModel:'',vehicleVariant:'',vehicleYear:'',vehicleRegistrationLast4:'',dealerName:'',onRoadPrice:'',downPayment:'',usedVehicleValuation:'',sellerName:''}},
   bank:{bankName:'',branchName:'',ifsc:'',accountHolderName:'',accountLast4:''},
   kyc:{panLast4:'',identityProofType:'',identityNumberLast4:''},
   references:[],
@@ -180,10 +180,12 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
       {renderField('Last financial year ITR amount','employment.lastYearItrAmount','number',{min:0,max:100000000})}
     </div></div>
 
-    <div className="ltv-section"><h4>4. Loan requirement <small>Requested, sanctioned and disbursed values remain distinct</small></h4><div className="ltv-grid">
+    <div className="ltv-section"><h4>4. Loan requirement <small>Customer request, indicative offer, lender sanction and actual disbursal remain separate</small></h4><div className="ltv-grid">
       {renderField('Loan product · from lead','loan.product','text',{choices:PRODUCTS.map(x=>[x,x]),disabled:true})}
       {renderField('Scheme / programme','loan.schemeName')}
-      {renderField('Requested loan amount','loan.requestedAmount','number',{min:0,max:100000000})}
+      {renderField('Requested loan amount · customer stated','loan.requestedAmount','number',{min:0,max:100000000})}
+      {renderField('Offered / discussed amount · indicative only','loan.offeredAmount','number',{min:0,max:100000000})}
+      {renderField('Offered / discussed tenure (months)','loan.offeredTenureMonths','number',{min:1,max:600})}
       {renderField('Requested tenure (months)','loan.requestedTenureMonths','number',{min:1,max:600})}
       {renderField('Purpose of loan','loan.purpose')}
       {renderField('Estimated EMI · indicative','loan.estimatedEmi','number',{min:0,max:100000000})}
@@ -260,7 +262,7 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
       {renderField('Outcome reported by','postSanction.reportedBy')}
     </div></div>}
 
-    <div className="ltv-notice"><ShieldCheck size={16}/><span>Internal BFS record only. Not a lender sanction letter, lender-issued KFS, agreement or guarantee of approval. Do not enter full Aadhaar, full PAN or full bank account numbers.</span></div>
+    <div className="ltv-notice"><ShieldCheck size={16}/><span>Internal BFS record only. An indicative offer is not a lender commitment. This is not a lender sanction letter, lender-issued KFS, agreement or guarantee of approval. Do not enter full Aadhaar, full PAN or full bank account numbers.</span></div>
     <div className="ltv-actions">
       {!readOnly&&<><button type="button" className="ltv-secondary" disabled={saving} onClick={()=>save('draft')}><Save size={14}/>{saving?'Saving…':'Save draft'}</button><button type="button" className="ltv-primary" disabled={saving} onClick={()=>save('completed')}><ShieldCheck size={14}/>{saving?'Saving…':'Mark form complete'}</button></>}
       {permissions.canExport&&current?.formStatus==='completed'&&<button type="button" className="ltv-secondary" disabled={exporting} onClick={generatePdf}><Download size={14}/>{exporting?'Preparing PDF…':'Generate standalone form PDF'}</button>}
