@@ -155,6 +155,7 @@ test('final customer PDF includes the form only when explicitly selected and bef
   assert.match(source, /options\.includeLoanTeleverification\s*\?\s*leadRef\.collection\('loanTeleverification'\)/);
   assert.ok(source.indexOf('if (options.includeLoanTeleverification)') < source.indexOf('// Document index includes unsupported/missing entries'));
   assert.match(source, /loanTeleverificationIncluded:Boolean\(options\.includeLoanTeleverification\)/);
+  assert.match(source, /Complete and save the structured loan tele-verification form before including it/);
 });
 
 test('first visit photograph shares the Visit Photographs page with its heading', async () => {
@@ -162,5 +163,26 @@ test('first visit photograph shares the Visit Photographs page with its heading'
   assert.match(source, /page=addSectionTitle\(pdf,'ADMIN VISIT PHOTOGRAPHS',bold\)/);
   assert.match(source, /const isFirstVisitImage = firstVisitImage;/);
   assert.match(source, /if \(!isFirstVisitImage\) \{\s*page=pdf\.addPage/);
-  assert.match(source, /const maxH=PAGE_H-245/);
+  assert.match(source, /let imageTop = isFirstVisitImage \? y : PAGE_H-78;/);
+  assert.match(source, /const maxH=Math\.max\(180,imageTop-MARGIN-15\)/);
+});
+
+
+test('read-only users do not receive standalone PDF metadata from the form reader', async () => {
+  const source = await readFile(new URL('../netlify/functions/get-loan-televerification.mjs', import.meta.url), 'utf8');
+  assert.match(source, /televerification\.export/);
+  assert.match(source, /Promise\.resolve\(null\)/);
+  assert.match(source, /const pdfs = \(pdfsSnap\?\.docs \|\| \[\]\)\.map/);
+});
+
+test('offered, sanctioned and disbursed values remain separate from the requested amount', async () => {
+  const schema = await readFile(new URL('../netlify/functions/shared/loan-televerification.mjs', import.meta.url), 'utf8');
+  const standalone = await readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8');
+  const finalPdf = await readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8');
+  assert.match(schema, /offeredAmount/);
+  assert.match(schema, /offeredTenureMonths/);
+  assert.match(standalone, /Offered \/ discussed amount — indicative only/);
+  assert.match(standalone, /Approved \/ sanctioned amount/);
+  assert.match(standalone, /Actually disbursed amount/);
+  assert.match(finalPdf, /Offered \/ discussed amount — indicative only/);
 });
