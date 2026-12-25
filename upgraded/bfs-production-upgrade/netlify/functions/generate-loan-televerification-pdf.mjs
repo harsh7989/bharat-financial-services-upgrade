@@ -285,7 +285,8 @@ export default async request => {
     const body = await parseJson(request);
     const leadId = typeof body?.leadId === 'string' ? body.leadId.trim() : '';
     if (!leadId) return json(400, { error: 'Lead ID is required.' });
-    const { ref: leadRef } = await getLeadForUser(user, leadId, 'televerification.export');
+    const { ref: leadRef } = await getLeadForUser(user, leadId, 'televerification.read');
+    await getLeadForUser(user, leadId, 'televerification.export');
     const [leadSnap, currentSnap] = await Promise.all([
       leadRef.get(),
       leadRef.collection('loanTeleverification').doc('current').get(),
