@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiRequest } from './firebase';
 import { Download, RefreshCw, Save, ShieldCheck, FileText, Plus, Trash2 } from 'lucide-react';
 import './loan-televerification.css';
@@ -46,13 +46,16 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
   const [source,setSource]=useState(null),[form,setForm]=useState(emptyForm),[current,setCurrent]=useState(null);
   const [history,setHistory]=useState([]),[pdfs,setPdfs]=useState([]),[permissions,setPermissions]=useState({});
   const [saving,setSaving]=useState(false),[exporting,setExporting]=useState(false);
+  const [revisionConflict,setRevisionConflict]=useState(false);
+  const submissionRef=useRef({fingerprint:'',key:''});
   const canEdit=current?permissions.canUpdate===true:permissions.canCreate===true;
   const readOnly=!canEdit, hasOutcome=permissions.canUpdateOutcome===true;
   const revision=Number(current?.revision||0);
   const product=form.loan?.product||lead.loan||'';
 
-  async function load(){
-    setLoading(true);setError('');
+  async function load({silent=false,clearError=true}={}){
+    if(!silent)setLoading(true);
+    if(clearError)setError('');
     try{
       const result=await apiRequest('get-loan-televerification',{query:{leadId:lead.id}});
       setSource(result.current?.sourceSnapshot||result.source||null);
@@ -61,8 +64,14 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
       const next=result.current?.form?mergeDeep(emptyForm(),result.current.form):mergeDeep(emptyForm(),result.prefill||{});
       if(!next.loan.product)next.loan.product=lead.loan||'';
       setForm(next);
-    }catch(err){setError(err.message||'Could not load the application form.');}
-    finally{setLoading(false);}
+      setRevisionConflict(false);
+      return true;
+    }catch(err){
+      setError(err.message||'Could not load the application form.');
+      return false;
+    }finally{
+      if(!silent)setLoading(false);
+    }
   }
   useEffect(()=>{load();},[lead.id,user.uid]);
 
@@ -71,7 +80,7 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
     setForm(previous=>{const refs=[...(previous.references||[])];refs[index]={...(refs[index]||{}),[key]:value};return {...previous,references:refs};});
   }
   function renderField(label,path,type='text',options={}){
-    const currentValue=valueAt(form,path),disabled=readOnly||options.disabled===true;
+    const currentValue=valueAt(form,path),disabled=readOnly||saving||options.disabled===true;
     return <label className="ltv-field" key={path}><span>{label}{options.required?<i> *</i>:null}</span>
       {options.choices?<select disabled={disabled} required={options.required} value={printable(currentValue)} onChange={e=>update(path,(path==='call.customerConsent'||path==='call.customerConfirmed')?(e.target.value===''?null:e.target.value==='true'):e.target.value)}><option value="">Select…</option>{options.choices.map(pair=><option value={pair[0]} key={pair[0]}>{pair[1]}</option>)}</select>
       :options.textarea?<textarea disabled={disabled} rows={options.rows||2} maxLength={1500} value={printable(currentValue)} onChange={e=>update(path,e.target.value)}/>
@@ -85,15 +94,36 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
   function removeReference(index){setForm(previous=>({...previous,references:previous.references.filter((_,i)=>i!==index)}));}
 
   async function save(status){
-    if(readOnly||saving)return;
+    if(readOnly||saving||revisionConflict)return;
     setSaving(true);setError('');
-    const submissionId=globalThis.crypto?.randomUUID?.()||('tv-'+Date.now()+'-'+Math.random().toString(36).slice(2));
     const payload={...form};if(!hasOutcome)delete payload.postSanction;
+    const requestBody={leadId:lead.id,form:payload,formStatus:status,expectedRevision:revision};
+    const fingerprint=JSON.stringify(requestBody);
+    if(submissionRef.current.fingerprint!==fingerprint){
+      const key=globalThis.crypto?.randomUUID?.()||('tv-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+      submissionRef.current={fingerprint,key};
+    }
     try{
-      const result=await apiRequest('save-loan-televerification',{method:'POST',body:{leadId:lead.id,form:payload,formStatus:status,expectedRevision:revision,submissionId}});
-      onToast(result.message||'Application form saved.');await load();
-    }catch(err){setError(err.message||'Could not save the form.');if(err.status===409)await load();}
-    finally{setSaving(false);}
+      const result=await apiRequest('save-loan-televerification',{
+        method:'POST',body:{...requestBody,submissionId:submissionRef.current.key},
+      });
+      submissionRef.current={fingerprint:'',key:''};
+      setCurrent(previous=>({
+        ...(previous||{}),
+        revision:Number(result.revision||revision+1),
+        formStatus:result.formStatus||status,
+        form:payload,
+        sourceSnapshot:previous?.sourceSnapshot||source||{},
+      }));
+      setRevisionConflict(false);
+      onToast(result.message||'Application form saved.');
+      // Refresh metadata without replacing the form with a full-screen loader.
+      // If refresh fails, the confirmed save result remains visible in local state.
+      await load({silent:true});
+    }catch(err){
+      setError(err.message||'Could not save the form.');
+      setRevisionConflict(err.code==='REVISION_CONFLICT');
+    }finally{setSaving(false);}
   }
   async function downloadPdf(fileId){
     try{
@@ -105,7 +135,7 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
     if(exporting)return;setExporting(true);
     try{
       const result=await apiRequest('generate-loan-televerification-pdf',{method:'POST',body:{leadId:lead.id}});
-      await load();await downloadPdf(result.fileId);onToast('Standalone telephone verification PDF is ready.');
+      await load({silent:true});await downloadPdf(result.fileId);onToast('Standalone telephone verification PDF is ready.');
     }catch(err){onToast(err.message||'Could not generate the telephone verification PDF.');}
     finally{setExporting(false);}
   }
@@ -121,7 +151,7 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
 
   return <section className="ltv-panel">
     <header className="ltv-head"><div><span className="ltv-kicker">STRUCTURED LOAN TELE-VERIFICATION</span><h3>Customer application form</h3><p>Prefilled lead details are automatic. Confirm information with the customer before completing the form.</p></div><span className={'ltv-status '+(current?.formStatus||'new')}>{current?.formStatus||'Not started'}{revision?' · v'+revision:''}</span></header>
-    {error&&<div className="ltv-error" role="alert">{error}</div>}
+    {error&&<div className="ltv-error" role="alert">{error}{revisionConflict&&<button type="button" className="ltv-secondary" onClick={()=>load({silent:true})}>Reload latest saved version</button>}</div>}
     <div className="ltv-source">
       <div><span>Source type · automatic</span><b>{source?.sourceType||'Bharat Financial Services'}</b></div>
       <div><span>Programme / sub-source · automatic</span><b>{[source?.programme,source?.subSourceType].filter(Boolean).join(' · ')||'Not available'}</b></div>
@@ -265,8 +295,8 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
 
     <div className="ltv-notice"><ShieldCheck size={16}/><span>Internal BFS record only. An indicative offer is not a lender commitment. This is not a lender sanction letter, lender-issued KFS, agreement or guarantee of approval. Do not enter full Aadhaar, full PAN or full bank account numbers.</span></div>
     <div className="ltv-actions">
-      {!readOnly&&<><button type="button" className="ltv-secondary" disabled={saving} onClick={()=>save('draft')}><Save size={14}/>{saving?'Saving…':'Save draft'}</button><button type="button" className="ltv-primary" disabled={saving} onClick={()=>save('completed')}><ShieldCheck size={14}/>{saving?'Saving…':'Mark form complete'}</button></>}
-      {permissions.canExport&&current?.formStatus==='completed'&&<button type="button" className="ltv-secondary" disabled={exporting} onClick={generatePdf}><Download size={14}/>{exporting?'Preparing PDF…':'Generate standalone form PDF'}</button>}
+      {!readOnly&&<><button type="button" className="ltv-secondary" disabled={saving||revisionConflict} onClick={()=>save('draft')}><Save size={14}/>{saving?'Saving…':'Save draft'}</button><button type="button" className="ltv-primary" disabled={saving||revisionConflict} onClick={()=>save('completed')}><ShieldCheck size={14}/>{saving?'Saving…':'Mark form complete'}</button></>}
+      {permissions.canExport&&current&&<button type="button" className="ltv-secondary" disabled={exporting||saving||revisionConflict} onClick={generatePdf}><Download size={14}/>{exporting?'Preparing PDF…':current.formStatus==='completed'?'Generate standalone form PDF':'Generate draft form PDF'}</button>}
       <button type="button" className="ltv-icon" disabled={loading||saving} onClick={load} title="Refresh"><RefreshCw size={15}/></button>
     </div>
     {pdfs.length>0&&<div className="ltv-history"><h4>Standalone form PDFs</h4>{pdfs.map(item=><div key={item.id}><span><FileText size={14}/>{item.fileName} · Revision {item.revision||'—'}</span><button type="button" onClick={()=>downloadPdf(item.id)}><Download size={13}/> Download</button></div>)}</div>}
