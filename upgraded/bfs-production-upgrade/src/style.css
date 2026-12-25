@@ -146,3 +146,10 @@
 .bfs-assignment-error{color:#b44e4e}
 .bfs-assignment-panel .bfs-action-primary{width:100%;margin-top:8px}
 
+
+.bfs-tool-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #e3e9ef;padding:2px 0 10px;margin:6px 0 14px}
+.bfs-tool-tabs button{border:1px solid #dfe6ed;border-radius:8px;background:#fff;color:#52677d;padding:9px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.bfs-tool-tabs button.active,.bfs-tool-tabs button[aria-selected="true"]{background:#eaf2f9;border-color:#8baecb;color:#174d78}
+.bfs-final-form-option{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border:1px solid #dfe7ee;border-radius:8px;background:#f8fafc;color:#455d74;font-size:12px;line-height:1.4}
+.bfs-final-form-option input{accent-color:#1b5c8c;margin-top:1px}
+@media(max-width:560px){.bfs-tool-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.bfs-tool-tabs button{padding:9px 7px}}
