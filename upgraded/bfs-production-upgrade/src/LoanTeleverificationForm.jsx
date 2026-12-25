@@ -20,7 +20,7 @@ const emptyForm = () => ({
   nominee:{name:'',relationship:'',gender:'',contactLast4:''},
   manager:{name:'',code:''},
   documentsProvided:[],
-  call:{outcome:'',language:'',customerConfirmed:null,callbackAt:'',remarks:''},
+  call:{outcome:'',language:'',customerConsent:null,customerConfirmed:null,callbackAt:'',remarks:''},
   postSanction:{approvedAmount:'',approvedTenureMonths:'',processingFees:'',otherCharges:'',insuranceAmount:'',disbursedAmount:'',disbursementDate:'',lenderLoanAccountLast4:'',reportedBy:''},
 });
 
@@ -246,6 +246,7 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
       {renderField('Call outcome','call.outcome','text',{choices:CALL_OUTCOMES,required:true})}
       {renderField('Language used','call.language')}
       {renderField('Callback date','call.callbackAt','date')}
+      {renderField('Customer consented to continue this verification','call.customerConsent','text',{choices:[['true','Yes'],['false','No'],['','Not recorded']]})}
       {renderField('Customer confirmed details read back','call.customerConfirmed','text',{choices:[['true','Yes'],['false','No'],['','Not recorded']]})}
       {renderField('Call remarks','call.remarks','text',{textarea:true,rows:3})}
     </div></div>
