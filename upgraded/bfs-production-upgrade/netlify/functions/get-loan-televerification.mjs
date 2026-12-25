@@ -33,7 +33,7 @@ export default async request => {
       creatorUid ? db.collection('users').doc(creatorUid).get() : Promise.resolve(null),
       creatorUid ? db.collection('agentProfiles').doc(creatorUid).get() : Promise.resolve(null),
       ref.collection('loanTeleverification').doc('current').get(),
-      ref.collection('loanTeleverification').where('recordType','==','revision').orderBy('revision','desc').limit(20).get(),
+      ref.collection('loanTeleverification').where('recordType','==','revision').get(),
       ref.collection('televerificationPdfs').orderBy('createdAt','desc').limit(10).get(),
     ]);
 
