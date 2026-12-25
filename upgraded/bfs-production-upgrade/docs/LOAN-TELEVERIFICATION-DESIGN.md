@@ -69,7 +69,7 @@ Existing agent approvals already create a unique-format code (`BFS-AGT-<base36 t
 - Do not require salaried fields for self-employed applicants or vice versa.
 
 ### D. Loan request (product-aware)
-- Common: requested amount, requested tenure, purpose, scheme/product name, proposed repayment mode, estimated EMI (clearly marked indicative).
+- Common: requested amount, separate indicative offered/discussed amount and tenure, requested tenure, purpose, scheme/product name, proposed repayment mode, estimated EMI (clearly marked indicative).
 - Home loan: property purpose (purchase/construction/renovation/balance transfer), property type/location, seller/builder, approximate property value and own contribution where known.
 - Loan against property: property type/location/ownership, estimated value, existing encumbrance/loan, intended use.
 - New car: make/model/variant, dealer, on-road price, down payment.
@@ -89,7 +89,7 @@ Existing agent approvals already create a unique-format code (`BFS-AGT-<base36 t
 - Do not copy generic marketing consent or broad third-party sharing language from the lender form.
 
 ### G. Post-sanction and disbursement (separate later stage)
-- Sanctioned/approved amount, approved tenure, lender scheme/product, processing fee, other charges, insurance premium, actual disbursed amount, disbursement date, lender loan account reference.
+- Customer-requested amount, BFS/partner-discussed indicative offer, lender-sanctioned/approved amount, and actual disbursed amount remain four separate figures. Also record approved tenure, lender scheme/product, processing fee, other charges, insurance premium, disbursement date and lender loan account reference.
 - Keep requested, approved/sanctioned and actually disbursed values distinct; never overwrite the requested amount with sanctioned/disbursed values.
 - Only users with explicit outcome-update permission may enter/change these post-sanction fields. Record who changed them and when. Values must be sourced from lender communication/documents and labelled as reported/confirmed by the lender, not as BFS-approved.
 
