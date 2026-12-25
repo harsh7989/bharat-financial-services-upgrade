@@ -91,3 +91,77 @@ export function paginatePdfColumns(labelLines, valueLines, maxLinesPerPage) {
   }
   return pages;
 }
+
+
+/**
+ * Draw one aligned page chunk of a two-column PDF row and return its
+ * vertical height. Runtime checks stop a renderer from accidentally drawing
+ * outside either measured column or into the neighbouring column.
+ */
+export function drawPdfColumnChunk({
+  page,
+  labelLines,
+  valueLines,
+  labelX,
+  valueX,
+  labelWidth,
+  valueWidth,
+  pageWidth,
+  baselineY,
+  lineHeight,
+  labelFont,
+  valueFont,
+  labelSize,
+  valueSize,
+  labelColor,
+  valueColor,
+  rowPadding = 5,
+  minRowHeight = 17,
+} = {}) {
+  if (!page || typeof page.drawText !== 'function') {
+    throw new TypeError('A PDF page with drawText is required.');
+  }
+  if (!Array.isArray(labelLines) || !Array.isArray(valueLines)) {
+    throw new TypeError('PDF label and value lines must be arrays.');
+  }
+  const numeric = [labelX, valueX, labelWidth, valueWidth, pageWidth, baselineY, lineHeight, labelSize, valueSize];
+  if (!numeric.every(Number.isFinite) || labelWidth <= 0 || valueWidth <= 0 ||
+      pageWidth <= 0 || lineHeight <= 0 || labelSize <= 0 || valueSize <= 0) {
+    throw new RangeError('PDF column geometry and font sizes must be valid positive numbers.');
+  }
+  if (labelX < 0 || valueX < 0 || labelX + labelWidth > valueX + 0.01 ||
+      valueX + valueWidth > pageWidth + 0.01) {
+    throw new RangeError('PDF label and value columns overlap or exceed the page width.');
+  }
+  if (typeof labelFont?.widthOfTextAtSize !== 'function' ||
+      typeof valueFont?.widthOfTextAtSize !== 'function') {
+    throw new TypeError('PDF label and value fonts must provide widthOfTextAtSize.');
+  }
+
+  const lineCount = Math.max(labelLines.length, valueLines.length);
+  labelLines.forEach((line, index) => {
+    if (labelFont.widthOfTextAtSize(line, labelSize) > labelWidth + 0.01) {
+      throw new RangeError('PDF label text exceeds its measured column.');
+    }
+    page.drawText(line, {
+      x: labelX,
+      y: baselineY - index * lineHeight,
+      font: labelFont,
+      size: labelSize,
+      color: labelColor,
+    });
+  });
+  valueLines.forEach((line, index) => {
+    if (valueFont.widthOfTextAtSize(line, valueSize) > valueWidth + 0.01) {
+      throw new RangeError('PDF value text exceeds its measured column.');
+    }
+    page.drawText(line, {
+      x: valueX,
+      y: baselineY - index * lineHeight,
+      font: valueFont,
+      size: valueSize,
+      color: valueColor,
+    });
+  });
+  return Math.max(minRowHeight, lineCount * lineHeight + rowPadding);
+}
