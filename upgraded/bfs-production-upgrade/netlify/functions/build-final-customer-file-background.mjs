@@ -273,6 +273,7 @@ function addLoanTeleverificationSection(pdf, current, bold, regular, muted) {
   section('Telephone call outcome');
   const call = form.call || {};
   row('Call outcome',call.outcome); row('Language',call.language);
+  row('Customer consented to continue verification',call.customerConsent===true?'Yes':call.customerConsent===false?'No':'Not recorded');
   row('Customer confirmed details read back',call.customerConfirmed===true?'Yes':call.customerConfirmed===false?'No':'Not recorded');
   row('Callback date',date(call.callbackAt)); row('Remarks',call.remarks);
   row('Verified by',verifier.name || verifier.email); row('Verifier role',verifier.role);
