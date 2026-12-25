@@ -408,8 +408,8 @@ test('standalone and combined renderers both use the draw-time PDF geometry guar
     readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8'),
     readFile(new URL('../netlify/functions/build-final-customer-file-background.mjs', import.meta.url), 'utf8'),
   ]);
-  assert.match(standalone, /drawPdfColumnChunk\\(/);
-  assert.match(combined, /drawPdfColumnChunk\\(/);
-  assert.match(standalone, /valueX: MARGIN \\+ labelWidth \\+ columnGap/);
+  assert.match(standalone, /drawPdfColumnChunk\(/);
+  assert.match(combined, /drawPdfColumnChunk\(/);
+  assert.match(standalone, /valueX: MARGIN \+ labelWidth \+ columnGap/);
   assert.match(combined, /valueX,/);
 });
