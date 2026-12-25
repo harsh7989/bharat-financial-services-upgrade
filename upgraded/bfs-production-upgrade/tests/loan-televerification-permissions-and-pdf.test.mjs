@@ -302,8 +302,8 @@ test('shared PDF text wrapper keeps normal and unbroken text inside each request
   for (const line of labelLines) assert.ok(font.widthOfTextAtSize(line, 8.5) <= 95);
   for (const line of valueLines) assert.ok(font.widthOfTextAtSize(line, 8.5) <= 120);
   for (const line of longWordLines) assert.ok(font.widthOfTextAtSize(line, 8.5) <= 35);
-  assert.equal(labelLines.join(' ').replace(/\\s+/g,' '), label);
-  assert.equal(valueLines.join(' ').replace(/\\s+/g,' '), value);
+  assert.equal(labelLines.join(' '), label);
+  assert.equal(valueLines.join(' '), value);
   assert.equal(longWordLines.join(''), longWord);
 });
 
