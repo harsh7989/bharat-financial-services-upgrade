@@ -30,6 +30,14 @@ export const DOCUMENT_TYPES = Object.freeze([
   'Salary Slip','Bank Statement','ITR','Property Documents','Business Documents','Other',
 ]);
 
+function todayInIndia() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const part = type => parts.find(item => item.type === type)?.value || '';
+  return part('year') + '-' + part('month') + '-' + part('day');
+}
+
 const fail = (message, status = 400) => {
   throw Object.assign(new Error(message), { status });
 };
@@ -194,7 +202,7 @@ export function normalizeLoanTeleverificationForm(input, {
     fail('Disbursed amount cannot exceed the approved amount.');
   }
   if (disbursedAmount > 0 && !disbursementDate) fail('A disbursement date is required when an amount has been disbursed.');
-  if (disbursementDate && disbursementDate > new Date().toISOString().slice(0, 10)) {
+  if (disbursementDate && disbursementDate > todayInIndia()) {
     fail('Disbursement date cannot be in the future.');
   }
 
