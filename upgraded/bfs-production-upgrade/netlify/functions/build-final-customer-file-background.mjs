@@ -388,53 +388,51 @@ async function generate(leadId, jobId, actor, options = {}) {
   if (!images.length) {
     addWrapped(page,'No admin visit photographs have been uploaded for this lead.',MARGIN,y,PAGE_W-2*MARGIN,regular,10);
   }
-  let visitPageHasImage = false;
   let visitY = y;
   let visitPageNumber = 1;
+  const visitMaxWidth = PAGE_W - 2*MARGIN;
+  function wrappedLineCount(value, font, size, maxWidth) {
+    const words = safePdfText(value).split(/\s+/);
+    let line = '';
+    let count = 0;
+    for (const word of words) {
+      const candidate = line ? line + ' ' + word : word;
+      if (font.widthOfTextAtSize(candidate, size) > maxWidth && line) {
+        count += 1;
+        line = word;
+      } else line = candidate;
+    }
+    if (line) count += 1;
+    return Math.max(1, count);
+  }
   for (const imageMeta of images) {
     try {
       const imageBytes=await getObjectBytes(imageMeta.objectKey);
       const embedded=imageMeta.contentType==='image/jpeg'?await pdf.embedJpg(imageBytes):await pdf.embedPng(imageBytes);
+      const captionLines = imageMeta.description
+        ? wrappedLineCount(imageMeta.description, regular, 9, visitMaxWidth)
+        : 0;
+      const captionHeight = captionLines ? captionLines * 12 + 8 : 0;
+      let availableForImage = visitY - MARGIN - captionHeight - 18;
 
-      const captionLines = imageMeta.description ? 2 : 0;
-      const captionReserve = captionLines ? 30 : 0;
-      let availableHeight = visitY - MARGIN - captionReserve - 18;
-      if (availableHeight < 135) {
+      if (availableForImage < 135) {
         page=pdf.addPage([PAGE_W,PAGE_H]);
         visitPageNumber += 1;
         page.drawText(`ADMIN VISIT PHOTOGRAPHS — CONTINUED (${visitPageNumber})`,{x:MARGIN,y:PAGE_H-42,font:bold,size:11,color:rgb(0.07,0.18,0.32)});
         drawLine(page,PAGE_H-54);
         visitY=PAGE_H-78;
-        availableHeight=visitY-MARGIN-captionReserve-18;
-        visitPageHasImage=false;
+        availableForImage=visitY-MARGIN-captionHeight-18;
       }
 
       if (imageMeta.description) {
-        visitY=addWrapped(page,imageMeta.description,MARGIN,visitY,PAGE_W-2*MARGIN,regular,9,12,muted)-8;
+        visitY=addWrapped(page,imageMeta.description,MARGIN,visitY,visitMaxWidth,regular,9,12,muted)-8;
       }
-      const maxW=PAGE_W-2*MARGIN;
-      const maxH=Math.max(120,visitY-MARGIN-10);
-      const scale=Math.min(maxW/embedded.width,maxH/embedded.height,1);
+      const maxH=Math.max(120,visitY-MARGIN-12);
+      const scale=Math.min(visitMaxWidth/embedded.width,maxH/embedded.height,1);
       const imageWidth=embedded.width*scale;
       const imageHeight=embedded.height*scale;
-      if (imageHeight > visitY-MARGIN-10) {
-        // Oversized image: continue on a fresh page rather than clipping the caption or photo.
-        page=pdf.addPage([PAGE_W,PAGE_H]);
-        visitPageNumber += 1;
-        page.drawText(`ADMIN VISIT PHOTOGRAPHS — CONTINUED (${visitPageNumber})`,{x:MARGIN,y:PAGE_H-42,font:bold,size:11,color:rgb(0.07,0.18,0.32)});
-        drawLine(page,PAGE_H-54);
-        visitY=PAGE_H-78;
-        const freshScale=Math.min(maxW/embedded.width,(visitY-MARGIN-10)/embedded.height,1);
-        const freshWidth=embedded.width*freshScale;
-        const freshHeight=embedded.height*freshScale;
-        page.drawImage(embedded,{x:(PAGE_W-freshWidth)/2,y:visitY-freshHeight,width:freshWidth,height:freshHeight});
-        visitY-=freshHeight+18;
-        visitPageHasImage=true;
-      } else {
-        page.drawImage(embedded,{x:(PAGE_W-imageWidth)/2,y:visitY-imageHeight,width:imageWidth,height:imageHeight});
-        visitY-=imageHeight+18;
-        visitPageHasImage=true;
-      }
+      page.drawImage(embedded,{x:(PAGE_W-imageWidth)/2,y:visitY-imageHeight,width:imageWidth,height:imageHeight});
+      visitY-=imageHeight+18;
     } catch(error) {
       notEmbedded.push(`${imageMeta.fileName} (visit photo could not embed: ${String(error.message||'file error').slice(0,100)})`);
     }
