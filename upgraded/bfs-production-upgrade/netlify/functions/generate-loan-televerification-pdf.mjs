@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { db, FieldValue } from './shared/admin.mjs';
+import { wrapPdfText } from './shared/pdf-layout.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertStaffLeadAccess } from './shared/access-control.mjs';
 import { staffAuthTimeIsFresh } from './shared/staff-session.mjs';
@@ -60,7 +61,7 @@ function createRenderer(pdf, regular, bold) {
     page = pdf.addPage([PAGE_W, PAGE_H]);
     page.drawRectangle({ x: 0, y: PAGE_H - 105, width: PAGE_W, height: 105, color: rgb(0.05,0.17,0.30) });
     page.drawText('BHARAT FINANCIAL SERVICES', { x: MARGIN, y: PAGE_H - 48, font: bold, size: 16, color: rgb(1,1,1) });
-    page.drawText('LOAN TELEPHONE VERIFICATION APPLICATION', { x: MARGIN, y: PAGE_H - 72, font: bold, size: 10, color: rgb(0.78,0.88,0.97) });
+    page.drawText('LOAN APPLICATION', { x: MARGIN, y: PAGE_H - 72, font: bold, size: 10, color: rgb(0.78,0.88,0.97) });
     y = PAGE_H - 132;
     if (title) section(title);
   }
@@ -79,23 +80,20 @@ function createRenderer(pdf, regular, bold) {
   function row(label, value) {
     const labelText = safeText(label);
     const valueText = safeText(value);
-    const labelWidth = 150;
-    const wrappedWords = valueText.split(/\s+/);
-    let current = '';
-    const lines = [];
-    for (const word of wrappedWords) {
-      const next = current ? current + ' ' + word : word;
-      if (regular.widthOfTextAtSize(next, 8.5) > PAGE_W - MARGIN * 2 - labelWidth - 10 && current) {
-        lines.push(current);
-        current = word;
-      } else current = next;
-    }
-    if (current) lines.push(current);
-    const needed = Math.max(17, lines.length * 12 + 5);
+    const labelWidth = 190;
+    const columnGap = 14;
+    const valueWidth = PAGE_W - MARGIN * 2 - labelWidth - columnGap;
+    const labelLines = wrapPdfText(labelText, bold, 8.5, labelWidth);
+    const valueLines = wrapPdfText(valueText, regular, 8.5, valueWidth);
+    const lineCount = Math.max(1, labelLines.length, valueLines.length);
+    const needed = Math.max(17, lineCount * 12 + 5);
     ensure(needed);
-    page.drawText(labelText.slice(0, 44), { x: MARGIN, y, font: bold, size: 8.5, color: muted });
-    lines.forEach((line, index) => page.drawText(line, {
-      x: MARGIN + labelWidth, y: y - (index * 12), font: regular, size: 8.5, color: rgb(0.12,0.15,0.19),
+    labelLines.forEach((line, index) => page.drawText(line, {
+      x: MARGIN, y: y - (index * 12), font: bold, size: 8.5, color: muted,
+    }));
+    valueLines.forEach((line, index) => page.drawText(line, {
+      x: MARGIN + labelWidth + columnGap, y: y - (index * 12),
+      font: regular, size: 8.5, color: rgb(0.12,0.15,0.19),
     }));
     y -= needed;
   }
