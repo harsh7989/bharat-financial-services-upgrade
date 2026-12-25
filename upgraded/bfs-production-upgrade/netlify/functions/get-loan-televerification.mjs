@@ -11,7 +11,13 @@ function millis(value) {
   return null;
 }
 
-function istDate(value) {\n  const millisValue = millis(value);\n  if (!Number.isFinite(millisValue)) return '';\n  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(millisValue));\n}\n\nfunction employmentType(value) {
+function istDate(value) {
+  const millisValue = millis(value);
+  if (!Number.isFinite(millisValue)) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(millisValue));
+}
+
+function employmentType(value) {
   const text = String(value || '').toLowerCase();
   if (text.includes('self') || text.includes('business')) return 'self_employed';
   if (text.includes('gov')) return 'salaried_government';
