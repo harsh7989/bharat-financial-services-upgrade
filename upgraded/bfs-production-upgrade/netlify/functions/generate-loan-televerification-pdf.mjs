@@ -120,7 +120,8 @@ function addFormSections(renderer, current) {
   field(renderer, 'BFS form reference', source.formReference);
   field(renderer, 'BFS lead reference', current.leadId);
   field(renderer, 'Source type', source.sourceType);
-  field(renderer, 'Programme / sub-source', source.subSourceType);
+  field(renderer, 'Programme', source.programme);
+  field(renderer, 'Sub-source', source.subSourceType);
   field(renderer, 'Sourcing representative', source.submitterName);
   field(renderer, 'Sourcing agent code', source.agentCode || 'Not applicable for BFS-created lead');
   field(renderer, 'Login date (IST)', source.loginDate);
