@@ -183,7 +183,9 @@ function addFormSections(renderer, current) {
   const product = loan.productDetails || {};
   field(renderer, 'Loan product', loan.product);
   field(renderer, 'Scheme', loan.schemeName);
-  field(renderer, 'Requested loan amount', formatMoney(loan.requestedAmount));
+  field(renderer, 'Requested loan amount — customer stated', formatMoney(loan.requestedAmount));
+  field(renderer, 'Offered / discussed amount — indicative only', formatMoney(loan.offeredAmount));
+  field(renderer, 'Offered / discussed tenure (months)', loan.offeredTenureMonths);
   field(renderer, 'Requested tenure (months)', loan.requestedTenureMonths);
   field(renderer, 'Purpose', loan.purpose);
   field(renderer, 'Estimated EMI (indicative)', formatMoney(loan.estimatedEmi));
@@ -254,7 +256,7 @@ function addFormSections(renderer, current) {
     field(renderer, 'Outcome reported by', post.reportedBy);
   }
 
-  renderer.note('This is an internal Bharat Financial Services customer-information and telephone-verification record. It is not a lender-issued sanction letter, Key Facts Statement (KFS), loan agreement, approval, or guarantee of disbursement. Any sanction and disbursement amounts shown are recorded as reported lender outcomes.');
+  renderer.note('This is an internal Bharat Financial Services customer-information and telephone-verification record. An indicative offered amount is not a lender commitment. This is not a lender-issued sanction letter, Key Facts Statement (KFS), loan agreement, approval, or guarantee of disbursement. Any sanction and disbursement amounts shown are recorded as reported lender outcomes.');
 }
 
 function assertCurrentStaffExport(user, access, role, lead) {
