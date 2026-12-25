@@ -4,7 +4,7 @@ import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { assertCurrentStaffLeadMutation } from './shared/access-control.mjs';
 import { isAgentSuspended } from './shared/agent-access.mjs';
 import { withEffectiveStaffPermissions } from './shared/staff-role-permissions.mjs';
-import { normalizeLoanTeleverificationForm, LOAN_FORM_SCHEMA_VERSION } from './shared/loan-televerification.mjs';
+import { normalizeLoanTeleverificationForm, assertLoanTeleverificationComplete, LOAN_FORM_SCHEMA_VERSION } from './shared/loan-televerification.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, methodNotAllowed } from './shared/http.mjs';
 
@@ -39,8 +39,9 @@ function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
   const submitterName = String(
     agentProfile?.displayName || ownerProfile?.displayName || lead.submittedBy || 'BFS team member'
   ).slice(0, 100);
-  const agentCode = submitterRole === 'agent' && typeof agentProfile?.agentId === 'string'
-    ? agentProfile.agentId.slice(0, 80)
+  const storedAgentCode = agentProfile?.agentId || ownerProfile?.agentId;
+  const agentCode = submitterRole === 'agent' && typeof storedAgentCode === 'string'
+    ? storedAgentCode.slice(0, 80)
     : null;
   const createdDate = lead.createdAt?.toDate?.()
     || (lead.createdAt instanceof Date ? lead.createdAt : null);
@@ -64,12 +65,6 @@ function sourceSnapshotFor({ lead, ownerProfile, agentProfile, leadId }) {
   };
 }
 
-function assertCompletedForm(form) {
-  if (!form.applicant.name || !form.contact.primaryMobile || !form.loan.product ||
-      !form.loan.requestedAmount || !form.call.outcome) {
-    fail('To mark this form complete, enter the applicant name, primary mobile, loan product, requested amount and call outcome.', 409);
-  }
-}
 
 function hasSensitiveOutcomeInput(value) {
   return value && typeof value === 'object' && Object.values(value)
@@ -177,7 +172,7 @@ export default async request => {
       if (!outcomeAllowed && existing?.form?.postSanction) {
         normalized.postSanction = existing.form.postSanction;
       }
-      if (formStatus === 'completed') assertCompletedForm(normalized);
+      if (formStatus === 'completed') assertLoanTeleverificationComplete(normalized);
 
       const actorProfile = actorProfileSnap?.exists ? actorProfileSnap.data() : {};
       let ownerProfile = user.role === 'agent'
