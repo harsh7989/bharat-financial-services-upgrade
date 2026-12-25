@@ -11,7 +11,7 @@ function millis(value) {
   return null;
 }
 
-function employmentType(value) {
+function istDate(value) {\n  const millisValue = millis(value);\n  if (!Number.isFinite(millisValue)) return '';\n  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(millisValue));\n}\n\nfunction employmentType(value) {
   const text = String(value || '').toLowerCase();
   if (text.includes('self') || text.includes('business')) return 'self_employed';
   if (text.includes('gov')) return 'salaried_government';
@@ -45,7 +45,7 @@ export default async request => {
       creatorAgent.displayName || creator.displayName || lead.submittedBy || 'BFS team member'
     ).slice(0,100);
     const agentId = submittedByRole === 'agent'
-      ? String(creatorAgent.agentId || (creatorUid === user.uid ? user.claims?.agentId : '') || '')
+      ? String(creatorAgent.agentId || creator.agentId || (creatorUid === user.uid ? user.claims?.agentId : '') || '')
       : '';
     const source = {
       sourceType: 'Bharat Financial Services',
@@ -56,7 +56,7 @@ export default async request => {
       submitterRole: submittedByRole,
       agentCode: agentId || null,
       leadReference: leadId,
-      loginDate: millis(lead.createdAt || lead.date),
+      loginDate: istDate(lead.createdAt || lead.date),
       formReference: 'TV-' + leadId,
     };
     const prefill = {
