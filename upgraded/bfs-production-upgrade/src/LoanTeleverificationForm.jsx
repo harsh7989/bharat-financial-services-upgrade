@@ -73,7 +73,7 @@ export default function LoanTeleverificationForm({lead,user,onToast}){
   function renderField(label,path,type='text',options={}){
     const currentValue=valueAt(form,path),disabled=readOnly||options.disabled===true;
     return <label className="ltv-field" key={path}><span>{label}{options.required?<i> *</i>:null}</span>
-      {options.choices?<select disabled={disabled} required={options.required} value={printable(currentValue)} onChange={e=>update(path,path==='call.customerConfirmed'?(e.target.value===''?null:e.target.value==='true'):e.target.value)}><option value="">Select…</option>{options.choices.map(pair=><option value={pair[0]} key={pair[0]}>{pair[1]}</option>)}</select>
+      {options.choices?<select disabled={disabled} required={options.required} value={printable(currentValue)} onChange={e=>update(path,(path==='call.customerConsent'||path==='call.customerConfirmed')?(e.target.value===''?null:e.target.value==='true'):e.target.value)}><option value="">Select…</option>{options.choices.map(pair=><option value={pair[0]} key={pair[0]}>{pair[1]}</option>)}</select>
       :options.textarea?<textarea disabled={disabled} rows={options.rows||2} maxLength={1500} value={printable(currentValue)} onChange={e=>update(path,e.target.value)}/>
       :<input disabled={disabled} type={type} min={options.min} max={options.max} step={options.step} maxLength={options.maxLength} inputMode={options.inputMode} required={options.required} value={printable(currentValue)} onChange={e=>update(path,type==='number'?(e.target.value===''?'':Number(e.target.value)):e.target.value)}/>}
     </label>;
