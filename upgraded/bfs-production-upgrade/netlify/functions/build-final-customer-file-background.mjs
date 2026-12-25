@@ -395,10 +395,13 @@ async function generate(leadId, jobId, actor, options = {}) {
         drawLine(page,PAGE_H-54);
       }
       firstVisitImage = false;
-      const captionY = isFirstVisitImage ? y : PAGE_H-78;
-      if (imageMeta.description) addWrapped(page,imageMeta.description,MARGIN,captionY,PAGE_W-2*MARGIN,regular,9,12,muted);
-      const maxW=PAGE_W-2*MARGIN,maxH=PAGE_H-245,scale=Math.min(maxW/embedded.width,maxH/embedded.height,1);
-      page.drawImage(embedded,{x:(PAGE_W-embedded.width*scale)/2,y:(PAGE_H-embedded.height*scale)/2-15,width:embedded.width*scale,height:embedded.height*scale});
+      let imageTop = isFirstVisitImage ? y : PAGE_H-78;
+      if (imageMeta.description) {
+        imageTop = addWrapped(page,imageMeta.description,MARGIN,imageTop,PAGE_W-2*MARGIN,regular,9,12,muted) - 8;
+      }
+      const maxW=PAGE_W-2*MARGIN,maxH=Math.max(180,imageTop-MARGIN-15),scale=Math.min(maxW/embedded.width,maxH/embedded.height,1);
+      const imageHeight=embedded.height*scale;
+      page.drawImage(embedded,{x:(PAGE_W-embedded.width*scale)/2,y:imageTop-imageHeight,width:embedded.width*scale,height:imageHeight});
     } catch(error) { notEmbedded.push(`${imageMeta.fileName} (visit photo could not embed: ${String(error.message||'file error').slice(0,100)})`); }
   }
   if (notEmbedded.length) {
