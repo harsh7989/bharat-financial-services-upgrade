@@ -87,3 +87,34 @@ test('completed tele-verification requires a connected call, customer confirmati
   assert.throws(() => assertLoanTeleverificationComplete({ ...complete, address: { line1: 'Test' } }), /residential address/);
   assert.throws(() => assertLoanTeleverificationComplete({ ...complete, employment: { ...complete.employment, designation: '' } }), /designation and nature of work/);
 });
+
+
+test('separates requested, indicative offered, lender-approved and actually disbursed amounts', () => {
+  const result = normalizeLoanTeleverificationForm({
+    ...base,
+    loan: { product: 'Personal Loan', requestedAmount: 300000, offeredAmount: 275000, offeredTenureMonths: 48 },
+    postSanction: { approvedAmount: 250000, approvedTenureMonths: 48, disbursedAmount: 240000, disbursementDate: '2026-12-20', reportedBy: 'QA lender update' },
+  }, { allowOutcome: true, leadLoan: 'Personal Loan' });
+  assert.equal(result.loan.requestedAmount, 300000);
+  assert.equal(result.loan.offeredAmount, 275000);
+  assert.equal(result.postSanction.approvedAmount, 250000);
+  assert.equal(result.postSanction.disbursedAmount, 240000);
+  assert.notEqual(result.loan.requestedAmount, result.loan.offeredAmount);
+  assert.notEqual(result.postSanction.approvedAmount, result.postSanction.disbursedAmount);
+});
+
+test('requires an approved amount and valid past date when disbursement is recorded', () => {
+  assert.throws(
+    () => normalizeLoanTeleverificationForm({ ...base, postSanction: { disbursedAmount: 100000 } }, { allowOutcome: true }),
+    /approved amount before recording the disbursed amount/,
+  );
+  assert.throws(
+    () => normalizeLoanTeleverificationForm({ ...base, postSanction: { approvedAmount: 120000, disbursedAmount: 100000, disbursementDate: '2999-01-01' } }, { allowOutcome: true }),
+    /Disbursement date cannot be in the future/,
+  );
+});
+
+test('rejects future or implausible date of birth and non-numeric bank account last four', () => {
+  assert.throws(() => normalizeLoanTeleverificationForm({ ...base, applicant: { ...base.applicant, dateOfBirth: '2999-01-01' } }), /cannot be in the future/);
+  assert.throws(() => normalizeLoanTeleverificationForm({ ...base, bank: { accountLast4: 'ABCD' } }), /exactly four digits/);
+});
