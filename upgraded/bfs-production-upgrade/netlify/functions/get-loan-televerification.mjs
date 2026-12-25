@@ -76,6 +76,14 @@ export default async request => {
       },
     };
     const current = formSnap.exists ? formSnap.data() : null;
+    const canUpdateOutcome = user.role === 'admin' || user.staffRole?.permissions?.['televerification.outcome_update'] === true;
+    const visibleCurrent = current ? {
+      ...current,
+      form: {
+        ...(current.form || {}),
+        postSanction: canUpdateOutcome ? (current.form?.postSanction || {}) : {},
+      },
+    } : null;
     const history = revisionsSnap.docs.map(doc => {
       const data = doc.data();
       return {
@@ -112,7 +120,7 @@ export default async request => {
         canRead: user.role === 'admin' || user.role === 'agent' || user.staffRole?.permissions?.['televerification.read'] === true,
         canCreate: user.role === 'admin' || user.role === 'agent' || user.staffRole?.permissions?.['televerification.create'] === true,
         canUpdate: user.role === 'admin' || user.role === 'agent' || user.staffRole?.permissions?.['televerification.update'] === true,
-        canUpdateOutcome: user.role === 'admin' || user.staffRole?.permissions?.['televerification.outcome_update'] === true,
+        canUpdateOutcome,
         canExport: user.role === 'admin' || user.role === 'agent' || user.staffRole?.permissions?.['televerification.export'] === true,
       },
     });
