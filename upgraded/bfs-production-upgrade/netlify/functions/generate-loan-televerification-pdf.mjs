@@ -396,10 +396,14 @@ export default async request => {
     return json(201, { ok: true, fileId, revision: current.revision, fileName: `${leadId}-Telephone-Verification-Form.pdf` });
   } catch (error) {
     console.error('generate-loan-televerification-pdf', error);
-    let objectRemoved = !uploaded;
-    if (uploaded && objectKey) {
+    let objectRemoved = !storageReserved;
+    if (storageReserved && objectKey) {
+      // Delete even when putObject threw: a network timeout can occur after the
+      // provider accepted the object. S3-compatible DeleteObject is idempotent.
       try { await deleteObject(objectKey); objectRemoved = true; }
-      catch (cleanupError) { console.error('tele-verification PDF cleanup failed; storage reservation retained', cleanupError); }
+      catch (cleanupError) {
+        console.error('tele-verification PDF cleanup failed; storage reservation retained', cleanupError);
+      }
     }
     if (storageReserved && reservedBytes && objectRemoved) {
       await db.runTransaction(async tx => {
