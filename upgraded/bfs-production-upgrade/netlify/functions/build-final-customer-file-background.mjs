@@ -92,7 +92,8 @@ async function createOrVerifyJob(jobRef, jobId, leadId, user, options) {
       const existing = snap.data();
 
       // Never allow another admin, or another lead, to claim this job ID.
-      if (existing.createdByUid !== user.uid || existing.leadId !== leadId ||\n          Boolean(existing.includeLoanTeleverification) !== Boolean(options.includeLoanTeleverification)) {
+      if (existing.createdByUid !== user.uid || existing.leadId !== leadId ||
+          Boolean(existing.includeLoanTeleverification) !== Boolean(options.includeLoanTeleverification)) {
         throw Object.assign(
           new Error('This PDF job ID is already in use. Please start again.'),
           { status: 409 }
@@ -110,6 +111,7 @@ async function createOrVerifyJob(jobRef, jobId, leadId, user, options) {
         leadId,
         status: 'processing',
         createdByUid: user.uid,
+        includeLoanTeleverification: Boolean(options.includeLoanTeleverification),
         updatedAt: FieldValue.serverTimestamp(),
       });
     } else {
@@ -119,6 +121,7 @@ async function createOrVerifyJob(jobRef, jobId, leadId, user, options) {
         leadId,
         status: 'processing',
         createdByUid: user.uid,
+        includeLoanTeleverification: Boolean(options.includeLoanTeleverification),
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -383,13 +386,14 @@ async function generate(leadId, jobId, actor, options = {}) {
     try {
       const imageBytes=await getObjectBytes(imageMeta.objectKey);
       const embedded=imageMeta.contentType==='image/jpeg'?await pdf.embedJpg(imageBytes):await pdf.embedPng(imageBytes);
-      if (!firstVisitImage) {
+      const isFirstVisitImage = firstVisitImage;
+      if (!isFirstVisitImage) {
         page=pdf.addPage([PAGE_W,PAGE_H]);
         page.drawText('ADMIN VISIT PHOTOGRAPHS — CONTINUED',{x:MARGIN,y:PAGE_H-42,font:bold,size:11,color:rgb(0.07,0.18,0.32)});
         drawLine(page,PAGE_H-54);
       }
       firstVisitImage = false;
-      const captionY = firstVisitImage ? PAGE_H-105 : PAGE_H-78;
+      const captionY = isFirstVisitImage ? y : PAGE_H-78;
       if (imageMeta.description) addWrapped(page,imageMeta.description,MARGIN,captionY,PAGE_W-2*MARGIN,regular,9,12,muted);
       const maxW=PAGE_W-2*MARGIN,maxH=PAGE_H-135,scale=Math.min(maxW/embedded.width,maxH/embedded.height,1);
       page.drawImage(embedded,{x:(PAGE_W-embedded.width*scale)/2,y:(PAGE_H-embedded.height*scale)/2-15,width:embedded.width*scale,height:embedded.height*scale});
@@ -433,6 +437,10 @@ export default async (request) => {
 
     jobId = typeof body.jobId === 'string' ? body.jobId.trim() : '';
     leadId = typeof body.leadId === 'string' ? body.leadId.trim() : '';
+    if (body.includeLoanTeleverification !== undefined && typeof body.includeLoanTeleverification !== 'boolean') {
+      throw Object.assign(new Error('Invalid tele-verification PDF option.'), { status: 400 });
+    }
+    const options = { includeLoanTeleverification: body.includeLoanTeleverification === true };
 
     if (jobId.length !== 36 || !JOB_ID_PATTERN.test(jobId)) {
       throw Object.assign(new Error('Invalid PDF job ID.'), { status: 400 });
