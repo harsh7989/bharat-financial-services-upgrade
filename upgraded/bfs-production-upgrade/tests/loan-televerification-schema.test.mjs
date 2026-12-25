@@ -118,3 +118,20 @@ test('rejects future or implausible date of birth and non-numeric bank account l
   assert.throws(() => normalizeLoanTeleverificationForm({ ...base, applicant: { ...base.applicant, dateOfBirth: '2999-01-01' } }), /cannot be in the future/);
   assert.throws(() => normalizeLoanTeleverificationForm({ ...base, bank: { accountLast4: 'ABCD' } }), /exactly four digits/);
 });
+
+
+test('accepts valid Indian mobile, PIN, IFSC, date and four-digit account suffixes', () => {
+  const result = normalizeLoanTeleverificationForm({
+    ...base,
+    address: { pinCode: '243001', city: 'Bareilly', state: 'Uttar Pradesh' },
+    bank: { ifsc: 'SBIN0001234', accountLast4: '1234' },
+    nominee: { name: 'QA Nominee', relationship: 'Spouse', gender: 'female', contactLast4: '4567' },
+    references: [{ name: 'QA Reference', relationship: 'Friend', contactLast4: '6789' }],
+  }, { leadLoan: 'Personal Loan' });
+  assert.equal(result.contact.primaryMobile, '9876543210');
+  assert.equal(result.address.pinCode, '243001');
+  assert.equal(result.bank.ifsc, 'SBIN0001234');
+  assert.equal(result.bank.accountLast4, '1234');
+  assert.equal(result.nominee.contactLast4, '4567');
+  assert.equal(result.references[0].contactLast4, '6789');
+});
