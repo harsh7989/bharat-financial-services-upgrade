@@ -245,7 +245,10 @@ export async function apiRequest(functionName, { method = 'GET', body, query: qu
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw Object.assign(new Error(payload.error || `Request failed (${response.status}).`), { status: response.status });
+    throw Object.assign(new Error(payload.error || `Request failed (${response.status}).`), {
+      status: response.status,
+      ...(typeof payload.code === 'string' ? { code: payload.code } : {}),
+    });
   }
   return payload;
 }
