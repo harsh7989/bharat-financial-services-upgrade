@@ -230,3 +230,29 @@ test('consent and customer-confirmation select controls submit booleans to the A
   assert.match(source, /path==='call\.customerConsent'\|\|path==='call\.customerConfirmed'/);
   assert.match(source, /e\.target\.value==='true'/);
 });
+
+test('validation errors preserve the form and only true revision conflicts request a refresh', async () => {
+  const [form, api, save] = await Promise.all([
+    readFile(new URL('../src/LoanTeleverificationForm.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/firebase.js', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/save-loan-televerification.mjs', import.meta.url), 'utf8'),
+  ]);
+  assert.match(save, /'REVISION_CONFLICT'/);
+  assert.match(save, /typeof error\.code === 'string'/);
+  assert.match(api, /typeof payload\.code === 'string'/);
+  assert.match(form, /setRevisionConflict\(err\.code==='REVISION_CONFLICT'\)/);
+  assert.doesNotMatch(form, /if\(err\.status===409\)/);
+  assert.match(form, /await load\(\{silent:true\}\)/);
+  assert.match(form, /submissionRef=useRef\(\{fingerprint:'',key:''\}\)/);
+});
+
+test('saved drafts can be exported only as clearly identified incomplete PDFs', async () => {
+  const [form, generator] = await Promise.all([
+    readFile(new URL('../src/LoanTeleverificationForm.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/generate-loan-televerification-pdf.mjs', import.meta.url), 'utf8'),
+  ]);
+  assert.match(form, /permissions\.canExport&&current&&/);
+  assert.match(form, /Generate draft form PDF/);
+  assert.match(generator, /!\['draft','completed'\]\.includes\(current\.formStatus\)/);
+  assert.match(generator, /DRAFT — INCOMPLETE RECORD/);
+});
