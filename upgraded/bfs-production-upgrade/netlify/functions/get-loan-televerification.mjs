@@ -40,7 +40,9 @@ export default async request => {
       creatorUid ? db.collection('agentProfiles').doc(creatorUid).get() : Promise.resolve(null),
       ref.collection('loanTeleverification').doc('current').get(),
       ref.collection('loanTeleverification').where('recordType','==','revision').get(),
-      ref.collection('televerificationPdfs').orderBy('createdAt','desc').limit(10).get(),
+      (user.role === 'admin' || user.role === 'agent' || user.staffRole?.permissions?.['televerification.export'] === true)
+        ? ref.collection('televerificationPdfs').orderBy('createdAt','desc').limit(10).get()
+        : Promise.resolve(null),
     ]);
 
     const creator = creatorUserSnap?.exists ? creatorUserSnap.data() : {};
@@ -102,7 +104,7 @@ export default async request => {
         createdAt: millis(data.createdAt),
       };
     }).sort((a, b) => Number(b.revision || 0) - Number(a.revision || 0)).slice(0, 20);
-    const pdfs = pdfsSnap.docs.map(doc => {
+    const pdfs = (pdfsSnap?.docs || []).map(doc => {
       const data = doc.data();
       return {
         id: doc.id,
