@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 
 let bundledHandler;
+let bundledNativeHandler;
 let tmpDir;
 
 test.before(async () => {
@@ -40,8 +41,10 @@ test.before(async () => {
   });
 
   const mod = await import(pathToFileURL(outfile).href);
-  assert.equal(typeof mod.handler, 'function', 'Bundled Netlify api.mjs must export handler()');
-  bundledHandler = mod.handler;
+  assert.equal(typeof mod.lambdaHandler, 'function', 'Lambda adapter must remain testable');
+  assert.equal(typeof mod.default, 'function', 'Netlify modern runtime default export must exist');
+  bundledHandler = mod.lambdaHandler;
+  bundledNativeHandler = mod.default;
 });
 
 test.after(() => {
@@ -69,6 +72,16 @@ async function invoke(method, rawPath, { headers = {}, body = undefined } = {}) 
   const json = res.body ? JSON.parse(res.body) : null;
   return { statusCode: res.statusCode, headers: res.headers || {}, body: json };
 }
+
+test('modern Netlify runtime wrapper accepts a Web Request', async () => {
+  const response = await bundledNativeHandler(
+    new Request('https://bharatfinance.capital/api/auth/config'),
+    {}
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.mode, 'unconfigured');
+});
 
 test('bundled Netlify API returns unconfigured (never preview) on /api/auth/config when Firebase is missing', async () => {
   const res = await invoke('GET', '/api/auth/config');
