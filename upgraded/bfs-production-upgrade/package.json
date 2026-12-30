@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "syntax:check": "node -e \"const fs=require('fs'),cp=require('child_process'),p=require('path');for(const d of['netlify/functions','netlify/functions/shared']){if(!fs.existsSync(d))continue;for(const f of fs.readdirSync(d)){if(f.endsWith('.mjs')){cp.execFileSync(process.execPath,['--check',p.join(d,f)],{stdio:'inherit'})}}}\"",
     "check": "npm run lint && npm run syntax:check",
-    "test": "node --test tests/direct-upi-bfs.test.mjs tests/netlify-api-adapter.test.mjs",
+    "test": "node --test tests/direct-upi-bfs.test.mjs tests/netlify-api-adapter.test.mjs tests/jwks-rsa-cjs-compat.test.mjs",
     "test:bfs": "node --test tests/*.test.mjs"
   },
   "dependencies": {
@@ -48,5 +48,10 @@
   },
   "engines": {
     "node": ">=24.12.0"
+  },
+  "overrides": {
+    "jwks-rsa": {
+      "jose": "4.15.9"
+    }
   }
 }
