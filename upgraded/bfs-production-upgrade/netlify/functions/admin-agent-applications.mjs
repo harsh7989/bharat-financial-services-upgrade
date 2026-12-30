@@ -43,29 +43,22 @@ export default async (request) => {
     }
     const items = await Promise.all(applicationDocs.map(async d => {
       const data = d.data();
-      const { currentOrderId: _currentOrderId, externalPaymentLinkId: _externalPaymentLinkId, externalPaymentStatus: _externalPaymentStatus, externalPaymentAmountPaid: _externalPaymentAmountPaid, externalPaymentExpectedAmount: _externalPaymentExpectedAmount, externalPaymentAmountComparison: _externalPaymentAmountComparison, paymentOrderId: _paymentOrderId, paymentStatus: _paymentStatus, paymentVerified: _paymentVerified, paymentLinkId: _paymentLinkId, paymentAmount: _paymentAmount, paymentMethod: _paymentMethod, claimCodeHash: _claimCodeHash, automaticVerification: rawAutomaticVerification, ...safeData } = data;
-      const [paymentSnap, externalSnap, filesSnap, historySnap] = await Promise.all([
-        data.currentOrderId ? db.collection('payments').doc(data.currentOrderId).get() : Promise.resolve(null),
-        data.externalPaymentLinkId ? db.collection('externalPaymentLinks').doc(data.externalPaymentLinkId).get() : Promise.resolve(null),
-        d.ref.collection('documents').orderBy('uploadedAt','desc').get(),
-        d.ref.collection('reviewHistory').orderBy('createdAt','desc').limit(20).get(),
+      const { currentOrderId: _currentOrderId, upiOrderId: _upiOrderId, externalPaymentLinkId: _externalPaymentLinkId, externalPaymentStatus: _externalPaymentStatus, externalPaymentAmountPaid: _externalPaymentAmountPaid, externalPaymentExpectedAmount: _externalPaymentExpectedAmount, externalPaymentAmountComparison: _externalPaymentAmountComparison, paymentOrderId: _paymentOrderId, paymentStatus: _paymentStatus, paymentVerified: _paymentVerified, paymentLinkId: _paymentLinkId, paymentAmount: _paymentAmount, paymentMethod: _paymentMethod, paymentUtr: _paymentUtr, claimCodeHash: _claimCodeHash, automaticVerification: rawAutomaticVerification, ...safeData } = data;
+      const lookupOrderId = data.upiOrderId || data.paymentOrderId || data.currentOrderId || '';
+      const [upiSnap, filesSnap, historySnap] = await Promise.all([
+        lookupOrderId ? db.collection('upiOrders').doc(String(lookupOrderId)).get() : Promise.resolve(null),
+        d.ref.collection('documents').orderBy('uploadedAt', 'desc').get(),
+        d.ref.collection('reviewHistory').orderBy('createdAt', 'desc').limit(20).get(),
       ]);
-      const payment = externalSnap?.exists ? {
-        orderId: externalSnap.id,
-        status: externalSnap.data().status,
-        amount: externalSnap.data().amountPaid,
-        currency: externalSnap.data().currency || 'INR',
-        linkId: externalSnap.id,
-        expectedAmount: externalSnap.data().expectedAmount,
-        amountComparison: externalSnap.data().amountComparison,
-        source: 'cashfree_payment_link',
-        createdAt: externalSnap.data().createdAt?.toMillis?.() || null,
-      } : paymentSnap?.exists ? {
-        orderId: paymentSnap.id,
-        status: paymentSnap.data().status,
-        amount: paymentSnap.data().amount,
-        currency: paymentSnap.data().currency,
-        createdAt: paymentSnap.data().createdAt?.toMillis?.() || null,
+      const payment = upiSnap?.exists ? {
+        orderId: upiSnap.id,
+        status: upiSnap.data().status || 'PENDING',
+        amount: Number(upiSnap.data().amountPaid || 0),
+        expectedAmount: Number(upiSnap.data().amount || 0),
+        currency: 'INR',
+        utr: upiSnap.data().utr || '',
+        source: 'direct_upi',
+        createdAt: upiSnap.data().createdAt?.toMillis?.() || null,
       } : null;
       const agentType = normalizeAgentType(data.agentType);
       return {

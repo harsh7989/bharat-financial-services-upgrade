@@ -1,0 +1,565 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Check,
+  CreditCard,
+  FileSearch,
+  LayoutDashboard,
+  ListChecks,
+  LogOut,
+  Menu,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { bfsApi, setAuthToken, type AuthConfigResponse } from './api/client';
+import { signOutFirebase, subscribeFirebaseAuth } from './lib/firebaseAuth';
+import { PublicSite } from './components/PublicSite';
+import { PartnerApplicationPage } from './components/PartnerApplicationPage';
+import { PublicCheckoutPage } from './components/PublicCheckoutPage';
+import { LoginModal } from './components/LoginModal';
+import { OverviewPanel } from './components/OverviewPanel';
+import { LeadsDesk } from './components/LeadsDesk';
+import { LeadDetailDrawer } from './components/LeadDetailDrawer';
+import { NewLeadModal } from './components/NewLeadModal';
+import { AgentsPanel, ApplicationsPanel } from './components/ApplicationsAndAgents';
+import { PaymentsPanel } from './components/PaymentsPanel';
+import { QuestionsPanel, StaffPanel } from './components/StaffAndQuestions';
+import { AuditReadinessPanel } from './components/AuditReadinessPanel';
+import type {
+  AgentApplication,
+  AgentProfile,
+  AuditItem,
+  DashboardNotification,
+  DirectUpiGatewayStatus,
+  FeeSettings,
+  Lead,
+  PaymentRecord,
+  SessionUser,
+  StaffMember,
+  StaffRoleTemplate,
+  UnmatchedCredit,
+  UpiPaymentLink,
+  VerificationQuestion,
+} from './types/bfs';
+
+type AppRoute = 'public' | 'apply' | 'workspace' | 'checkout';
+type WorkspaceView = 'overview' | 'leads' | 'applications' | 'agents' | 'payments' | 'staff' | 'questions' | 'audit';
+
+function getInitialCheckoutToken(): string {
+  const m = window.location.pathname.match(/^\/pay\/([A-Za-z0-9_-]+)\/?$/);
+  return m ? m[1] : '';
+}
+
+export default function App() {
+  const [checkoutToken, setCheckoutToken] = useState<string>(() => getInitialCheckoutToken());
+  const [route, setRoute] = useState<AppRoute>(() => (getInitialCheckoutToken() ? 'checkout' : 'public'));
+  const [applyDefaultType, setApplyDefaultType] = useState<'csc' | 'sales'>('csc');
+  const [showLogin, setShowLogin] = useState(false);
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [authConfig, setAuthConfig] = useState<AuthConfigResponse | null>(null);
+  const [authMode, setAuthMode] = useState<'live' | 'preview' | 'unconfigured'>('preview');
+  const [view, setView] = useState<WorkspaceView>('overview');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [toast, setToast] = useState('');
+
+  // Data state
+  const [fees, setFees] = useState<FeeSettings>({ cscFee: 499, salesFee: 0 });
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [leadsPresetStatus, setLeadsPresetStatus] = useState<string>('all');
+  const [leadsPresetQuery, setLeadsPresetQuery] = useState<string>('');
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+  const [showNewLead, setShowNewLead] = useState(false);
+  const [summary, setSummary] = useState({
+    totalLeads: 0,
+    statusCounts: { New: 0, Contacted: 0, Processing: 0, Approved: 0, Rejected: 0 } as Record<string, number>,
+    totalPipeline: 0,
+    approvedVolume: 0,
+    cscCount: 0,
+    salesCount: 0,
+    totalAgents: 0,
+    pendingApplications: 0,
+    totalCollected: 0,
+    paymentIssuesCount: 0,
+    storageUsedMb: 0,
+    storageQuotaMb: 5120,
+    environment: 'sandbox',
+  });
+  const [notifications, setNotifications] = useState<DashboardNotification[]>([]);
+  const [applications, setApplications] = useState<AgentApplication[]>([]);
+  const [agents, setAgents] = useState<AgentProfile[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [upiLinks, setUpiLinks] = useState<UpiPaymentLink[]>([]);
+  const [unmatchedCredits, setUnmatchedCredits] = useState<UnmatchedCredit[]>([]);
+  const [gatewayStatus, setGatewayStatus] = useState<DirectUpiGatewayStatus>({
+    configured: false,
+    reachable: false,
+    mode: 'test',
+    merchantVpa: '',
+    merchantName: 'Bharat Financial Services',
+    bankFilterMode: 'all',
+    imapEnabled: false,
+    imapConnected: false,
+    activeOrders: 0,
+    unmatchedCredits: 0,
+    pendingWebhooks: 0,
+    lastImapSyncAtMs: null,
+  });
+  const [staffRoles, setStaffRoles] = useState<StaffRoleTemplate[]>([]);
+  const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
+  const [questions, setQuestions] = useState<VerificationQuestion[]>([]);
+  const [auditItems, setAuditItems] = useState<AuditItem[]>([]);
+  const [envStatus, setEnvStatus] = useState<Array<{ key: string; configured: boolean; scope: string }>>([]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast(current => (current === msg ? '' : current));
+    }, 3600);
+  }, []);
+
+  useEffect(() => {
+    bfsApi
+      .getFees()
+      .then(res => setFees({ cscFee: res.cscFee, salesFee: res.salesFee }))
+      .catch(() => {});
+  }, []);
+
+  const loadWorkspaceData = useCallback(async (currentUser: SessionUser) => {
+    const [sumRes, leadsRes, notifRes] = await Promise.all([
+      bfsApi.getSummary(),
+      bfsApi.getLeads(),
+      bfsApi.getNotifications(),
+    ]);
+    setSummary(sumRes);
+    setFees(sumRes.fees);
+    setLeads(leadsRes.leads);
+    setNotifications(notifRes.notifications);
+
+    if (currentUser.role === 'admin' || currentUser.role === 'staff') {
+      const [appRes, agentRes, payRes, staffRes, qRes, audRes] = await Promise.all([
+        bfsApi.getApplications(),
+        bfsApi.getAgents(),
+        bfsApi.getPayments(),
+        bfsApi.getStaff(),
+        bfsApi.getQuestions(),
+        bfsApi.getAudit(),
+      ]);
+      setApplications(appRes.applications);
+      setAgents(agentRes.agents);
+      setPayments(payRes.payments);
+      setUpiLinks(payRes.links || []);
+      setUnmatchedCredits(payRes.unmatchedCredits || []);
+      setGatewayStatus(payRes.gateway);
+      setStaffRoles(staffRes.roles);
+      setStaffMembers(staffRes.members);
+      setQuestions(qRes.questions);
+      setAuditItems(audRes.items);
+      setEnvStatus(audRes.envStatus);
+    }
+  }, []);
+
+  useEffect(() => {
+    let unsubscribe = () => {};
+    bfsApi
+      .getAuthConfig()
+      .then(cfg => {
+        setAuthConfig(cfg);
+        setAuthMode(cfg.mode);
+        if (cfg.mode === 'live') {
+          unsubscribe = subscribeFirebaseAuth(cfg.firebaseConfig, async (fbUser, idToken) => {
+            if (!fbUser || !idToken) return;
+            setAuthToken(idToken);
+            try {
+              const me = await bfsApi.getMe();
+              if (me.ok && me.user && me.user.role !== 'applicant') {
+                setUser(prev => {
+                  if (!prev) {
+                    if (!getInitialCheckoutToken()) setRoute('workspace');
+                    loadWorkspaceData(me.user!).catch(() => {});
+                  }
+                  return prev || me.user!;
+                });
+              }
+            } catch {
+              // Wait for explicit sign-in modal if account needs verification/bootstrap
+            }
+          });
+        }
+      })
+      .catch(() => {});
+    return () => unsubscribe();
+  }, [loadWorkspaceData]);
+
+  async function handleAuthenticated(token: string, nextUser: SessionUser, mode: 'live' | 'preview' = 'preview') {
+    setAuthToken(token);
+    setAuthMode(mode);
+    setUser(nextUser);
+    setShowLogin(false);
+    setRoute('workspace');
+    setView('overview');
+    setLeadsPresetStatus('all');
+    setLeadsPresetQuery('');
+    setSelectedLead(null);
+    await loadWorkspaceData(nextUser);
+    showToast(`Signed in as ${nextUser.displayName} (${nextUser.role}).`);
+  }
+
+  async function handleLogout() {
+    if (authMode === 'live') {
+      await signOutFirebase().catch(() => {});
+    } else {
+      await bfsApi.logout().catch(() => {});
+    }
+    setAuthToken(null);
+    setUser(null);
+    setLeads([]);
+    setSelectedLead(null);
+    setRoute('public');
+  }
+
+  function handleLeadUpdated(updated: Lead) {
+    setLeads(prev => prev.map(l => (l.id === updated.id ? updated : l)));
+    setSelectedLead(prev => (prev?.id === updated.id ? updated : prev));
+    if (user) bfsApi.getSummary().then(setSummary).catch(() => {});
+  }
+
+  function handleLeadCreated(created: Lead) {
+    setLeads(prev => [created, ...prev]);
+    setShowNewLead(false);
+    showToast(`Lead ${created.id} submitted.`);
+    if (user) bfsApi.getSummary().then(setSummary).catch(() => {});
+  }
+
+  if (route === 'checkout' && checkoutToken) {
+    return (
+      <PublicCheckoutPage
+        token={checkoutToken}
+        onGoHome={() => {
+          window.history.replaceState({}, '', '/');
+          setCheckoutToken('');
+          setRoute('public');
+        }}
+      />
+    );
+  }
+
+  if (route === 'public') {
+    return (
+      <>
+        <PublicSite
+          fees={fees}
+          onOpenLogin={() => setShowLogin(true)}
+          onOpenApply={type => {
+            setApplyDefaultType(type || 'csc');
+            setRoute('apply');
+          }}
+        />
+        {showLogin && <LoginModal authConfig={authConfig} onClose={() => setShowLogin(false)} onAuthenticated={handleAuthenticated} />}
+      </>
+    );
+  }
+
+  if (route === 'apply') {
+    return (
+      <>
+        <PartnerApplicationPage
+          defaultType={applyDefaultType}
+          fees={fees}
+          onBack={() => setRoute('public')}
+          onOpenLogin={() => setShowLogin(true)}
+        />
+        {showLogin && <LoginModal authConfig={authConfig} onClose={() => setShowLogin(false)} onAuthenticated={handleAuthenticated} />}
+      </>
+    );
+  }
+
+  if (!user) return null;
+
+  const isStaffOrAdmin = user.role === 'admin' || user.role === 'staff';
+  const navItems: Array<{ id: WorkspaceView; label: string; icon: typeof LayoutDashboard }> = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'leads', label: 'Leads Desk', icon: FileSearch },
+    ...(isStaffOrAdmin
+      ? [
+          { id: 'applications' as const, label: 'Applications', icon: UserCheck },
+          { id: 'agents' as const, label: 'Agents', icon: Users },
+          { id: 'payments' as const, label: 'Payments & UPI', icon: CreditCard },
+          { id: 'staff' as const, label: 'Staff & Roles', icon: ShieldCheck },
+          { id: 'questions' as const, label: 'Call Questions', icon: ListChecks },
+          { id: 'audit' as const, label: 'Audit & Readiness', icon: ShieldCheck },
+        ]
+      : []),
+  ];
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-[#0F172A] text-white">
+      <div className="px-5 h-16 flex items-center justify-between border-b border-white/10">
+        <span className="text-[15px] font-bold tracking-[-0.02em] whitespace-nowrap">Bharat Financial</span>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          aria-label="Close navigation menu"
+          className="lg:hidden p-1.5 text-white/70 hover:text-white cursor-pointer"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <nav className="flex-1 p-3 space-y-1 overflow-y-auto" aria-label="Workspace navigation">
+        {navItems.map(item => {
+          const Icon = item.icon;
+          const active = view === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setView(item.id);
+                setMobileNavOpen(false);
+              }}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-colors cursor-pointer ${
+                active ? 'bg-[#1D4ED8] text-white' : 'text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Icon size={17} aria-hidden="true" />
+              <span className="whitespace-nowrap">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="p-4 border-t border-white/10 space-y-3">
+        <div className="min-w-0">
+          <p className="text-[13px] font-semibold truncate">{user.displayName}</p>
+          <p className="text-[11.5px] text-slate-400 truncate">
+            {user.staffRoleName || (user.role === 'admin' ? 'System Owner' : user.agentId || user.role)}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {authMode === 'preview' ? (
+            <button
+              type="button"
+              onClick={() => setShowLogin(true)}
+              className="flex-1 py-1.5 px-2 text-[12px] font-medium bg-white/10 hover:bg-white/15 rounded-md cursor-pointer"
+            >
+              Switch role
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex-1 py-1.5 px-2 text-[12px] font-medium bg-white/10 hover:bg-white/15 rounded-md cursor-pointer"
+            >
+              Sign out
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Sign out"
+            className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-md cursor-pointer"
+          >
+            <LogOut size={15} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F6F8FA] flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:block w-[248px] shrink-0 sticky top-0 h-screen">{sidebarContent}</aside>
+
+      {/* Mobile Drawer Sidebar */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 bg-[#0F172A]/50 lg:hidden flex" onClick={() => setMobileNavOpen(false)}>
+          <div className="w-[260px] h-full" onClick={e => e.stopPropagation()}>
+            {sidebarContent}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#E2E8F0] h-14 px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden p-1.5 text-[#475569] hover:text-[#0F172A] rounded-md cursor-pointer"
+            >
+              <Menu size={20} />
+            </button>
+            <p className="text-[13px] font-medium text-[#64748B] truncate">
+              Bharat Financial Services <span aria-hidden="true">/</span>{' '}
+              <span className="text-[#0F172A] font-semibold">
+                {navItems.find(n => n.id === view)?.label || 'Overview'}
+              </span>
+            </p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowNewLead(true)}
+              className="px-3.5 py-1.5 text-[12.5px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap cursor-pointer"
+            >
+              Submit Lead
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1360px] w-full mx-auto">
+          {view === 'overview' && (
+            <OverviewPanel
+              user={user}
+              summary={summary}
+              recentLeads={leads}
+              notifications={notifications}
+              onOpenLeads={preset => {
+                setLeadsPresetStatus(preset || 'all');
+                setLeadsPresetQuery('');
+                setView('leads');
+              }}
+              onSelectLead={setSelectedLead}
+              onMarkNotificationsRead={async () => {
+                await bfsApi.markNotificationsRead();
+                setNotifications(n => n.map(item => ({ ...item, read: true })));
+              }}
+            />
+          )}
+
+          {view === 'leads' && (
+            <LeadsDesk
+              key={`${leadsPresetStatus}|${leadsPresetQuery}`}
+              user={user}
+              leads={leads}
+              initialStatusFilter={leadsPresetStatus}
+              initialQuery={leadsPresetQuery}
+              onSelectLead={setSelectedLead}
+              onOpenNewLead={() => setShowNewLead(true)}
+              onToast={showToast}
+            />
+          )}
+
+          {view === 'applications' && isStaffOrAdmin && (
+            <ApplicationsPanel
+              applications={applications}
+              user={user}
+              onUpdated={updated => {
+                setApplications(prev => prev.map(a => (a.applicationId === updated.applicationId ? updated : a)));
+                bfsApi.getAgents().then(r => setAgents(r.agents)).catch(() => {});
+                bfsApi.getSummary().then(setSummary).catch(() => {});
+              }}
+              onToast={showToast}
+            />
+          )}
+
+          {view === 'agents' && isStaffOrAdmin && (
+            <AgentsPanel
+              agents={agents}
+              isAdmin={user.role === 'admin'}
+              onUpdated={updated => setAgents(prev => prev.map(a => (a.uid === updated.uid ? updated : a)))}
+              onSearchAgentLeads={agentId => {
+                setLeadsPresetStatus('all');
+                setLeadsPresetQuery(`agent:${agentId}`);
+                setView('leads');
+              }}
+              onToast={showToast}
+            />
+          )}
+
+          {view === 'payments' && isStaffOrAdmin && (
+            <PaymentsPanel
+              payments={payments}
+              links={upiLinks}
+              unmatchedCredits={unmatchedCredits}
+              gateway={gatewayStatus}
+              fees={fees}
+              isAdmin={user.role === 'admin'}
+              onRefresh={async () => {
+                const [payRes, leadsRes, sumRes] = await Promise.all([
+                  bfsApi.getPayments(),
+                  bfsApi.getLeads(),
+                  bfsApi.getSummary(),
+                ]);
+                setPayments(payRes.payments);
+                setUpiLinks(payRes.links || []);
+                setUnmatchedCredits(payRes.unmatchedCredits || []);
+                setGatewayStatus(payRes.gateway);
+                setLeads(leadsRes.leads);
+                setSummary(sumRes);
+              }}
+              onFeesSaved={next => setFees(next)}
+              onToast={showToast}
+            />
+          )}
+
+          {view === 'staff' && isStaffOrAdmin && (
+            <StaffPanel
+              roles={staffRoles}
+              members={staffMembers}
+              isAdmin={user.role === 'admin'}
+              onMemberAdded={m => setStaffMembers(prev => [m, ...prev])}
+              onMemberToggled={m => setStaffMembers(prev => prev.map(item => (item.uid === m.uid ? m : item)))}
+              onToast={showToast}
+            />
+          )}
+
+          {view === 'questions' && isStaffOrAdmin && (
+            <QuestionsPanel
+              questions={questions}
+              isAdmin={user.role === 'admin'}
+              onAdded={q => setQuestions(prev => [...prev, q])}
+              onToggled={q => setQuestions(prev => prev.map(item => (item.id === q.id ? q : item)))}
+              onToast={showToast}
+            />
+          )}
+
+          {view === 'audit' && isStaffOrAdmin && (
+            <AuditReadinessPanel items={auditItems} envStatus={envStatus} />
+          )}
+        </main>
+      </div>
+
+      {selectedLead && (
+        <LeadDetailDrawer
+          lead={selectedLead}
+          user={user}
+          staffMembers={staffMembers}
+          questions={questions}
+          onClose={() => setSelectedLead(null)}
+          onLeadUpdated={handleLeadUpdated}
+          onToast={showToast}
+        />
+      )}
+
+      {showNewLead && (
+        <NewLeadModal user={user} onClose={() => setShowNewLead(false)} onCreated={handleLeadCreated} />
+      )}
+
+      {showLogin && <LoginModal authConfig={authConfig} onClose={() => setShowLogin(false)} onAuthenticated={handleAuthenticated} />}
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-[60] flex items-center gap-2.5 pl-4 pr-2.5 py-2.5 text-[13px] font-medium text-white bg-[#0F172A] rounded-xl shadow-lg"
+        >
+          <Check size={16} className="text-[#4ADE80] shrink-0" aria-hidden="true" />
+          <span>{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast('')}
+            aria-label="Dismiss notification"
+            className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

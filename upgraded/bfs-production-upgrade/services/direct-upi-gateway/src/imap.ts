@@ -1,0 +1,178 @@
+import { GatewayStore } from './db.js';
+import { parseCreditAlert } from './parsers/index.js';
+
+export interface ImapConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  mailbox: string;
+  pollIntervalSeconds: number;
+  bankFilterMode: string;
+  extraTrustedSenders: string[];
+}
+
+export class ImapAlertListener {
+  private readonly store: GatewayStore;
+  private readonly cfg: ImapConfig;
+  private connected = false;
+  private lastSyncAtMs: number | null = null;
+  private stopped = false;
+  private timer: NodeJS.Timeout | null = null;
+  private client: any = null;
+  private busy = false;
+
+  constructor(store: GatewayStore, cfg: ImapConfig) {
+    this.store = store;
+    this.cfg = cfg;
+  }
+
+  getStatus() {
+    return {
+      enabled: this.cfg.enabled,
+      connected: this.connected,
+      lastSyncAtMs: this.lastSyncAtMs,
+    };
+  }
+
+  async start() {
+    if (!this.cfg.enabled || !this.cfg.user || !this.cfg.pass) {
+      return;
+    }
+    this.stopped = false;
+    void this.syncOnce().catch(() => {});
+    const intervalMs = Math.max(15, this.cfg.pollIntervalSeconds || 30) * 1000;
+    this.timer = setInterval(() => {
+      if (!this.stopped) void this.syncOnce().catch(() => {});
+    }, intervalMs);
+    this.timer.unref?.();
+  }
+
+  async stop() {
+    this.stopped = true;
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    if (this.client) {
+      try {
+        await this.client.logout();
+      } catch {
+        // ignore close failure
+      }
+      this.client = null;
+    }
+    this.connected = false;
+  }
+
+  private extractPlainTextFromMime(rawSource: Buffer): string {
+    const raw = rawSource.toString('utf8');
+    // Strip quoted-printable soft breaks and basic HTML tags cleanly.
+    const unfolded = raw.replace(/=\r?\n/g, '').replace(/=3D/gi, '=');
+    const bodySplit = unfolded.split(/\r?\n\r?\n/);
+    const bodyPart = bodySplit.length > 1 ? bodySplit.slice(1).join('\n') : unfolded;
+    return bodyPart
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&#8377;/g, '₹')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 8000);
+  }
+
+  async syncOnce() {
+    if (this.busy || this.stopped || !this.cfg.enabled) return;
+    this.busy = true;
+    try {
+      const { ImapFlow } = await import('imapflow');
+      if (!this.client) {
+        this.client = new ImapFlow({
+          host: this.cfg.host,
+          port: this.cfg.port,
+          secure: true,
+          auth: { user: this.cfg.user, pass: this.cfg.pass },
+          logger: false,
+        });
+        this.client.on('close', () => {
+          this.connected = false;
+          this.client = null;
+        });
+        this.client.on('error', () => {
+          this.connected = false;
+        });
+        await this.client.connect();
+        this.connected = true;
+      }
+
+      const lock = await this.client.getMailboxLock(this.cfg.mailbox || 'INBOX');
+      try {
+        const cursorKey = `imap:${this.cfg.user.toLowerCase()}:${this.cfg.mailbox || 'INBOX'}`;
+        const uidValidity = String(this.client.mailbox?.uidValidity || '');
+        const cursor = this.store.getCursor(cursorKey);
+        let startUid = cursor.uidValidity === uidValidity ? cursor.lastUid + 1 : 0;
+
+        // First boot safety: start from the latest ~25 messages instead of importing years of old emails.
+        if (startUid <= 1) {
+          const exists = Number(this.client.mailbox?.exists || 0);
+          const windowStart = Math.max(1, exists - 25);
+          const recentRange = `${windowStart}:*`;
+          for await (const msg of this.client.fetch(recentRange, { uid: true, envelope: true, internalDate: true, source: true })) {
+            const uid = Number(msg.uid || 0);
+            if (uid > startUid) startUid = uid;
+          }
+          if (cursor.uidValidity !== uidValidity) {
+            this.store.saveCursor(cursorKey, uidValidity, startUid);
+            this.lastSyncAtMs = Date.now();
+            return;
+          }
+        }
+
+        let maxSeenUid = cursor.lastUid;
+        for await (const msg of this.client.fetch(`${startUid}:*`, { uid: true, envelope: true, internalDate: true, source: true }, { uid: true })) {
+          const uid = Number(msg.uid || 0);
+          if (uid <= cursor.lastUid) continue;
+          if (uid > maxSeenUid) maxSeenUid = uid;
+
+          const fromAddr = msg.envelope?.from?.[0]?.address || msg.envelope?.from?.[0]?.name || '';
+          const subject = String(msg.envelope?.subject || '');
+          const body = msg.source ? this.extractPlainTextFromMime(Buffer.from(msg.source)) : '';
+          const receivedAtMs = msg.internalDate instanceof Date ? msg.internalDate.getTime() : Date.now();
+
+          const parsed = parseCreditAlert(
+            {
+              channel: 'email',
+              sender: fromAddr,
+              subject,
+              body,
+              receivedAtMs,
+              externalMessageId: String(msg.envelope?.messageId || `uid-${uidValidity}-${uid}`),
+            },
+            {
+              bankFilterMode: this.cfg.bankFilterMode,
+              extraTrustedSenders: this.cfg.extraTrustedSenders,
+            },
+          );
+          this.store.ingestCreditAlert(parsed);
+        }
+
+        if (maxSeenUid > cursor.lastUid || cursor.uidValidity !== uidValidity) {
+          this.store.saveCursor(cursorKey, uidValidity, maxSeenUid);
+        }
+        this.connected = true;
+        this.lastSyncAtMs = Date.now();
+      } finally {
+        lock.release();
+      }
+    } catch (err) {
+      this.connected = false;
+      this.client = null;
+      console.error('[imap] sync error:', err instanceof Error ? err.message : 'unknown error');
+    } finally {
+      this.busy = false;
+    }
+  }
+}

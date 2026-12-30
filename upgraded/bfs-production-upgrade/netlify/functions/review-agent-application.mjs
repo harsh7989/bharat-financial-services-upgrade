@@ -4,10 +4,27 @@ import { requireUser, getApplicationForUser, errorStatus } from './shared/auth.m
 import { audit } from './shared/audit.mjs';
 import { sendEmail } from './shared/email.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
-import { reconcileCashfreePaymentLink } from './shared/cashfree-payment-links.mjs';
 import { normalizeAgentType, agentTypeLabel } from './shared/agent-types.mjs';
 import { assertApplicationTypeAccess } from './shared/staff-access.mjs';
+import { assertCurrentStaffApplicationReview } from './shared/access-control.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
+
+function assertReviewerCurrent(admin, application, accessSnapshot, roleSnapshot, ownerMarkerSnapshot) {
+  if (admin.role === 'staff') {
+    if (!accessSnapshot?.exists || !roleSnapshot?.exists) {
+      throw Object.assign(new Error('Your staff access has changed. Sign in again.'), { status: 403 });
+    }
+    assertCurrentStaffApplicationReview(
+      admin,
+      accessSnapshot.data(),
+      { id: roleSnapshot.id, ...roleSnapshot.data() },
+      application,
+      'applications.review',
+    );
+  } else if (admin.role === 'admin' && ownerMarkerSnapshot?.data()?.uid !== admin.uid) {
+    throw Object.assign(new Error('System Owner access changed. Sign in again.'), { status: 403 });
+  }
+}
 
 export default async request => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
@@ -22,7 +39,11 @@ export default async request => {
     }
 
     const { ref: appRef, application: initialApp } = await getApplicationForUser(admin, applicationId, 'applications.review');
-    if (!initialApp.uid || initialApp.accountClaimStatus === 'pending') {
+    const isAdmin = admin.role === 'admin';
+    const isUnclaimed = !initialApp.uid || initialApp.accountClaimStatus === 'pending';
+    // System Owner may request info/documents anytime without being locked by claim state.
+    // Approval always requires a claimed Firebase account so agent custom claims can be issued.
+    if (isUnclaimed && !(isAdmin && action === 'request_info')) {
       return badRequest('The candidate must create an account, verify the invited email and claim this application before it can be reviewed or approved.', 409);
     }
 
@@ -38,44 +59,33 @@ export default async request => {
     let paymentRef = null;
     let externalPaymentRef = null;
 
-    // Approval requires a freshly verified payment only when this programme has a fee.
-    // Request-info and rejection actions still require a claimed account and valid review status.
+    // Approval requires a verified Direct UPI payment only when this programme has a fee.
     if (action === 'approve' && paymentRequired) {
-      if (initialApp.externalPaymentLinkId) {
-        const linkId = String(initialApp.externalPaymentLinkId);
-        externalPaymentRef = db.collection('externalPaymentLinks').doc(linkId);
-        const externalPaymentSnap = await externalPaymentRef.get();
-        if (
-          !externalPaymentSnap.exists ||
-          externalPaymentSnap.data().targetType !== 'application' ||
-          externalPaymentSnap.data().targetId !== applicationId
-        ) {
-          return badRequest('The external Cashfree payment link is not correctly associated with this application.', 409);
-        }
-
-        const externalPayment = externalPaymentSnap.data();
-        const verified = await reconcileCashfreePaymentLink({
-          linkId,
-          targetType: 'application',
-          targetId: applicationId,
-          expectedAmount: Number(externalPayment.expectedAmount),
-          allowCreate: false,
-        });
-        if (!verified.targetPaymentVerified || verified.duplicatePayment || verified.status !== 'PAID') {
-          return badRequest('Cashfree has not confirmed a complete payment at least equal to the expected application fee. Sync the payment before approval.', 409);
-        }
-      } else {
-        if (!initialApp.currentOrderId) return badRequest('A verified Cashfree payment is required before approval.', 409);
-        paymentRef = db.collection('payments').doc(initialApp.currentOrderId);
-        const paymentSnap = await paymentRef.get();
-        const payment = paymentSnap.data();
-        if (!paymentSnap.exists || payment.status !== 'SUCCESS' || payment.applicationId !== applicationId || payment.uid !== initialApp.uid) {
-          return badRequest('The application payment has not been independently verified.', 409);
-        }
+      const upiOrderId = String(initialApp.upiOrderId || initialApp.paymentOrderId || initialApp.currentOrderId || '').trim();
+      if (!upiOrderId) {
+        return badRequest('A verified Direct UPI payment is required before approval.', 409);
+      }
+      paymentRef = db.collection('upiOrders').doc(upiOrderId);
+      const upiSnap = await paymentRef.get();
+      if (!upiSnap.exists) {
+        return badRequest('The Direct UPI payment record for this application could not be found.', 409);
+      }
+      const upiOrder = upiSnap.data();
+      const expectedFee = Number(initialApp.registrationFee ?? 0);
+      if (
+        upiOrder.status !== 'PAID_VERIFIED' ||
+        upiOrder.targetType !== 'application' ||
+        upiOrder.targetId !== applicationId ||
+        Number(upiOrder.amountPaid || 0) + 0.01 < expectedFee
+      ) {
+        return badRequest('Direct UPI payment has not been verified for the full registration fee yet.', 409);
       }
     }
 
     const historyRef = appRef.collection('reviewHistory').doc();
+    const reviewerAccessRef = admin.role === 'staff' ? db.collection('staffAccess').doc(admin.uid) : null;
+    const reviewerRoleRef = admin.role === 'staff' ? db.collection('staffRoles').doc(admin.staffRoleId) : null;
+    const reviewerOwnerMarkerRef = admin.role === 'admin' ? db.collection('settings').doc('adminBootstrap') : null;
     let notification = null;
     let subject = '';
     let emailText = '';
@@ -84,24 +94,41 @@ export default async request => {
     if (action === 'request_info') {
       const message = safeString(body.message, 1000);
       if (!message) return badRequest('Enter the additional information required.');
+      const allowedRequestStatuses = isAdmin
+        ? ['payment_pending', 'manual_verification_pending', 'additional_information_requested']
+        : ['manual_verification_pending', 'additional_information_requested'];
       await db.runTransaction(async tx => {
-        const fresh = await tx.get(appRef);
-        if (!fresh.exists || !['manual_verification_pending', 'additional_information_requested'].includes(fresh.data().status)) {
-          throw Object.assign(new Error('This application is no longer awaiting review.'), { status: 409 });
+        const reads = [tx.get(appRef)];
+        if (reviewerAccessRef) reads.push(tx.get(reviewerAccessRef), tx.get(reviewerRoleRef));
+        if (reviewerOwnerMarkerRef) reads.push(tx.get(reviewerOwnerMarkerRef));
+        const snapshots = await Promise.all(reads);
+        const fresh = snapshots[0];
+        const accessSnapshot = reviewerAccessRef ? snapshots[1] : null;
+        const roleSnapshot = reviewerRoleRef ? snapshots[2] : null;
+        const ownerMarkerSnapshot = reviewerOwnerMarkerRef ? snapshots[1] : null;
+        if (!fresh.exists
+          || normalizeAgentType(fresh.data().agentType) !== agentType
+          || (!isAdmin && (fresh.data().uid !== initialApp.uid || fresh.data().accountClaimStatus === 'pending'))
+          || !allowedRequestStatuses.includes(fresh.data().status)) {
+          throw Object.assign(new Error('This application is no longer awaiting review or its candidate details changed.'), { status: 409 });
         }
+        assertReviewerCurrent(admin, fresh.data(), accessSnapshot, roleSnapshot, ownerMarkerSnapshot);
         tx.update(appRef, {
-          status: 'additional_information_requested', additionalInformationRequest: message,
+          status: 'additional_information_requested',
+          additionalInformationRequest: message,
           updatedAt: FieldValue.serverTimestamp(),
         });
         tx.create(historyRef, {
           action, message, reviewedByUid: admin.uid, reviewedByEmail: admin.email,
           createdAt: FieldValue.serverTimestamp(),
         });
-        notification = {
-          recipientUid: initialApp.uid, title: 'Additional information requested',
-          message, applicationId, createdAt: FieldValue.serverTimestamp(), read: false,
-        };
-        tx.create(db.collection('notifications').doc(), notification);
+        if (fresh.data().uid) {
+          notification = {
+            recipientUid: fresh.data().uid, title: 'Additional information requested',
+            message, applicationId, createdAt: FieldValue.serverTimestamp(), read: false,
+          };
+          tx.create(db.collection('notifications').doc(), notification);
+        }
       });
       subject = 'Bharat Financial Services — ' + typeLabel + ' application information requested';
       emailText = `Additional information is required for your Bharat Financial Services application:\n\n${message}`;
@@ -109,10 +136,22 @@ export default async request => {
       const reason = safeString(body.reason, 1000);
       if (!reason) return badRequest('A rejection reason is required.');
       await db.runTransaction(async tx => {
-        const fresh = await tx.get(appRef);
-        if (!fresh.exists || !['manual_verification_pending', 'additional_information_requested'].includes(fresh.data().status)) {
-          throw Object.assign(new Error('Only applications awaiting manual review can be rejected.'), { status: 409 });
+        const reads = [tx.get(appRef)];
+        if (reviewerAccessRef) reads.push(tx.get(reviewerAccessRef), tx.get(reviewerRoleRef));
+        if (reviewerOwnerMarkerRef) reads.push(tx.get(reviewerOwnerMarkerRef));
+        const snapshots = await Promise.all(reads);
+        const fresh = snapshots[0];
+        const accessSnapshot = reviewerAccessRef ? snapshots[1] : null;
+        const roleSnapshot = reviewerRoleRef ? snapshots[2] : null;
+        const ownerMarkerSnapshot = reviewerOwnerMarkerRef ? snapshots[1] : null;
+        if (!fresh.exists
+          || fresh.data().uid !== initialApp.uid
+          || normalizeAgentType(fresh.data().agentType) !== agentType
+          || fresh.data().accountClaimStatus === 'pending'
+          || !['manual_verification_pending', 'additional_information_requested'].includes(fresh.data().status)) {
+          throw Object.assign(new Error('Only unchanged applications awaiting manual review can be rejected.'), { status: 409 });
         }
+        assertReviewerCurrent(admin, fresh.data(), accessSnapshot, roleSnapshot, ownerMarkerSnapshot);
         tx.update(appRef, {
           status: 'rejected', rejectionReason: reason, reviewedByUid: admin.uid,
           reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
@@ -130,11 +169,17 @@ export default async request => {
       subject = 'Bharat Financial Services — ' + typeLabel + ' application decision';
       emailText = `Your Bharat Financial Services ${typeLabel} application was not approved. Reason: ${reason}`;
     } else {
-      // Manual review requires at least one supporting document before activation.
+      // Staff reviewers still require at least one supporting document.
+      // System Owner (admin) may approve directly without uploaded documents when desired.
       const documents = await appRef.collection('documents').limit(1).get();
-      if (documents.empty) {
+      const hasDocuments = !documents.empty;
+      if (!hasDocuments && !isAdmin) {
         return badRequest('At least one supporting document must be uploaded before approval. Use Request info to ask the applicant for documents.', 409);
       }
+      const approvedWithoutDocuments = isAdmin && !hasDocuments;
+      const allowedApproveStatuses = isAdmin
+        ? ['manual_verification_pending', 'additional_information_requested']
+        : ['manual_verification_pending'];
 
       const applicantAuth = await adminAuth.getUser(initialApp.uid);
       // Keep the established Agent ID format; programme type is stored separately.
@@ -143,15 +188,24 @@ export default async request => {
       const userProfileRef = db.collection('users').doc(initialApp.uid);
 
       await db.runTransaction(async tx => {
-        const freshApp = await tx.get(appRef);
+        const reads = [tx.get(appRef)];
+        if (reviewerAccessRef) reads.push(tx.get(reviewerAccessRef), tx.get(reviewerRoleRef));
+        if (reviewerOwnerMarkerRef) reads.push(tx.get(reviewerOwnerMarkerRef));
+        const snapshots = await Promise.all(reads);
+        const freshApp = snapshots[0];
+        const accessSnapshot = reviewerAccessRef ? snapshots[1] : null;
+        const roleSnapshot = reviewerRoleRef ? snapshots[2] : null;
+        const ownerMarkerSnapshot = reviewerOwnerMarkerRef ? snapshots[1] : null;
         if (
           !freshApp.exists ||
-          freshApp.data().status !== 'manual_verification_pending' ||
+          !allowedApproveStatuses.includes(freshApp.data().status) ||
           freshApp.data().uid !== initialApp.uid ||
           normalizeAgentType(freshApp.data().agentType) !== agentType
         ) {
           throw Object.assign(new Error('The application, candidate account or agent programme changed. Refresh before approving.'), { status: 409 });
         }
+
+        assertReviewerCurrent(admin, freshApp.data(), accessSnapshot, roleSnapshot, ownerMarkerSnapshot);
 
         if (paymentRequired) {
           const paymentRecordRef = paymentRef || externalPaymentRef;
@@ -160,7 +214,7 @@ export default async request => {
             if (!freshPayment.exists || freshPayment.data().status !== 'SUCCESS' ||
                 freshPayment.data().applicationId !== applicationId ||
                 freshPayment.data().uid !== initialApp.uid) {
-              throw Object.assign(new Error('The verified Cashfree order has changed. Refresh before approving.'), { status: 409 });
+              throw Object.assign(new Error('The verified UPI payment order has changed. Refresh before approving.'), { status: 409 });
             }
           } else {
             const externalPayment = freshPayment.exists ? freshPayment.data() : {};
@@ -171,7 +225,7 @@ export default async request => {
               externalPayment.status !== 'PAID' ||
               Number(externalPayment.amountPaid || 0) + 0.01 < Number(externalPayment.expectedAmount || 0)
             ) {
-              throw Object.assign(new Error('The external Cashfree payment link is no longer fully verified. Sync the payment again before approving.'), { status: 409 });
+              throw Object.assign(new Error('The Direct UPI payment link is no longer fully verified. Verify payment again before approving.'), { status: 409 });
             }
           }
         } else if (freshApp.data().paymentRequired !== false && Number(freshApp.data().registrationFee ?? 499) > 0) {
@@ -181,11 +235,22 @@ export default async request => {
         tx.update(appRef, {
           status: 'approved', agentId: approvedAgentId, reviewedByUid: admin.uid,
           reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
-          automaticVerification: { ...(freshApp.data().automaticVerification || {}), documentsUploaded: true },
+          automaticVerification: {
+            ...(freshApp.data().automaticVerification || {}),
+            documentsUploaded: hasDocuments,
+            ...(approvedWithoutDocuments ? { adminApprovedWithoutDocuments: true } : {}),
+          },
         });
         tx.create(historyRef, {
           action, agentId: approvedAgentId, reviewedByUid: admin.uid,
-          reviewedByEmail: admin.email, createdAt: FieldValue.serverTimestamp(),
+          reviewedByEmail: admin.email,
+          ...(approvedWithoutDocuments
+            ? {
+                documentsOverrideByAdmin: true,
+                message: safeString(body.message || 'Approved directly by System Owner without requiring uploaded documents.', 500),
+              }
+            : {}),
+          createdAt: FieldValue.serverTimestamp(),
         });
         tx.set(agentProfileRef, {
           uid: initialApp.uid, agentId: approvedAgentId, applicationId,
@@ -258,10 +323,12 @@ export default async request => {
     } catch (auditError) {
       console.error('Application review committed but audit log write failed', auditError);
     }
-    try {
-      await sendEmail({ to: initialApp.email, name: initialApp.fullName, subject, text: emailText });
-    } catch (emailError) {
-      console.error('Application review was saved but applicant email could not be sent', emailError);
+    if (initialApp.email) {
+      try {
+        await sendEmail({ to: initialApp.email, name: initialApp.fullName, subject, text: emailText });
+      } catch (emailError) {
+        console.error('Application review was saved but applicant email could not be sent', emailError);
+      }
     }
     return json(200, { ok: true, action, ...(approvedAgentId ? { agentId: approvedAgentId } : {}) });
   } catch (error) {

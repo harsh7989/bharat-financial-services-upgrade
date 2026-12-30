@@ -19,6 +19,6 @@ export default async(request)=>{
    ref=scoped.ref;
   }else return json(403,{error:'Application access denied.'});
   const files=await ref.collection('documents').orderBy('uploadedAt','desc').get();
-  return json(200,{items:files.docs.map(d=>{const {objectKey,...safe}=d.data();return {...safe,fileId:d.id,uploadedAt:d.data().uploadedAt?.toMillis?.()||null};})});
+  return json(200,{items:files.docs.filter(d=>d.data().deletionStatus!=='deleting').map(d=>{const {objectKey,...safe}=d.data();return {...safe,fileId:d.id,uploadedAt:d.data().uploadedAt?.toMillis?.()||null};})});
  }catch(error){console.error('list-application-files',error);return json(errorStatus(error),{error:error.message||'Could not list application files.'});}
 };

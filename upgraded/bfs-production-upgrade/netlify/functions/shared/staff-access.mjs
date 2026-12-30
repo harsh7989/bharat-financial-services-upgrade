@@ -1,4 +1,5 @@
 import { db, FieldValue } from './admin.mjs';
+import { withEffectiveStaffPermissions } from './staff-role-permissions.mjs';
 
 export const PERMISSION_CATALOG = [
   { id: 'dashboard.read', group: 'Workspace', label: 'View dashboard', description: 'View permitted dashboard metrics and summaries.' },
@@ -6,17 +7,23 @@ export const PERMISSION_CATALOG = [
   { id: 'leads.read_assigned', group: 'Customer leads', label: 'View assigned leads', description: 'Read only leads assigned to this employee or created by them.' },
   { id: 'leads.create', group: 'Customer leads', label: 'Create leads', description: 'Create customer lead records.' },
   { id: 'leads.update_all', group: 'Customer leads', label: 'Update all leads', description: 'Update status and permitted fields on all leads.' },
+  { id: 'leads.assign_staff', group: 'Customer leads', label: 'Assign leads to employees', description: 'Assign and reassign accessible customer leads to active employees within programme scope.' },
   { id: 'leads.update_assigned', group: 'Customer leads', label: 'Update assigned leads', description: 'Update status and permitted fields only on assigned leads.' },
   { id: 'applications.read', group: 'Agent applications', label: 'View agent applications', description: 'View applications within the assigned programme scope.' },
   { id: 'applications.create', group: 'Agent applications', label: 'Create candidate records', description: 'Create a manual candidate application.' },
   { id: 'applications.review', group: 'Agent applications', label: 'Review applications', description: 'Request information, reject or approve eligible applications.' },
   { id: 'applications.invitations', group: 'Agent applications', label: 'Manage invitations', description: 'Issue or reset candidate invitation codes.' },
-  { id: 'payments.read', group: 'Payments', label: 'View payments', description: 'View Cashfree orders, external links and payment summaries.' },
-  { id: 'payments.attach_external', group: 'Payments', label: 'Attach and sync external links', description: 'Attach unique Cashfree Payment Links and reconcile their status.' },
+  { id: 'payments.read', group: 'Payments', label: 'View payments', description: 'View Direct UPI orders, payment links and revenue summaries.' },
+  { id: 'payments.attach_external', group: 'Payments', label: 'Create & manage UPI links', description: 'Create custom Direct UPI payment links for leads and applications.' },
   { id: 'payments.manage_fees', group: 'Payments', label: 'Manage application fees', description: 'Change Digital Seva and Banking Sales application fees.' },
   { id: 'verification.read', group: 'Telephone verification', label: 'View verification history', description: 'Read telephone verification history for accessible leads.' },
   { id: 'verification.create', group: 'Telephone verification', label: 'Record telephone verification', description: 'Submit completed telephone verification records.' },
   { id: 'verification.manage_questions', group: 'Telephone verification', label: 'Manage verification questions', description: 'Create, edit or disable verification questions.' },
+  { id: 'televerification.read', group: 'Loan tele-verification form', label: 'View application form', description: 'View the structured loan tele-verification form and its history on permitted leads.' },
+  { id: 'televerification.create', group: 'Loan tele-verification form', label: 'Create application form', description: 'Create and complete the structured customer application capture on permitted leads.' },
+  { id: 'televerification.update', group: 'Loan tele-verification form', label: 'Update application form', description: 'Edit draft and call-verification fields on permitted leads.' },
+  { id: 'televerification.outcome_update', group: 'Loan tele-verification form', label: 'Update sanction and disbursement', description: 'Record lender-reported sanction, fee and disbursement outcome fields.' },
+  { id: 'televerification.export', group: 'Loan tele-verification form', label: 'Export tele-verification PDF', description: 'Generate and download the standalone form PDF without supporting attachments.' },
   { id: 'files.read', group: 'Documents', label: 'View documents', description: 'List and download documents on accessible records.' },
   { id: 'files.upload', group: 'Documents', label: 'Upload documents', description: 'Upload supporting documents to accessible records.' },
   { id: 'files.delete', group: 'Documents', label: 'Delete documents', description: 'Delete documents from accessible records.' },
@@ -38,7 +45,7 @@ const DEFAULT_STAFF_ROLES = [
     id: 'operations_manager', name: 'Operations Manager',
     description: 'Oversees lead operations, agent onboarding, application reviews and day-to-day verification across the company.',
     agentTypeScope: 'all', leadScope: 'all',
-    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','applications.read','applications.create','applications.review','applications.invitations','payments.read','verification.read','verification.create','files.read','files.upload','files.delete'),
+    permissions: all('dashboard.read','leads.read_all','leads.create','leads.update_all','leads.assign_staff','applications.read','applications.create','applications.review','applications.invitations','payments.read','verification.read','verification.create','files.read','files.upload','files.delete'),
   },
   {
     id: 'lead_manager', name: 'Lead Manager',
@@ -78,7 +85,7 @@ const DEFAULT_STAFF_ROLES = [
   },
   {
     id: 'finance_officer', name: 'Finance & Payments Officer',
-    description: 'Views verified payments and reconciles unique Cashfree links. Fee changes remain separate.',
+    description: 'Views verified Direct UPI payments and creates payment links. Fee changes and manual UTR overrides remain owner-only.',
     agentTypeScope: 'all', leadScope: 'assigned',
     permissions: all('applications.read','payments.read','payments.attach_external'),
   },
@@ -117,7 +124,9 @@ export async function ensureDefaultStaffRoles() {
         updatedAt: FieldValue.serverTimestamp(),
       });
       changed = true;
+      return;
     }
+
   });
   if (changed) await batch.commit();
 }
@@ -126,7 +135,11 @@ export async function getStaffRole(roleId) {
   if (!/^[a-z][a-z0-9_-]{1,49}$/.test(String(roleId || ''))) return null;
   const snap = await db.collection('staffRoles').doc(roleId).get();
   if (!snap.exists || snap.data().active === false) return null;
-  return { id: snap.id, ...snap.data() };
+
+  const role = { id: snap.id, ...snap.data() };
+  // Apply the built-in permission policy in memory. Existing authorization
+  // documents are never mutated during login or ordinary role loading.
+  return withEffectiveStaffPermissions(role);
 }
 
 export function hasStaffPermission(user, permission) {

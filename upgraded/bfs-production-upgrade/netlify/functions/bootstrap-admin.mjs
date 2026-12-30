@@ -7,7 +7,7 @@ const BOOTSTRAP_MARKER = db.collection('settings').doc('adminBootstrap');
 // This is the existing primary owner mailbox established for the BFS workspace.
 // It is deliberately fixed in server code so the initial-admin recovery path
 // does not depend on a manually added Netlify environment variable.
-const PRIMARY_ADMIN_EMAIL = 'harsh.sharma@bharatfinance.capital';
+const PRIMARY_ADMIN_EMAIL = String(process.env.PRIMARY_ADMIN_EMAIL || 'harsh.sharma@bharatfinance.capital').trim().toLowerCase();
 
 function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
