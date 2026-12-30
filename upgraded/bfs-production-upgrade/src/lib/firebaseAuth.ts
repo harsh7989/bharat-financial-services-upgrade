@@ -81,20 +81,59 @@ export async function signOutFirebase(): Promise<void> {
   }
 }
 
+export function getBundledFirebaseConfig(): FirebaseWebConfig | null {
+  if (
+    import.meta.env.VITE_FIREBASE_API_KEY &&
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN &&
+    import.meta.env.VITE_FIREBASE_PROJECT_ID &&
+    import.meta.env.VITE_FIREBASE_APP_ID
+  ) {
+    return {
+      apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+      authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+      projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+      storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
+      messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
+      appId: import.meta.env.VITE_FIREBASE_APP_ID,
+    };
+  }
+  return null;
+}
+
 export function subscribeFirebaseAuth(
   config: FirebaseWebConfig | null,
-  callback: (user: User | null, idToken: string | null) => void,
+  callback: (user: User | null, idToken: string | null, isSettled: boolean) => void,
 ): () => void {
   const auth = getFirebaseAuthInstance(config);
   if (!auth) return () => {};
-  return onIdTokenChanged(auth, async user => {
+  let ready = false;
+  let unsubscribed = false;
+  auth
+    .authStateReady()
+    .then(() => {
+      ready = true;
+      if (unsubscribed) return;
+      if (!auth.currentUser) {
+        callback(null, null, true);
+      }
+    })
+    .catch(() => {
+      // Ignore aborted IndexedDB hydration during rapid tab reloads.
+    });
+  const unsub = onIdTokenChanged(auth, async user => {
+    if (unsubscribed) return;
     if (!user) {
-      callback(null, null);
+      // Ignore transient null emitted before IndexedDB persistence finishes hydrating.
+      if (ready) callback(null, null, true);
       return;
     }
     const token = await user.getIdToken().catch(() => null);
-    callback(user, token);
+    if (!unsubscribed) callback(user, token, true);
   });
+  return () => {
+    unsubscribed = true;
+    unsub();
+  };
 }
 
 export function friendlyFirebaseError(err: unknown): string {
