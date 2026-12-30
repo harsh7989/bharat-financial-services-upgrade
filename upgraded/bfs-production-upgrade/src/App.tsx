@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { bfsApi, setAuthToken, type AuthConfigResponse } from './api/client';
-import { signOutFirebase, subscribeFirebaseAuth } from './lib/firebaseAuth';
+import { getBundledFirebaseConfig, signOutFirebase, subscribeFirebaseAuth, type FirebaseWebConfig } from './lib/firebaseAuth';
 import { PublicSite } from './components/PublicSite';
 import { PartnerApplicationPage } from './components/PartnerApplicationPage';
 import { PublicCheckoutPage } from './components/PublicCheckoutPage';
@@ -46,27 +46,167 @@ import type {
 type AppRoute = 'public' | 'apply' | 'workspace' | 'checkout';
 type WorkspaceView = 'overview' | 'leads' | 'applications' | 'agents' | 'payments' | 'staff' | 'questions' | 'audit';
 
-const SESSION_HINT_KEY = "bfs_had_session";
-const LAST_VIEW_KEY = "bfs_last_view";
-const VALID_VIEWS = new Set<WorkspaceView>(["overview","leads","applications","agents","payments","staff","questions","audit"]);
-function getInitialCheckoutToken(): string {
+const SESSION_HINT_KEY = 'bfs_had_session';
+const LAST_VIEW_KEY = 'bfs_last_view';
+const CACHED_SHELL_KEY = 'bfs_user_shell';
+const CACHED_FB_CONFIG_KEY = 'bfs_fb_public_cfg';
+const VALID_VIEWS = new Set<WorkspaceView>(['overview', 'leads', 'applications', 'agents', 'payments', 'staff', 'questions', 'audit']);
+
+function readInitialCheckoutToken(): string {
   const m = window.location.pathname.match(/^\/pay\/([A-Za-z0-9_-]+)\/?$/);
-  return m ? m[1] : "";
+  return m ? m[1] : '';
 }
-function hasSessionHint(): boolean { try { return window.localStorage.getItem(SESSION_HINT_KEY) === "1"; } catch { return false; } }
-function setSessionHint(a: boolean) { try { if (a) window.localStorage.setItem(SESSION_HINT_KEY, "1"); else window.localStorage.removeItem(SESSION_HINT_KEY); } catch {} }
-function readSavedView(): WorkspaceView { try { const v = window.localStorage.getItem(LAST_VIEW_KEY) as WorkspaceView | null; if (v && VALID_VIEWS.has(v)) return v; } catch {} return "overview"; }
-function saveView(v: WorkspaceView) { try { window.localStorage.setItem(LAST_VIEW_KEY, v); } catch {} }
+
+function getInitialCheckoutToken(): string {
+  return readInitialCheckoutToken();
+}
+
+function readDashboardViewFromUrl(): WorkspaceView | null {
+  const m = window.location.pathname.match(/^\/dashboard(?:\/([a-z-]+))?\/?$/i);
+  if (!m) return null;
+  const candidate = (m[1] || 'overview').toLowerCase() as WorkspaceView;
+  return VALID_VIEWS.has(candidate) ? candidate : 'overview';
+}
+
+function hasSessionHint(): boolean {
+  try {
+    return window.localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSessionHint(active: boolean) {
+  try {
+    if (active) window.localStorage.setItem(SESSION_HINT_KEY, '1');
+    else window.localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readCachedUserShell(): SessionUser | null {
+  try {
+    const raw = window.localStorage.getItem(CACHED_SHELL_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SessionUser>;
+    if (!parsed?.uid || !parsed?.role || parsed.role === 'applicant') return null;
+    return {
+      uid: String(parsed.uid),
+      email: String(parsed.email || ''),
+      displayName: String(parsed.displayName || 'BFS User'),
+      role: parsed.role,
+      staffRoleName: parsed.staffRoleName,
+      agentTypeScope: parsed.agentTypeScope,
+      agentId: parsed.agentId,
+      permissions: Array.isArray(parsed.permissions) ? parsed.permissions : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedUserShell(nextUser: SessionUser | null) {
+  try {
+    if (!nextUser || nextUser.role === 'applicant') {
+      window.localStorage.removeItem(CACHED_SHELL_KEY);
+      return;
+    }
+    // Non-sensitive UI shell fields only — NO tokens, NO leads, NO payments, NO documents.
+    window.localStorage.setItem(
+      CACHED_SHELL_KEY,
+      JSON.stringify({
+        uid: nextUser.uid,
+        email: nextUser.email,
+        displayName: nextUser.displayName,
+        role: nextUser.role,
+        staffRoleName: nextUser.staffRoleName,
+        agentTypeScope: nextUser.agentTypeScope,
+        agentId: nextUser.agentId,
+        permissions: nextUser.permissions,
+      }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readSavedView(): WorkspaceView {
+  const fromUrl = readDashboardViewFromUrl();
+  if (fromUrl) return fromUrl;
+  try {
+    const saved = window.localStorage.getItem(LAST_VIEW_KEY) as WorkspaceView | null;
+    if (saved && VALID_VIEWS.has(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'overview';
+}
+
+function saveView(nextView: WorkspaceView) {
+  try {
+    window.localStorage.setItem(LAST_VIEW_KEY, nextView);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function syncDashboardUrl(nextView: WorkspaceView) {
+  try {
+    const target = `/dashboard/${nextView}`;
+    if (window.location.pathname !== target) {
+      window.history.replaceState({}, '', target);
+    }
+  } catch {
+    // ignore history errors
+  }
+}
+
+function readCachedFirebaseConfig(): FirebaseWebConfig | null {
+  try {
+    const raw = window.localStorage.getItem(CACHED_FB_CONFIG_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FirebaseWebConfig>;
+    if (!parsed?.apiKey || !parsed?.authDomain || !parsed?.projectId || !parsed?.appId) return null;
+    return {
+      apiKey: String(parsed.apiKey),
+      authDomain: String(parsed.authDomain),
+      projectId: String(parsed.projectId),
+      storageBucket: String(parsed.storageBucket || ''),
+      messagingSenderId: String(parsed.messagingSenderId || ''),
+      appId: String(parsed.appId),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedFirebaseConfig(cfg: FirebaseWebConfig | null) {
+  try {
+    if (!cfg) window.localStorage.removeItem(CACHED_FB_CONFIG_KEY);
+    else window.localStorage.setItem(CACHED_FB_CONFIG_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export default function App() {
-  const [checkoutToken, setCheckoutToken] = useState<string>(() => getInitialCheckoutToken());
-  const [route, setRoute] = useState<AppRoute>(() => (getInitialCheckoutToken() ? 'checkout' : 'public'));
+  const initialCheckout = getInitialCheckoutToken();
+  const initialShell = !initialCheckout && (hasSessionHint() || Boolean(readDashboardViewFromUrl())) ? readCachedUserShell() : null;
+  const [checkoutToken, setCheckoutToken] = useState<string>(() => initialCheckout);
+  const [route, setRoute] = useState<AppRoute>(() =>
+    initialCheckout ? 'checkout' : initialShell ? 'workspace' : 'public',
+  );
   const [applyDefaultType, setApplyDefaultType] = useState<'csc' | 'sales'>('csc');
   const [showLogin, setShowLogin] = useState(false);
-  const [user, setUser] = useState<SessionUser | null>(null);
+  const [user, setUser] = useState<SessionUser | null>(() => initialShell);
   const [authConfig, setAuthConfig] = useState<AuthConfigResponse | null>(null);
-  const [authMode, setAuthMode] = useState<'live' | 'preview' | 'unconfigured'>('preview');
-  const [restoringSession, setRestoringSession] = useState<boolean>(() => !getInitialCheckoutToken() && hasSessionHint());
+  const [authMode, setAuthMode] = useState<'live' | 'preview' | 'unconfigured'>(() =>
+    getBundledFirebaseConfig() || readCachedFirebaseConfig() ? 'live' : 'preview',
+  );
+  const [restoringSession, setRestoringSession] = useState<boolean>(
+    () => !initialCheckout && !initialShell && (hasSessionHint() || Boolean(readDashboardViewFromUrl())),
+  );
   const [view, setView] = useState<WorkspaceView>(() => readSavedView());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -167,54 +307,139 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => { if (user) saveView(view); }, [user, view]);
+  useEffect(() => {
+    if (user && route === 'workspace') {
+      saveView(view);
+      syncDashboardUrl(view);
+    }
+  }, [user, route, view]);
 
   useEffect(() => {
     let unsubscribe = () => {};
     let cancelled = false;
-    const safetyTimer = window.setTimeout(() => { if (!cancelled) setRestoringSession(false); }, 6000);
-    bfsApi.getAuthConfig().then(cfg => {
-      if (cancelled) return;
-      setAuthConfig(cfg);
-      setAuthMode(cfg.mode);
-      if (cfg.mode !== "live") { setSessionHint(false); setRestoringSession(false); return; }
-      unsubscribe = subscribeFirebaseAuth(cfg.firebaseConfig, async (fbUser, idToken) => {
+    let startedFirebaseSub = false;
+    let dataLoadedForUid = '';
+
+    const clearToPublic = () => {
+      setSessionHint(false);
+      saveCachedUserShell(null);
+      setAuthToken(null);
+      setUser(null);
+      setRestoringSession(false);
+      if (!getInitialCheckoutToken()) {
+        setRoute('public');
+        if (window.location.pathname.startsWith('/dashboard')) {
+          try {
+            window.history.replaceState({}, '', '/');
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+
+    const startFirebaseListener = (fbCfg: Parameters<typeof subscribeFirebaseAuth>[0]) => {
+      if (startedFirebaseSub || cancelled) return;
+      startedFirebaseSub = true;
+      unsubscribe = subscribeFirebaseAuth(fbCfg, async (fbUser, idToken, isSettled) => {
         if (cancelled) return;
-        if (!fbUser || !idToken) { setSessionHint(false); setRestoringSession(false); return; }
+        if (!fbUser) {
+          if (isSettled) clearToPublic();
+          return;
+        }
+        if (!idToken) {
+          // Transient token refresh failure during rapid reload — do not drop session.
+          return;
+        }
         setAuthToken(idToken);
         try {
           const me = await bfsApi.getMe();
           if (cancelled) return;
-          if (me.ok && me.user && me.user.role !== "applicant") {
+          if (me.ok && me.user && me.user.role !== 'applicant') {
             setSessionHint(true);
+            saveCachedUserShell(me.user);
             setShowLogin(false);
-            setUser(prev => {
-              if (!prev) {
-                if (!getInitialCheckoutToken()) setRoute("workspace");
-                const saved = readSavedView();
-                const allowed = me.user!.role === "agent" && saved !== "overview" && saved !== "leads" ? "overview" : saved;
-                setView(allowed);
-                loadWorkspaceData(me.user!).catch(() => {});
-              }
-              return prev || me.user!;
-            });
-          } else { setSessionHint(false); }
-        } catch { setSessionHint(false); }
-        finally { if (!cancelled) setRestoringSession(false); }
+            setUser(me.user);
+            setRestoringSession(false);
+            if (!getInitialCheckoutToken()) {
+              const saved = readSavedView();
+              const allowed = me.user.role === 'agent' && saved !== 'overview' && saved !== 'leads' ? 'overview' : saved;
+              setView(allowed);
+              setRoute('workspace');
+              syncDashboardUrl(allowed);
+            }
+            if (dataLoadedForUid !== me.user.uid) {
+              dataLoadedForUid = me.user.uid;
+              loadWorkspaceData(me.user).catch(() => {});
+            }
+          } else {
+            clearToPublic();
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          // Only drop session on explicit auth denial (401/403), never on transient reload aborts.
+          if (/401|403|sign in|authentication|expired|invalid|suspended/i.test(msg)) {
+            clearToPublic();
+          } else if (!cancelled) {
+            setRestoringSession(false);
+          }
+        }
       });
-    }).catch(() => { if (!cancelled) setRestoringSession(false); });
-    return () => { cancelled = true; window.clearTimeout(safetyTimer); unsubscribe(); };
+    };
+
+    // Fast path: wake Firebase directly from bundled VITE_FIREBASE_* config or cached public config
+    // on frame 0 instead of waiting seconds for a cold /api/auth/config serverless call.
+    const fastFbConfig = getBundledFirebaseConfig() || readCachedFirebaseConfig();
+    if (fastFbConfig) {
+      startFirebaseListener(fastFbConfig);
+    }
+
+    const safetyTimer = window.setTimeout(() => {
+      if (!cancelled) {
+        setRestoringSession(false);
+      }
+    }, 8000);
+
+    bfsApi
+      .getAuthConfig()
+      .then(cfg => {
+        if (cancelled) return;
+        setAuthConfig(cfg);
+        setAuthMode(cfg.mode);
+        if (cfg.mode !== 'live') {
+          saveCachedFirebaseConfig(null);
+          if (!fastFbConfig) clearToPublic();
+          return;
+        }
+        saveCachedFirebaseConfig(cfg.firebaseConfig);
+        startFirebaseListener(cfg.firebaseConfig);
+      })
+      .catch(() => {
+        if (!cancelled && !fastFbConfig) {
+          setRestoringSession(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(safetyTimer);
+      unsubscribe();
+    };
   }, [loadWorkspaceData]);
 
   async function handleAuthenticated(token: string, nextUser: SessionUser, mode: 'live' | 'preview' = 'preview') {
     setAuthToken(token);
     setAuthMode(mode);
-    if (mode === "live") setSessionHint(true);
+    if (mode === 'live') {
+      setSessionHint(true);
+      saveCachedUserShell(nextUser);
+    }
     setRestoringSession(false);
     setUser(nextUser);
     setShowLogin(false);
     setRoute('workspace');
     setView('overview');
+    syncDashboardUrl('overview');
     setLeadsPresetStatus('all');
     setLeadsPresetQuery('');
     setSelectedLead(null);
@@ -224,7 +449,13 @@ export default function App() {
 
   async function handleLogout() {
     setSessionHint(false);
-    try { window.localStorage.removeItem(LAST_VIEW_KEY); } catch {}
+    saveCachedUserShell(null);
+    try {
+      window.localStorage.removeItem(LAST_VIEW_KEY);
+      window.history.replaceState({}, '', '/');
+    } catch {
+      // ignore storage errors
+    }
     setRestoringSession(false);
     if (authMode === 'live') {
       await signOutFirebase().catch(() => {});
@@ -276,7 +507,7 @@ export default function App() {
     );
   }
 
-  if (route === "public") {
+  if (route === 'public') {
     return (
       <>
         <PublicSite
