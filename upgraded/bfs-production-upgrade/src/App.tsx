@@ -46,10 +46,17 @@ import type {
 type AppRoute = 'public' | 'apply' | 'workspace' | 'checkout';
 type WorkspaceView = 'overview' | 'leads' | 'applications' | 'agents' | 'payments' | 'staff' | 'questions' | 'audit';
 
+const SESSION_HINT_KEY = "bfs_had_session";
+const LAST_VIEW_KEY = "bfs_last_view";
+const VALID_VIEWS = new Set<WorkspaceView>(["overview","leads","applications","agents","payments","staff","questions","audit"]);
 function getInitialCheckoutToken(): string {
   const m = window.location.pathname.match(/^\/pay\/([A-Za-z0-9_-]+)\/?$/);
-  return m ? m[1] : '';
+  return m ? m[1] : "";
 }
+function hasSessionHint(): boolean { try { return window.localStorage.getItem(SESSION_HINT_KEY) === "1"; } catch { return false; } }
+function setSessionHint(a: boolean) { try { if (a) window.localStorage.setItem(SESSION_HINT_KEY, "1"); else window.localStorage.removeItem(SESSION_HINT_KEY); } catch {} }
+function readSavedView(): WorkspaceView { try { const v = window.localStorage.getItem(LAST_VIEW_KEY) as WorkspaceView | null; if (v && VALID_VIEWS.has(v)) return v; } catch {} return "overview"; }
+function saveView(v: WorkspaceView) { try { window.localStorage.setItem(LAST_VIEW_KEY, v); } catch {} }
 
 export default function App() {
   const [checkoutToken, setCheckoutToken] = useState<string>(() => getInitialCheckoutToken());
@@ -59,7 +66,8 @@ export default function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [authConfig, setAuthConfig] = useState<AuthConfigResponse | null>(null);
   const [authMode, setAuthMode] = useState<'live' | 'preview' | 'unconfigured'>('preview');
-  const [view, setView] = useState<WorkspaceView>('overview');
+  const [restoringSession, setRestoringSession] = useState<boolean>(() => !getInitialCheckoutToken() && hasSessionHint());
+  const [view, setView] = useState<WorkspaceView>(() => readSavedView());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -159,41 +167,50 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => { if (user) saveView(view); }, [user, view]);
+
   useEffect(() => {
     let unsubscribe = () => {};
-    bfsApi
-      .getAuthConfig()
-      .then(cfg => {
-        setAuthConfig(cfg);
-        setAuthMode(cfg.mode);
-        if (cfg.mode === 'live') {
-          unsubscribe = subscribeFirebaseAuth(cfg.firebaseConfig, async (fbUser, idToken) => {
-            if (!fbUser || !idToken) return;
-            setAuthToken(idToken);
-            try {
-              const me = await bfsApi.getMe();
-              if (me.ok && me.user && me.user.role !== 'applicant') {
-                setUser(prev => {
-                  if (!prev) {
-                    if (!getInitialCheckoutToken()) setRoute('workspace');
-                    loadWorkspaceData(me.user!).catch(() => {});
-                  }
-                  return prev || me.user!;
-                });
+    let cancelled = false;
+    const safetyTimer = window.setTimeout(() => { if (!cancelled) setRestoringSession(false); }, 6000);
+    bfsApi.getAuthConfig().then(cfg => {
+      if (cancelled) return;
+      setAuthConfig(cfg);
+      setAuthMode(cfg.mode);
+      if (cfg.mode !== "live") { setSessionHint(false); setRestoringSession(false); return; }
+      unsubscribe = subscribeFirebaseAuth(cfg.firebaseConfig, async (fbUser, idToken) => {
+        if (cancelled) return;
+        if (!fbUser || !idToken) { setSessionHint(false); setRestoringSession(false); return; }
+        setAuthToken(idToken);
+        try {
+          const me = await bfsApi.getMe();
+          if (cancelled) return;
+          if (me.ok && me.user && me.user.role !== "applicant") {
+            setSessionHint(true);
+            setShowLogin(false);
+            setUser(prev => {
+              if (!prev) {
+                if (!getInitialCheckoutToken()) setRoute("workspace");
+                const saved = readSavedView();
+                const allowed = me.user!.role === "agent" && saved !== "overview" && saved !== "leads" ? "overview" : saved;
+                setView(allowed);
+                loadWorkspaceData(me.user!).catch(() => {});
               }
-            } catch {
-              // Wait for explicit sign-in modal if account needs verification/bootstrap
-            }
-          });
-        }
-      })
-      .catch(() => {});
-    return () => unsubscribe();
+              return prev || me.user!;
+            });
+          } else { setSessionHint(false); }
+        } catch { setSessionHint(false); }
+        finally { if (!cancelled) setRestoringSession(false); }
+      });
+    }).catch(() => { if (!cancelled) setRestoringSession(false); });
+    return () => { cancelled = true; window.clearTimeout(safetyTimer); unsubscribe(); };
   }, [loadWorkspaceData]);
 
   async function handleAuthenticated(token: string, nextUser: SessionUser, mode: 'live' | 'preview' = 'preview') {
     setAuthToken(token);
     setAuthMode(mode);
+    if (mode === "live") setSessionHint(true);
+    setRestoringSession(false);
     setUser(nextUser);
     setShowLogin(false);
     setRoute('workspace');
@@ -206,6 +223,9 @@ export default function App() {
   }
 
   async function handleLogout() {
+    setSessionHint(false);
+    try { window.localStorage.removeItem(LAST_VIEW_KEY); } catch {}
+    setRestoringSession(false);
     if (authMode === 'live') {
       await signOutFirebase().catch(() => {});
     } else {
@@ -244,7 +264,19 @@ export default function App() {
     );
   }
 
-  if (route === 'public') {
+  if (restoringSession && !user) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="text-center space-y-3">
+          <div className="w-8 h-8 mx-auto rounded-full border-2 border-[#CBD5E1] border-t-[#1D4ED8] animate-spin" aria-hidden="true" />
+          <p className="text-[14px] font-semibold text-[#0F172A]">Restoring your BFS workspace…</p>
+          <p className="text-[12.5px] text-[#64748B]">Verifying your secure session.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (route === "public") {
     return (
       <>
         <PublicSite
