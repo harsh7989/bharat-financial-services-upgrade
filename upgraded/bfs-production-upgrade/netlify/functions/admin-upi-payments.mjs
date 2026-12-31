@@ -13,7 +13,7 @@ export default async request => {
       db.collection('upiOrders').orderBy('createdAt', 'desc').limit(200).get(),
       db.collection('upiPaymentLinks').orderBy('createdAt', 'desc').limit(150).get(),
       user.role === 'admin'
-        ? db.collection('upiUnmatchedCredits').where('status', '==', 'OPEN').limit(100).get()
+        ? db.collection('upiUnmatchedCredits').limit(200).get()
         : Promise.resolve({ docs: [] }),
     ]);
 
@@ -105,25 +105,28 @@ export default async request => {
       );
     }
 
-    const unmatchedCredits = unmatchedSnap.docs
-      .map(d => {
-        const c = d.data();
-        return {
-          eventId: c.eventId || d.id,
-          bankCode: c.bankCode || 'generic',
-          channel: c.channel || 'email',
-          amount: Number(c.amount || 0),
-          amountPaise: Number(c.amountPaise || 0),
-          utr: c.utr || '',
-          senderVpa: c.senderVpa || '',
-          confidence: c.confidence || 'review',
-          trustedSender: Boolean(c.trustedSender),
-          snippet: c.snippet || '',
-          occurredAtMs: Number(c.occurredAtMs || 0),
-          status: c.status || 'OPEN',
-        };
-      })
-      .sort((a, b) => b.occurredAtMs - a.occurredAtMs);
+    const knownUnmatchedIds = new Set();
+    const unmatchedCredits = [];
+    for (const d of unmatchedSnap.docs) {
+      const c = d.data();
+      const eventId = c.eventId || d.id;
+      knownUnmatchedIds.add(eventId);
+      if ((c.status || 'OPEN') !== 'OPEN') continue;
+      unmatchedCredits.push({
+        eventId,
+        bankCode: c.bankCode || 'generic',
+        channel: c.channel || 'email',
+        amount: Number(c.amount || 0),
+        amountPaise: Number(c.amountPaise || 0),
+        utr: c.utr || '',
+        senderVpa: c.senderVpa || '',
+        confidence: c.confidence || 'review',
+        trustedSender: Boolean(c.trustedSender),
+        snippet: c.snippet || '',
+        occurredAtMs: Number(c.occurredAtMs || 0),
+        status: 'OPEN',
+      });
+    }
 
     let gatewayHealth = {
       configured: cfg.configured,
@@ -142,7 +145,33 @@ export default async request => {
 
     if (cfg.configured) {
       try {
-        const h = await callUpiGateway('GET', '/v1/health');
+        const [h, gwCredits] = await Promise.all([
+          callUpiGateway('GET', '/v1/health'),
+          user.role === 'admin'
+            ? callUpiGateway('GET', '/v1/credits/unmatched').catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        if (Array.isArray(gwCredits?.credits)) {
+          for (const g of gwCredits.credits) {
+            const eventId = String(g.eventId || '').trim();
+            if (!eventId || knownUnmatchedIds.has(eventId)) continue;
+            knownUnmatchedIds.add(eventId);
+            unmatchedCredits.push({
+              eventId,
+              bankCode: String(g.bankCode || 'generic'),
+              channel: String(g.channel || 'email'),
+              amount: Number(g.amountPaise || 0) / 100,
+              amountPaise: Number(g.amountPaise || 0),
+              utr: String(g.utr || ''),
+              senderVpa: String(g.senderVpa || ''),
+              confidence: String(g.confidence || 'review'),
+              trustedSender: Boolean(g.trustedSender),
+              snippet: String(g.snippet || ''),
+              occurredAtMs: Number(g.occurredAtMs || 0),
+              status: 'OPEN',
+            });
+          }
+        }
         gatewayHealth = {
           configured: true,
           reachable: true,
@@ -161,6 +190,7 @@ export default async request => {
         gatewayHealth.reachable = false;
       }
     }
+    unmatchedCredits.sort((a, b) => b.occurredAtMs - a.occurredAtMs);
 
     const totalRevenue = orders
       .filter(o => o.status === 'PAID_VERIFIED')

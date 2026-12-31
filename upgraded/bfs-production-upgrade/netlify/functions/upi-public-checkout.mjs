@@ -14,6 +14,12 @@ function maskReference(linkId) {
   return String(linkId || '').slice(-8);
 }
 
+function publicCustomerName(targetName) {
+  const cleaned = String(targetName || '').trim();
+  if (!cleaned || cleaned.toLowerCase() === 'customer') return '';
+  return cleaned.slice(0, 80);
+}
+
 /**
  * Public unauthenticated checkout endpoint for /pay/<token>.
  * NEVER leaks customer mobile, email, PAN, documents, or internal notes.
@@ -80,6 +86,7 @@ export default async request => {
         checkout: {
           businessName: process.env.UPI_MERCHANT_NAME || 'Bharat Financial Services',
           reference: maskReference(link.linkId),
+          customerName: publicCustomerName(link.targetName),
           purpose: link.purpose || 'Payment',
           amount: fromPaise(link.amountPaise),
           payableAmount: Number(link.amountPaid || fromPaise(link.amountPaise)),
@@ -96,6 +103,7 @@ export default async request => {
         checkout: {
           businessName: process.env.UPI_MERCHANT_NAME || 'Bharat Financial Services',
           reference: maskReference(link.linkId),
+          customerName: publicCustomerName(link.targetName),
           purpose: link.purpose || 'Payment',
           amount: fromPaise(link.amountPaise),
           payableAmount: fromPaise(link.amountPaise),
@@ -118,6 +126,7 @@ export default async request => {
             checkout: {
               businessName: cfg.merchantName,
               reference: maskReference(link.linkId),
+              customerName: publicCustomerName(link.targetName),
               purpose: link.purpose || 'Payment',
               amount: fromPaise(link.amountPaise),
               payableAmount: Number(ordData.amountPaid || fromPaise(ordData.payableAmountPaise)),
@@ -194,6 +203,7 @@ export default async request => {
       checkout: {
         businessName: cfg.merchantName,
         reference: maskReference(link.linkId),
+        customerName: publicCustomerName(link.targetName),
         purpose: link.purpose || 'Payment',
         amount: fromPaise(link.amountPaise),
         payableAmount: fromPaise(order.payableAmountPaise),

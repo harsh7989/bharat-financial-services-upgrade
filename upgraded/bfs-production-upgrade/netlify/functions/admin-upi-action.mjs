@@ -59,9 +59,30 @@ export default async request => {
       const orderId = String(body?.orderId || '').trim();
       if (!eventId || !orderId) return badRequest('eventId and orderId are required.');
       const creditSnap = await db.collection('upiUnmatchedCredits').doc(eventId).get();
-      if (!creditSnap.exists) return badRequest('Unmatched credit not found.', 404);
-      const credit = creditSnap.data();
-      if (credit.status !== 'OPEN') return badRequest('Credit alert is already processed.', 409);
+      let credit = creditSnap.exists ? creditSnap.data() : null;
+      if (credit && credit.status !== 'OPEN') return badRequest('Credit alert is already processed.', 409);
+
+      if (!credit && cfg.configured) {
+        const gwCredits = await callUpiGateway('GET', '/v1/credits/unmatched').catch(() => null);
+        const found = Array.isArray(gwCredits?.credits)
+          ? gwCredits.credits.find(c => String(c.eventId || '') === eventId)
+          : null;
+        if (found) {
+          credit = {
+            eventId,
+            amountPaise: Number(found.amountPaise || 0),
+            amount: Number(found.amountPaise || 0) / 100,
+            utr: String(found.utr || ''),
+            bankCode: String(found.bankCode || 'generic'),
+            channel: String(found.channel || 'email'),
+            senderVpa: String(found.senderVpa || ''),
+            snippet: String(found.snippet || ''),
+            occurredAtMs: Number(found.occurredAtMs || Date.now()),
+            status: 'OPEN',
+          };
+        }
+      }
+      if (!credit) return badRequest('Unmatched credit not found.', 404);
 
       if (cfg.configured) {
         await callUpiGateway('POST', `/v1/credits/${encodeURIComponent(eventId)}/match`, { orderId }).catch(() => {});
@@ -77,12 +98,17 @@ export default async request => {
         actorUid: user.uid,
         eventId,
       });
-      await db.collection('upiUnmatchedCredits').doc(eventId).update({
-        status: 'MATCHED',
-        matchedOrderId: orderId,
-        matchedByUid: user.uid,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
+      await db.collection('upiUnmatchedCredits').doc(eventId).set(
+        {
+          ...credit,
+          eventId,
+          status: 'MATCHED',
+          matchedOrderId: orderId,
+          matchedByUid: user.uid,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
       await audit(user, 'upi.credit.matched', 'upiOrder', orderId, { eventId, utr: credit.utr || '' }).catch(() => {});
       return json(200, { ok: true, ...outcome });
     }
