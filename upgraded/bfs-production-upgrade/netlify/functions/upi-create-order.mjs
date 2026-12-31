@@ -16,7 +16,7 @@ import {
 export default async request => {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   try {
-    const user = await requireUser(request, ['applicant', 'admin', 'staff']);
+    const user = await requireUser(request, ['unassigned', 'applicant', 'admin', 'staff']);
     await rateLimit(user, 'upi-create-order', 12, 10 * 60 * 1000);
     const body = await parseJson(request);
     if (!body) return badRequest('Invalid request body.');
@@ -36,7 +36,7 @@ export default async request => {
       const appSnap = await db.collection('agentApplications').doc(targetId).get();
       if (!appSnap.exists) return badRequest('Agent application not found.', 404);
       const app = appSnap.data();
-      if (user.role === 'applicant' && app.uid !== user.uid) {
+      if (['applicant', 'unassigned'].includes(user.role) && app.uid !== user.uid) {
         return badRequest('You can only pay for your own application.', 403);
       }
       if (['manual_verification_pending', 'payment_completed', 'approved', 'rejected'].includes(String(app.status || '')) && app.paymentVerified === true) {

@@ -203,6 +203,10 @@ export function PartnerApplicationPage({
     setPayBusy(true);
     setPayError('');
     try {
+      if (isLiveAuth) {
+        const freshToken = await refreshCurrentUserIdToken().catch(() => null);
+        if (freshToken) setAuthToken(freshToken);
+      }
       const res = await bfsApi.createPublicApplicationPayment(created.applicationId);
       const qrDataUrl = await QRCode.toDataURL(res.order.upiUri, {
         margin: 2,
@@ -242,6 +246,10 @@ export function PartnerApplicationPage({
         email: isLiveAuth ? verifiedEmail : form.email,
         agentType,
       });
+      if (isLiveAuth) {
+        const freshToken = await refreshCurrentUserIdToken().catch(() => null);
+        if (freshToken) setAuthToken(freshToken);
+      }
       setCreated(res.application);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Submission failed.');
