@@ -38,6 +38,7 @@ export default async request => {
         environment: o.mode === 'live' ? 'production' : 'sandbox',
         createdAt: o.createdAt?.toMillis?.() || Date.now(),
         syncedAt: o.verifiedAt?.toMillis?.() || o.updatedAt?.toMillis?.() || o.createdAt?.toMillis?.() || Date.now(),
+        createdByUid: o.createdByUid || '',
       };
     });
 
@@ -58,6 +59,7 @@ export default async request => {
         payerSubmittedUtr: l.payerSubmittedUtr || '',
         expiresAtMs: Number(l.expiresAtMs || 0),
         createdAt: l.createdAt?.toMillis?.() || Date.now(),
+        createdByUid: l.createdByUid || '',
       };
     });
 
@@ -96,14 +98,19 @@ export default async request => {
       orders = orders.filter(
         o =>
           (o.targetType === 'application' && allowedApps.has(o.targetId)) ||
-          (o.targetType === 'lead' && allowedLeads.has(o.targetId)),
+          (o.targetType === 'lead' && allowedLeads.has(o.targetId)) ||
+          (o.targetType === 'standalone' && o.createdByUid === user.uid),
       );
       links = links.filter(
         l =>
           (l.targetType === 'application' && allowedApps.has(l.targetId)) ||
-          (l.targetType === 'lead' && allowedLeads.has(l.targetId)),
+          (l.targetType === 'lead' && allowedLeads.has(l.targetId)) ||
+          (l.targetType === 'standalone' && l.createdByUid === user.uid),
       );
     }
+
+    orders = orders.map(({ createdByUid: _createdByUid, ...rest }) => rest);
+    links = links.map(({ createdByUid: _createdByUid, ...rest }) => rest);
 
     const knownUnmatchedIds = new Set();
     const unmatchedCredits = [];

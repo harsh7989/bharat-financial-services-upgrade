@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">BFS Alert Relay</string>
+    <string name="notification_listener_label">BFS Payment Alert Listener</string>
+    <string name="default_gateway_url">https://pay-api.bharatfinance.capital</string>
+    <string name="footer_meta">v1.0.0 · Bharat Financial Services</string>
+    <string name="easter_egg_credit">developed by Harsh for Bharat Financial Services</string>
+</resources>

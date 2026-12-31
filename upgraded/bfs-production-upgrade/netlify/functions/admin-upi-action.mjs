@@ -108,17 +108,21 @@ export default async request => {
       const eventId = String(body?.eventId || '').trim();
       const orderId = String(body?.orderId || '').trim();
       if (!eventId || !orderId) return badRequest('eventId and orderId are required.');
-      const creditSnap = await db.collection('upiUnmatchedCredits').doc(eventId).get();
-      let credit = creditSnap.exists ? creditSnap.data() : null;
-      if (credit && credit.status !== 'OPEN') return badRequest('Credit alert is already processed.', 409);
 
-      if (!credit && cfg.configured) {
+      const creditRef = db.collection('upiUnmatchedCredits').doc(eventId);
+      const initialSnap = await creditRef.get();
+      let seedCredit = initialSnap.exists ? initialSnap.data() : null;
+      if (seedCredit && seedCredit.status !== 'OPEN' && seedCredit.status !== 'MATCHING') {
+        return badRequest('Credit alert is already processed.', 409);
+      }
+
+      if (!seedCredit && cfg.configured) {
         const gwCredits = await callUpiGateway('GET', '/v1/credits/unmatched').catch(() => null);
         const found = Array.isArray(gwCredits?.credits)
           ? gwCredits.credits.find(c => String(c.eventId || '') === eventId)
           : null;
         if (found) {
-          credit = {
+          seedCredit = {
             eventId,
             amountPaise: Number(found.amountPaise || 0),
             amount: Number(found.amountPaise || 0) / 100,
@@ -132,29 +136,93 @@ export default async request => {
           };
         }
       }
-      if (!credit) return badRequest('Unmatched credit not found.', 404);
+      if (!seedCredit) return badRequest('Unmatched credit not found.', 404);
 
-      if (cfg.configured) {
-        await callUpiGateway('POST', `/v1/credits/${encodeURIComponent(eventId)}/match`, { orderId }).catch(() => {});
-      }
-      const outcome = await applyVerifiedUpiPayment({
-        orderId,
-        amountPaidPaise: Number(credit.amountPaise || 0),
-        utr: String(credit.utr || ''),
-        bankCode: String(credit.bankCode || ''),
-        channel: String(credit.channel || ''),
-        paidAtMs: Number(credit.occurredAtMs || Date.now()),
-        manualOverride: true,
-        actorUid: user.uid,
-        eventId,
+      const lockId = `${user.uid}:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`;
+      const nowMs = Date.now();
+      const credit = await db.runTransaction(async tx => {
+        const freshSnap = await tx.get(creditRef);
+        const current = freshSnap.exists ? freshSnap.data() : seedCredit;
+        const status = String(current?.status || 'OPEN');
+        if (status === 'MATCHED' || status === 'DISMISSED') {
+          throw Object.assign(new Error('Credit alert is already processed.'), { status: 409 });
+        }
+        if (status === 'MATCHING' && nowMs - Number(current?.matchingAtMs || 0) < 120_000) {
+          throw Object.assign(new Error('Credit alert is currently being matched by another request.'), { status: 409 });
+        }
+        const reserved = {
+          ...current,
+          eventId,
+          status: 'MATCHING',
+          matchingLockId: lockId,
+          matchingOrderId: orderId,
+          matchingByUid: user.uid,
+          matchingAtMs: nowMs,
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        tx.set(creditRef, reserved, { merge: true });
+        return current;
       });
-      await db.collection('upiUnmatchedCredits').doc(eventId).set(
+
+      const releaseLock = async () => {
+        await db.runTransaction(async tx => {
+          const snap = await tx.get(creditRef);
+          if (!snap.exists) return;
+          const data = snap.data() || {};
+          if (data.status === 'MATCHING' && data.matchingLockId === lockId) {
+            tx.update(creditRef, {
+              status: 'OPEN',
+              matchingLockId: FieldValue.delete(),
+              matchingOrderId: FieldValue.delete(),
+              matchingByUid: FieldValue.delete(),
+              matchingAtMs: FieldValue.delete(),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          }
+        }).catch(() => {});
+      };
+
+      let outcome;
+      try {
+        if (cfg.configured) {
+          try {
+            await callUpiGateway('POST', `/v1/credits/${encodeURIComponent(eventId)}/match`, { orderId });
+          } catch (gwErr) {
+            if (gwErr?.status !== 404) {
+              throw gwErr;
+            }
+          }
+        }
+        outcome = await applyVerifiedUpiPayment({
+          orderId,
+          amountPaidPaise: Number(credit.amountPaise || 0),
+          utr: String(credit.utr || ''),
+          bankCode: String(credit.bankCode || ''),
+          channel: String(credit.channel || ''),
+          paidAtMs: Number(credit.occurredAtMs || Date.now()),
+          manualOverride: true,
+          actorUid: user.uid,
+          eventId,
+        });
+        if (outcome?.missing) {
+          throw Object.assign(new Error('Target order not found.'), { status: 404 });
+        }
+      } catch (err) {
+        await releaseLock();
+        throw err;
+      }
+
+      await creditRef.set(
         {
           ...credit,
           eventId,
           status: 'MATCHED',
           matchedOrderId: orderId,
           matchedByUid: user.uid,
+          matchingLockId: FieldValue.delete(),
+          matchingOrderId: FieldValue.delete(),
+          matchingByUid: FieldValue.delete(),
+          matchingAtMs: FieldValue.delete(),
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true },

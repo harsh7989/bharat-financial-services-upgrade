@@ -248,3 +248,102 @@ test('multi-merchant apps never auto-match credits without matching receivingVpa
   assert.equal(r3.matchedOrder?.gatewayOrderId, orderA.gatewayOrderId);
   store.close();
 });
+
+test('createOrder enqueues order.expired webhooks when reclaiming stale expired slots', () => {
+  const store = makeStore();
+  const t0 = Date.now();
+  const expiredOrder = store.createOrder(
+    { appId: 'bfs', externalOrderId: 'BFS-STALE-1', baseAmountPaise: 30000, expiresInSeconds: 120 },
+    t0,
+  );
+  const t1 = t0 + 180_000;
+  const freshOrder = store.createOrder(
+    { appId: 'bfs', externalOrderId: 'BFS-FRESH-1', baseAmountPaise: 30000, expiresInSeconds: 120 },
+    t1,
+  );
+
+  assert.equal(freshOrder.payableAmountPaise, 30000);
+  assert.equal(store.getOrderById(expiredOrder.gatewayOrderId, 'bfs')?.status, 'EXPIRED');
+  const due = store.getDueWebhooks(t1 + 1000, 20);
+  const expiredWebhook = due.find(
+    d => d.eventType === 'order.expired' && d.payloadJson.includes(expiredOrder.gatewayOrderId),
+  );
+  assert.ok(expiredWebhook, 'Expected order.expired webhook when stale slot was reclaimed during createOrder');
+  store.close();
+});
+
+test('public /healthz floods from one X-Real-IP do not throttle authenticated /v1/health or other IPs, and duplicate manual match returns 409', async () => {
+  const store = makeStore();
+  const server = createGatewayServer({
+    store,
+    getImapStatus: () => ({ enabled: false, connected: false, lastSyncAtMs: null }),
+    bankFilterMode: 'all',
+    extraTrustedSenders: [],
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address() as { port: number };
+  const base = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // Exhaust /healthz limit for 203.0.113.10
+    let lastStatus = 200;
+    for (let i = 0; i < 121; i += 1) {
+      const res = await fetch(`${base}/healthz`, { headers: { 'x-real-ip': '203.0.113.10' } });
+      lastStatus = res.status;
+    }
+    assert.equal(lastStatus, 429);
+
+    // Different client IP still gets 200 on /healthz
+    const otherIp = await fetch(`${base}/healthz`, { headers: { 'x-real-ip': '203.0.113.99' } });
+    assert.equal(otherIp.status, 200);
+
+    // Even same IP can still call authenticated /v1/health without being starved by /healthz
+    const authed = await fetch(`${base}/v1/health`, {
+      headers: {
+        'x-real-ip': '203.0.113.10',
+        'x-app-id': 'bfs',
+        'x-api-key': 'test-api-key-bfs',
+      },
+    });
+    assert.equal(authed.status, 200);
+
+    // Duplicate manual match returns HTTP 409 Conflict
+    const now = Date.now();
+    const o1 = store.createOrder({ appId: 'bfs', externalOrderId: 'BFS-CONF-1', baseAmountPaise: 11100 }, now);
+    const o2 = store.createOrder({ appId: 'bfs', externalOrderId: 'BFS-CONF-2', baseAmountPaise: 11200 }, now);
+    const spoof = parseCreditAlert({
+      channel: 'email',
+      sender: 'unknown@example.com',
+      body: 'Received Rs.111.00 credited to account.',
+      receivedAtMs: now + 1000,
+    });
+    const ingested = store.ingestCreditAlert(spoof, now + 1000);
+    assert.equal(ingested.outcome, 'unmatched');
+
+    const match1 = await fetch(`${base}/v1/credits/${ingested.event!.eventId}/match`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-app-id': 'bfs',
+        'x-api-key': 'test-api-key-bfs',
+      },
+      body: JSON.stringify({ orderId: o1.gatewayOrderId }),
+    });
+    assert.equal(match1.status, 200);
+
+    const match2 = await fetch(`${base}/v1/credits/${ingested.event!.eventId}/match`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-app-id': 'bfs',
+        'x-api-key': 'test-api-key-bfs',
+      },
+      body: JSON.stringify({ orderId: o2.gatewayOrderId }),
+    });
+    assert.equal(match2.status, 409);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    store.close();
+  }
+});
+

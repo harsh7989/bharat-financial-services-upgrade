@@ -375,10 +375,8 @@ export class GatewayStore {
         throw new Error('Merchant UPI VPA is not configured or invalid.');
       }
 
-      // First expire stale pending orders on this VPA to free slots.
-      this.db
-        .prepare("UPDATE orders SET status = 'EXPIRED' WHERE merchant_vpa = ? AND status = 'PENDING' AND expires_at_ms <= ?")
-        .run(merchantVpa, nowMs);
+      // First expire stale pending orders on this VPA and enqueue order.expired webhooks.
+      this.expireStaleOrdersTx(nowMs, merchantVpa);
 
       const maxOffset = Math.max(0, Math.min(999, req.maxPaiseOffset ?? this.cfg.maxPaiseOffset));
       const activeRows = this.db
@@ -473,23 +471,29 @@ export class GatewayStore {
     });
   }
 
+  private expireStaleOrdersTx(nowMs: number, merchantVpa?: string): number {
+    const stale = (merchantVpa
+      ? this.db
+          .prepare("SELECT * FROM orders WHERE merchant_vpa = ? AND status = 'PENDING' AND expires_at_ms <= ?")
+          .all(merchantVpa, nowMs)
+      : this.db
+          .prepare("SELECT * FROM orders WHERE status = 'PENDING' AND expires_at_ms <= ?")
+          .all(nowMs)) as Array<Record<string, unknown>>;
+    for (const row of stale) {
+      const order = this.mapOrder(row);
+      this.db.prepare("UPDATE orders SET status = 'EXPIRED' WHERE gateway_order_id = ?").run(order.gatewayOrderId);
+      this.enqueueWebhook(order.appId, 'order.expired', {
+        gatewayOrderId: order.gatewayOrderId,
+        externalOrderId: order.externalOrderId,
+        status: 'EXPIRED',
+        expiredAtMs: nowMs,
+      });
+    }
+    return stale.length;
+  }
+
   expireStaleOrders(nowMs = Date.now()): number {
-    return this.runInTx(() => {
-      const stale = this.db
-        .prepare("SELECT * FROM orders WHERE status = 'PENDING' AND expires_at_ms <= ?")
-        .all(nowMs) as Array<Record<string, unknown>>;
-      for (const row of stale) {
-        const order = this.mapOrder(row);
-        this.db.prepare("UPDATE orders SET status = 'EXPIRED' WHERE gateway_order_id = ?").run(order.gatewayOrderId);
-        this.enqueueWebhook(order.appId, 'order.expired', {
-          gatewayOrderId: order.gatewayOrderId,
-          externalOrderId: order.externalOrderId,
-          status: 'EXPIRED',
-          expiredAtMs: nowMs,
-        });
-      }
-      return stale.length;
-    });
+    return this.runInTx(() => this.expireStaleOrdersTx(nowMs));
   }
 
   ingestCreditAlert(parsed: ParsedCreditAlert, nowMs = Date.now()): {

@@ -128,30 +128,8 @@ export class ImapAlertListener {
         const cursorKey = `imap:${this.cfg.user.toLowerCase()}:${this.cfg.mailbox || 'INBOX'}`;
         const uidValidity = String(this.client.mailbox?.uidValidity || '');
         const cursor = this.store.getCursor(cursorKey);
-        let startUid = cursor.uidValidity === uidValidity ? cursor.lastUid + 1 : 0;
 
-        // First boot safety: start from the latest ~25 messages instead of importing years of old emails.
-        if (startUid <= 1) {
-          const exists = Number(this.client.mailbox?.exists || 0);
-          const windowStart = Math.max(1, exists - 25);
-          const recentRange = `${windowStart}:*`;
-          for await (const msg of this.client.fetch(recentRange, { uid: true, envelope: true, internalDate: true, source: true })) {
-            const uid = Number(msg.uid || 0);
-            if (uid > startUid) startUid = uid;
-          }
-          if (cursor.uidValidity !== uidValidity) {
-            this.store.saveCursor(cursorKey, uidValidity, startUid);
-            this.lastSyncAtMs = Date.now();
-            return;
-          }
-        }
-
-        let maxSeenUid = cursor.lastUid;
-        for await (const msg of this.client.fetch(`${startUid}:*`, { uid: true, envelope: true, internalDate: true, source: true }, { uid: true })) {
-          const uid = Number(msg.uid || 0);
-          if (uid <= cursor.lastUid) continue;
-          if (uid > maxSeenUid) maxSeenUid = uid;
-
+        const processMessage = (msg: any, uid: number) => {
           const fromAddr = msg.envelope?.from?.[0]?.address || msg.envelope?.from?.[0]?.name || '';
           const subject = String(msg.envelope?.subject || '');
           const body = msg.source ? this.extractPlainTextFromMime(Buffer.from(msg.source)) : '';
@@ -175,9 +153,40 @@ export class ImapAlertListener {
           if (result.outcome === 'matched' || result.outcome === 'unmatched') {
             this.cfg.onWebhookQueued?.();
           }
+        };
+
+        // First boot safety skips historic mail; UIDVALIDITY resets process the recent window so outage alerts are never lost.
+        if (cursor.uidValidity !== uidValidity) {
+          const isReset = cursor.uidValidity !== '';
+          const exists = Number(this.client.mailbox?.exists || 0);
+          let newestUid = 0;
+          if (exists > 0) {
+            const windowStart = Math.max(1, exists - 25);
+            const recentRange = `${windowStart}:*`;
+            for await (const msg of this.client.fetch(recentRange, { uid: true, envelope: true, internalDate: true, source: true })) {
+              const uid = Number(msg.uid || 0);
+              if (uid > newestUid) newestUid = uid;
+              if (isReset) {
+                processMessage(msg, uid);
+              }
+            }
+          }
+          this.store.saveCursor(cursorKey, uidValidity, newestUid);
+          this.connected = true;
+          this.lastSyncAtMs = Date.now();
+          return;
         }
 
-        if (maxSeenUid > cursor.lastUid || cursor.uidValidity !== uidValidity) {
+        const startUid = Math.max(1, cursor.lastUid + 1);
+        let maxSeenUid = cursor.lastUid;
+        for await (const msg of this.client.fetch(`${startUid}:*`, { uid: true, envelope: true, internalDate: true, source: true }, { uid: true })) {
+          const uid = Number(msg.uid || 0);
+          if (uid <= cursor.lastUid) continue;
+          if (uid > maxSeenUid) maxSeenUid = uid;
+          processMessage(msg, uid);
+        }
+
+        if (maxSeenUid > cursor.lastUid) {
           this.store.saveCursor(cursorKey, uidValidity, maxSeenUid);
         }
         this.connected = true;

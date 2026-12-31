@@ -17,6 +17,11 @@ const rateBuckets = new Map<string, { count: number; resetAtMs: number }>();
 
 function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
   const now = Date.now();
+  if (rateBuckets.size > 5000) {
+    for (const [bucketKey, bucket] of rateBuckets) {
+      if (bucket.resetAtMs <= now) rateBuckets.delete(bucketKey);
+    }
+  }
   const entry = rateBuckets.get(key);
   if (!entry || entry.resetAtMs <= now) {
     rateBuckets.set(key, { count: 1, resetAtMs: now + windowMs });
@@ -25,6 +30,24 @@ function checkRateLimit(key: string, maxRequests: number, windowMs: number): boo
   if (entry.count >= maxRequests) return false;
   entry.count += 1;
   return true;
+}
+
+function isLoopbackAddress(addr: string): boolean {
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function resolveClientIp(req: http.IncomingMessage): string {
+  const socketIp = String(req.socket.remoteAddress || 'unknown').trim();
+  if (isLoopbackAddress(socketIp)) {
+    const realIp = headerStr(req, 'x-real-ip').trim();
+    if (realIp) return realIp;
+    const forwardedFor = headerStr(req, 'x-forwarded-for');
+    if (forwardedFor) {
+      const hops = forwardedFor.split(',').map(h => h.trim()).filter(Boolean);
+      if (hops.length > 0) return hops[hops.length - 1];
+    }
+  }
+  return socketIp;
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: Record<string, unknown>) {
@@ -100,16 +123,15 @@ export function createGatewayServer(options: HttpServerOptions): http.Server {
     const method = (req.method || 'GET').toUpperCase();
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
-    const ip = String(req.socket.remoteAddress || 'unknown');
-
-    if (!checkRateLimit(`ip:${ip}`, 240, 60_000)) {
-      sendJson(res, 429, { error: 'Rate limit exceeded.' });
-      return;
-    }
+    const ip = resolveClientIp(req);
 
     try {
-      // Public lightweight liveness probe (no secrets or PII)
+      // Public lightweight liveness probe (isolated per client IP so floods cannot starve /v1/*)
       if (method === 'GET' && pathname === '/healthz') {
+        if (!checkRateLimit(`health:${ip}`, 120, 60_000)) {
+          sendJson(res, 429, { error: 'Rate limit exceeded.' });
+          return;
+        }
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -123,6 +145,10 @@ export function createGatewayServer(options: HttpServerOptions): http.Server {
         const signature = headerStr(req, 'x-signature');
         const device = deviceId ? store.getRelayDevice(deviceId) : null;
         if (!device || !device.active) {
+          if (!checkRateLimit(`relay-auth-fail:${ip}`, 60, 60_000)) {
+            sendJson(res, 429, { error: 'Rate limit exceeded.' });
+            return;
+          }
           sendJson(res, 401, { error: 'Unauthorized relay device.' });
           return;
         }
@@ -134,7 +160,15 @@ export function createGatewayServer(options: HttpServerOptions): http.Server {
           maxSkewSeconds: 300,
         });
         if (!ok) {
+          if (!checkRateLimit(`relay-auth-fail:${ip}`, 60, 60_000)) {
+            sendJson(res, 429, { error: 'Rate limit exceeded.' });
+            return;
+          }
           sendJson(res, 401, { error: 'Invalid or stale relay signature.' });
+          return;
+        }
+        if (!checkRateLimit(`relay:${device.deviceId}`, 600, 60_000)) {
+          sendJson(res, 429, { error: 'Rate limit exceeded.' });
           return;
         }
         let body: Record<string, unknown>;
@@ -176,16 +210,28 @@ export function createGatewayServer(options: HttpServerOptions): http.Server {
 
       // All remaining /v1/* endpoints require app authentication
       if (!pathname.startsWith('/v1/')) {
+        if (!checkRateLimit(`public:${ip}`, 120, 60_000)) {
+          sendJson(res, 429, { error: 'Rate limit exceeded.' });
+          return;
+        }
         sendJson(res, 404, { error: 'Not found.' });
         return;
       }
 
       const auth = authenticateApp(store, req, rawBody);
       if ('error' in auth) {
+        if (!checkRateLimit(`app-auth-fail:${ip}`, 60, 60_000)) {
+          sendJson(res, 429, { error: 'Rate limit exceeded.' });
+          return;
+        }
         sendJson(res, auth.status, { error: auth.error });
         return;
       }
       const { app } = auth;
+      if (!checkRateLimit(`app:${app.appId}`, 600, 60_000)) {
+        sendJson(res, 429, { error: 'Rate limit exceeded.' });
+        return;
+      }
 
       if (method === 'GET' && pathname === '/v1/health') {
         sendJson(res, 200, { ...store.getHealth(getImapStatus()), appId: app.appId });
@@ -290,7 +336,9 @@ export function createGatewayServer(options: HttpServerOptions): http.Server {
         return;
       }
       console.error('[gateway-http]', err instanceof Error ? err.message : 'unknown error');
-      sendJson(res, 400, { error: err instanceof Error ? err.message : 'Request failed.' });
+      const msg = err instanceof Error ? err.message : 'Request failed.';
+      const status = /already\s+(?:MATCHED|DISMISSED|paid)/i.test(msg) ? 409 : 400;
+      sendJson(res, status, { error: msg });
     }
   });
 }

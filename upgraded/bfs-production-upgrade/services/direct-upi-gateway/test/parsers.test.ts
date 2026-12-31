@@ -169,3 +169,39 @@ test('negative cases: debits, OTPs, outgoing transfers, reversals, failed, promo
     assert.equal(res.accepted, false, `Should reject: ${input.body}`);
   }
 });
+
+test('real FamApp and PNB credit emails with OTP safety disclaimers are accepted and extract 12-digit UTR', () => {
+  const fam = parseCreditAlert({
+    channel: 'email',
+    sender: 'no-reply@famapp.in',
+    subject: 'You received ₹1.0 in your FamX account',
+    body: 'Hey User, You have successfully received₹1.0from TEST SENDER Transaction ID : FMPIB7308340683 Date : 01:07 AM IST, 31 December 2026 Updated Balance : ₹295.53 UTR : 010727479341 Disclaimer: Please do not share your FamApp OTP, card details and any confidential information with anyone even if they claim to be from Fam.',
+  });
+  assert.equal(fam.accepted, true);
+  assert.equal(fam.bankCode, 'famapp');
+  assert.equal(fam.trustedSender, true);
+  assert.equal(fam.amountPaise, 100);
+  assert.equal(fam.utr, '010727479341');
+  assert.equal(fam.confidence, 'high');
+
+  const pnb = parseCreditAlert({
+    channel: 'email',
+    sender: 'alerts@pnb.co.in',
+    subject: 'PNB Credit Alert',
+    body: 'Your A/c XX1234 credited with INR 499.01 via UPI Ref 636011442299. Never share your OTP, PIN or password with anyone.',
+  });
+  assert.equal(pnb.accepted, true);
+  assert.equal(pnb.bankCode, 'pnb');
+  assert.equal(pnb.amountPaise, 49901);
+  assert.equal(pnb.utr, '636011442299');
+
+  const realOtp = parseCreditAlert({
+    channel: 'email',
+    sender: 'no-reply@famapp.in',
+    subject: 'Your OTP',
+    body: 'Your OTP for login is 482910. Valid for 5 minutes.',
+  });
+  assert.equal(realOtp.accepted, false);
+  assert.equal(realOtp.reason, 'otp_message');
+});
+

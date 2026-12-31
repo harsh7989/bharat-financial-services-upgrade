@@ -172,3 +172,4 @@ The form records whether the customer consented to continue the telephone verifi
 The current PDF generators use pdf-lib Standard Helvetica and intentionally normalize unsupported characters. They are Latin/English-safe but do not provide reliable Devanagari shaping. Before using the PDF workflow for Hindi-script names or remarks, embed and license a Unicode font with correct Indic shaping and add rendered-PDF tests covering Devanagari conjuncts, matras, punctuation and mixed-script values. Until that is completed, enter text for PDF export in Latin transliteration; this limitation must be shown in the live form/help text.
 
 The supplied reference is a Hero FinCorp personal-loan application. Its lender-specific legal, marketing, credit-bureau and broad third-party declarations have not been copied. BFS must approve its own customer notice/consent wording, privacy notice, purpose, retention, access and deletion policy before production use.
+

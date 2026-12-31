@@ -776,17 +776,17 @@ export default function App() {
               fees={fees}
               isAdmin={user.role === 'admin'}
               onRefresh={async () => {
-                const [payRes, leadsRes, sumRes] = await Promise.all([
-                  bfsApi.getPayments(),
-                  bfsApi.getLeads(),
-                  bfsApi.getSummary(),
-                ]);
+                const payRes = await bfsApi.getPayments();
                 setPayments(payRes.payments);
                 setUpiLinks(payRes.links || []);
                 setUnmatchedCredits(payRes.unmatchedCredits || []);
                 setGatewayStatus(payRes.gateway);
-                setLeads(leadsRes.leads);
-                setSummary(sumRes);
+                const [leadsRes, sumRes] = await Promise.allSettled([
+                  bfsApi.getLeads(),
+                  bfsApi.getSummary(),
+                ]);
+                if (leadsRes.status === 'fulfilled') setLeads(leadsRes.value.leads);
+                if (sumRes.status === 'fulfilled') setSummary(sumRes.value);
               }}
               onFeesSaved={next => setFees(next)}
               onToast={showToast}

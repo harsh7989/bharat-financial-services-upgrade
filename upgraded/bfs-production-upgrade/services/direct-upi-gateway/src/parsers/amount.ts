@@ -44,8 +44,9 @@ export function extractInrAmountPaise(text: string): number | null {
 export function extractUtr(text: string): string | null {
   const normalized = String(text || '');
   const patterns: RegExp[] = [
-    /(?:UPI\s*Ref(?:erence)?(?:\s*No\.?)?|RRN|UTR(?:\s*No\.?)?|Ref(?:\s*No\.?|\.)?|Txn\s*(?:ID|Ref|No\.?)|Transaction\s*(?:ID|Ref(?:erence)?))\s*[:#/-]?\s*([A-Z0-9]{10,22})/i,
+    /(?:UTR(?:\s*No\.?)?|RRN|UPI\s*Ref(?:erence)?(?:\s*No\.?)?)\s*[:#/-]?\s*([A-Z0-9]{10,22})/i,
     /\bUPI\/(?:CR|P2A|P2M)\/(\d{12})\b/i,
+    /(?:Ref(?:\s*No\.?|\.)?|Txn\s*(?:ID|Ref|No\.?)|Transaction\s*(?:ID|Ref(?:erence)?))\s*[:#/-]?\s*([A-Z0-9]{10,22})/i,
     /\b(\d{12})\b/,
   ];
   for (const re of patterns) {
@@ -96,10 +97,19 @@ const NON_CREDIT_PATTERNS: Array<{ re: RegExp; reason: string }> = [
   { re: /\b(?:cashback\s+offer|flat\s+\d+%|win\s+up\s+to|scratch\s+card\s+to\s+win|refer\s+and\s+earn|apply\s+now\s+for\s+(?:loan|card))\b/i, reason: 'promotional_message' },
 ];
 
-const CREDIT_SIGNAL_RE = /\b(?:credited|received(?:\s+from|\s+via|\s+in|\s+Rs\.?|\s+INR|\s+₹|\s+a\s+payment)?|deposited|credit\s+alert|money\s+received|payment\s+received|UPI\/CR|CR\s+to\s+A\/c|added\s+to\s+(?:your\s+)?(?:wallet|account|fam))\b/i;
+const CREDIT_SIGNAL_RE = /\b(?:credited|received(?=\s|₹|INR|Rs\.?|\b)|deposited|credit\s+alert|money\s+received|payment\s+received|UPI\/CR|CR\s+to\s+A\/c|added\s+to\s+(?:your\s+)?(?:wallet|account|fam))\b/i;
+
+function stripSecurityDisclaimers(text: string): string {
+  return text
+    .replace(/\bdisclaimer\s*:[\s\S]*$/i, ' ')
+    .replace(/\b(?:please\s+)?(?:do\s+not|don't|never)\s+share\s+(?:your\s+)?[^.!?\n]*(?:otp|pin|cvv|password|mpin|card\s+details)[^.!?\n]*[.!?]?/gi, ' ');
+}
 
 export function checkCreditEligibility(fullText: string): { ok: boolean; reason?: string } {
-  const text = String(fullText || '').trim();
+  const rawText = String(fullText || '').trim();
+  if (!rawText) return { ok: false, reason: 'empty_body' };
+
+  const text = stripSecurityDisclaimers(rawText).trim();
   if (!text) return { ok: false, reason: 'empty_body' };
 
   const hasCreditPhrase = CREDIT_SIGNAL_RE.test(text);

@@ -1,0 +1,18 @@
+<resources>
+    <color name="bfs_navy">#0F172A</color>
+    <color name="bfs_navy_soft">#1E293B</color>
+    <color name="bfs_blue">#1D4ED8</color>
+    <color name="bfs_blue_dark">#1E40AF</color>
+    <color name="bfs_bg">#F8FAFC</color>
+    <color name="bfs_surface">#FFFFFF</color>
+    <color name="bfs_border">#E2E8F0</color>
+    <color name="bfs_text_primary">#0F172A</color>
+    <color name="bfs_text_secondary">#475569</color>
+    <color name="bfs_text_muted">#94A3B8</color>
+    <color name="bfs_green_bg">#DCFCE7</color>
+    <color name="bfs_green_text">#166534</color>
+    <color name="bfs_amber_bg">#FEF3C7</color>
+    <color name="bfs_amber_text">#92400E</color>
+    <color name="bfs_red_bg">#FEE2E2</color>
+    <color name="bfs_red_text">#991B1B</color>
+</resources>

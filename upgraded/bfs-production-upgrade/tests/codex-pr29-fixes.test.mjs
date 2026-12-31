@@ -171,4 +171,40 @@ test('staff member toggle/revoke route is wired in liveBridge and protects Syste
   assert.doesNotMatch(uiSrc, /window\.confirm/);
 });
 
+test('PR #29 round 4: App.tsx isolates payment refresh from leads and dashboard summary', async () => {
+  const src = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(src, /const payRes = await bfsApi\.getPayments\(\);/);
+  assert.match(src, /const \[leadsRes, sumRes\] = await Promise\.allSettled\(\[\s*bfsApi\.getLeads\(\),\s*bfsApi\.getSummary\(\),\s*\]\);/);
+});
 
+test('PR #29 round 4: admin-upi-payments preserves creator standalone links and strips internal createdByUid', async () => {
+  const src = await readFile(new URL('../netlify/functions/admin-upi-payments.mjs', import.meta.url), 'utf8');
+  assert.match(src, /o\.targetType === 'standalone' && o\.createdByUid === user\.uid/);
+  assert.match(src, /l\.targetType === 'standalone' && l\.createdByUid === user\.uid/);
+  assert.match(src, /createdByUid: _createdByUid/);
+});
+
+test('PR #29 round 4: admin-upi-action atomically reserves unmatched credit before matching and surfaces conflicts', async () => {
+  const src = await readFile(new URL('../netlify/functions/admin-upi-action.mjs', import.meta.url), 'utf8');
+  assert.match(src, /status:\s*'MATCHING'/);
+  assert.match(src, /matchingLockId:\s*lockId/);
+  assert.match(src, /if \(gwErr\?\.status !== 404\)\s*\{\s*throw gwErr;/);
+  assert.match(src, /await releaseLock\(\);/);
+});
+
+test('PR #29 round 4: direct-upi-gateway requires Node >=22.13.0 and processes IMAP UIDVALIDITY resets', async () => {
+  const [pkgRaw, imapSrc, serverSrc, dbSrc] = await Promise.all([
+    readFile(new URL('../services/direct-upi-gateway/package.json', import.meta.url), 'utf8'),
+    readFile(new URL('../services/direct-upi-gateway/src/imap.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../services/direct-upi-gateway/src/server.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../services/direct-upi-gateway/src/db.ts', import.meta.url), 'utf8'),
+  ]);
+  const pkg = JSON.parse(pkgRaw);
+  assert.equal(pkg.engines?.node, '>=22.13.0');
+  assert.match(imapSrc, /const isReset = cursor\.uidValidity !== ''/);
+  assert.match(imapSrc, /if \(isReset\)\s*\{\s*processMessage\(msg, uid\);/);
+  assert.match(serverSrc, /headerStr\(req, 'x-real-ip'\)/);
+  assert.match(serverSrc, /health:\$\{ip\}/);
+  assert.match(serverSrc, /app:\$\{app\.appId\}/);
+  assert.match(dbSrc, /this\.expireStaleOrdersTx\(nowMs, merchantVpa\)/);
+});
