@@ -362,6 +362,7 @@ export interface DirectUpiGatewayStatus {
 export interface PublicCheckoutState {
   businessName: string;
   reference: string;
+  customerName?: string;
   purpose: string;
   amount: number;
   payableAmount: number;
