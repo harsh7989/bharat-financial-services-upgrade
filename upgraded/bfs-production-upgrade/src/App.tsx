@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   CreditCard,
@@ -193,10 +193,14 @@ function saveCachedFirebaseConfig(cfg: FirebaseWebConfig | null) {
 export default function App() {
   const initialCheckout = getInitialCheckoutToken();
   const initialShell = !initialCheckout && (hasSessionHint() || Boolean(readDashboardViewFromUrl())) ? readCachedUserShell() : null;
-  const [checkoutToken, setCheckoutToken] = useState<string>(() => initialCheckout);
+  const [checkoutToken] = useState<string>(() => initialCheckout);
   const [route, setRoute] = useState<AppRoute>(() =>
     initialCheckout ? 'checkout' : initialShell ? 'workspace' : 'public',
   );
+  const routeRef = useRef<AppRoute>(route);
+  useEffect(() => {
+    routeRef.current = route;
+  }, [route]);
   const [applyDefaultType, setApplyDefaultType] = useState<'csc' | 'sales'>('csc');
   const [showLogin, setShowLogin] = useState(false);
   const [user, setUser] = useState<SessionUser | null>(() => initialShell);
@@ -321,12 +325,13 @@ export default function App() {
     let dataLoadedForUid = '';
 
     const clearToPublic = () => {
+      const onApplyPage = routeRef.current === 'apply';
       setSessionHint(false);
       saveCachedUserShell(null);
-      setAuthToken(null);
+      if (!onApplyPage) setAuthToken(null);
       setUser(null);
       setRestoringSession(false);
-      if (!getInitialCheckoutToken()) {
+      if (!getInitialCheckoutToken() && !onApplyPage) {
         setRoute('public');
         if (window.location.pathname.startsWith('/dashboard')) {
           try {
@@ -352,6 +357,11 @@ export default function App() {
           return;
         }
         setAuthToken(idToken);
+        if (routeRef.current === 'apply') {
+          // Let the Partner Onboarding flow manage applicant/unassigned accounts without ejecting them.
+          setRestoringSession(false);
+          return;
+        }
         try {
           const me = await bfsApi.getMe();
           if (cancelled) return;
@@ -483,16 +493,7 @@ export default function App() {
   }
 
   if (route === 'checkout' && checkoutToken) {
-    return (
-      <PublicCheckoutPage
-        token={checkoutToken}
-        onGoHome={() => {
-          window.history.replaceState({}, '', '/');
-          setCheckoutToken('');
-          setRoute('public');
-        }}
-      />
-    );
+    return <PublicCheckoutPage token={checkoutToken} />;
   }
 
   if (restoringSession && !user) {
@@ -529,6 +530,8 @@ export default function App() {
         <PartnerApplicationPage
           defaultType={applyDefaultType}
           fees={fees}
+          authConfig={authConfig}
+          authMode={authMode}
           onBack={() => setRoute('public')}
           onOpenLogin={() => setShowLogin(true)}
         />
