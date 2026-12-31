@@ -15,7 +15,6 @@ import type { PublicCheckoutState } from '../types/bfs';
 
 interface PublicCheckoutPageProps {
   token: string;
-  onGoHome: () => void;
 }
 
 function formatInrPrecise(amount: number): string {
@@ -40,7 +39,7 @@ function buildAppUri(baseUri: string, scheme: string): string {
   return `${scheme}${baseUri.slice('upi://pay?'.length)}`;
 }
 
-export function PublicCheckoutPage({ token, onGoHome }: PublicCheckoutPageProps) {
+export function PublicCheckoutPage({ token }: PublicCheckoutPageProps) {
   const [checkout, setCheckout] = useState<PublicCheckoutState | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -133,13 +132,9 @@ export function PublicCheckoutPage({ token, onGoHome }: PublicCheckoutPageProps)
     <div className="min-h-screen bg-[#F6F8FA] text-[#0F172A] flex flex-col">
       <header className="bg-white border-b border-[#E2E8F0]">
         <div className="max-w-[480px] mx-auto px-5 h-14 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onGoHome}
-            className="text-[15px] font-bold tracking-[-0.02em] text-[#0F172A] cursor-pointer"
-          >
+          <span className="text-[15px] font-bold tracking-[-0.02em] text-[#0F172A]">
             Bharat Financial Services
-          </button>
+          </span>
           <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D]">
             <ShieldCheck size={14} aria-hidden="true" />
             <span>Direct Bank UPI</span>
@@ -163,13 +158,9 @@ export function PublicCheckoutPage({ token, onGoHome }: PublicCheckoutPageProps)
                   {error || 'This payment link is invalid or has been removed.'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onGoHome}
-                className="w-full py-2.5 text-[13.5px] font-semibold text-white bg-[#0F172A] hover:bg-[#1E293B] rounded-lg cursor-pointer"
-              >
-                Return to Bharat Financial Services
-              </button>
+              <p className="text-[12.5px] text-[#475569]">
+                Please contact Bharat Financial Services if you need a new payment link.
+              </p>
             </div>
           ) : (
             <>
@@ -181,6 +172,11 @@ export function PublicCheckoutPage({ token, onGoHome }: PublicCheckoutPageProps)
                   </span>
                 </div>
                 <h1 className="mt-1.5 text-[17px] font-semibold leading-snug">{checkout.purpose}</h1>
+                {checkout.customerName && (
+                  <p className="mt-1 text-[12.5px] text-slate-300">
+                    For <span className="font-medium text-white">{checkout.customerName}</span>
+                  </p>
+                )}
                 <div className="mt-4 flex items-baseline justify-between gap-2">
                   <div>
                     <p className="text-[11.5px] text-slate-300">Exact payable amount</p>
@@ -217,18 +213,20 @@ export function PublicCheckoutPage({ token, onGoHome }: PublicCheckoutPageProps)
                         <span className="font-mono font-semibold">{checkout.utrMasked}</span>
                       </div>
                     )}
+                    {checkout.customerName && (
+                      <div className="flex justify-between">
+                        <span className="text-[#64748B]">Customer</span>
+                        <span className="font-semibold text-[#0F172A]">{checkout.customerName}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-[#64748B]">Status</span>
                       <span className="font-semibold text-[#15803D]">Paid & Verified</span>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onGoHome}
-                    className="w-full py-2.5 text-[13.5px] font-semibold text-[#0F172A] border border-[#CBD5E1] rounded-lg hover:bg-[#F8FAFC] cursor-pointer"
-                  >
-                    Done
-                  </button>
+                  <p className="text-[12.5px] text-[#64748B] leading-relaxed">
+                    Payment complete. You may close this page or keep a screenshot for your records.
+                  </p>
                 </div>
               )}
 
