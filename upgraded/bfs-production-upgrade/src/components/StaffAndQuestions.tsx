@@ -241,99 +241,189 @@ export function StaffPanel({
       )}
 
       <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[12px] font-medium text-[#64748B]">
-              <th className="py-3 px-5">Employee</th>
-              <th className="py-3 px-4">Role & Scope</th>
-              <th className="py-3 px-4">Invitation</th>
-              <th className="py-3 px-4">Status</th>
-              {isAdmin && <th className="py-3 px-5 text-right">Action</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#E2E8F0] text-[13px]">
-            {members.map(m => {
-              const isSelf = Boolean(currentUserUid && m.uid === currentUserUid);
-              const isProtectedOwner = Boolean(
-                m.isSystemOwner ||
-                m.role === 'admin' ||
-                m.roleId === 'admin' ||
-                m.role === 'system_owner',
-              );
-              const isPendingStaff = m.role === 'staff_pending' || m.invitationStatus === 'pending';
-              const isConfirmingRevoke = confirmRevokeUid === m.uid;
-              const isBusy = busyUid === m.uid;
-              return (
-                <tr key={m.uid}>
-                  <td className="py-3.5 px-5">
-                    <p className="font-semibold text-[#0F172A]">
+        {/* Mobile card layout so buttons are never clipped on narrow screens */}
+        <div className="md:hidden divide-y divide-[#E2E8F0]">
+          {members.map(m => {
+            const isSelf = Boolean(currentUserUid && m.uid === currentUserUid);
+            const isProtectedOwner = Boolean(
+              m.isSystemOwner ||
+              m.role === 'admin' ||
+              m.roleId === 'admin' ||
+              m.role === 'system_owner',
+            );
+            const isPendingStaff = m.role === 'staff_pending' || m.invitationStatus === 'pending';
+            const isConfirmingRevoke = confirmRevokeUid === m.uid;
+            const isBusy = busyUid === m.uid;
+            return (
+              <div key={m.uid} className="p-4 space-y-3 text-[13px]">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#0F172A] break-words">
                       {m.displayName}
-                      {isSelf && <span className="ml-2 text-[11px] font-medium text-[#1D4ED8]">(You)</span>}
+                      {isSelf && <span className="ml-1.5 text-[11px] font-medium text-[#1D4ED8]">(You)</span>}
                     </p>
-                    <p className="text-[12px] text-[#64748B]">{m.email}</p>
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <p className="font-medium text-[#334155]">{m.roleName}</p>
-                    <p className="text-[12px] text-[#64748B]">Scope: {scopeLabel(m.agentTypeScope)}</p>
-                  </td>
-                  <td className="py-3.5 px-4 text-[#475569] capitalize">{m.invitationStatus}</td>
-                  <td className="py-3.5 px-4"><StatusText value={m.active ? 'active' : 'suspended'} /></td>
-                  {isAdmin && (
-                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                      {isProtectedOwner ? (
-                        <span className="text-[12px] font-medium text-[#64748B]">
-                          {isSelf ? 'System Owner (You)' : 'System Owner'}
-                        </span>
-                      ) : isSelf ? (
-                        <span className="text-[12px] font-medium text-[#64748B]">Current account</span>
-                      ) : isConfirmingRevoke ? (
-                        <div className="inline-flex items-center gap-2">
+                    <p className="text-[12px] text-[#64748B] break-all">{m.email}</p>
+                  </div>
+                  <StatusText value={m.active ? 'active' : 'suspended'} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#475569]">
+                  <span>
+                    <strong className="font-medium text-[#334155]">{m.roleName}</strong> · {scopeLabel(m.agentTypeScope)}
+                  </span>
+                  <span className="capitalize text-[#64748B]">{m.invitationStatus}</span>
+                </div>
+                {isAdmin && (
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    {isProtectedOwner ? (
+                      <span className="text-[12px] font-medium text-[#64748B]">
+                        {isSelf ? 'System Owner (You)' : 'System Owner'}
+                      </span>
+                    ) : isSelf ? (
+                      <span className="text-[12px] font-medium text-[#64748B]">Current account</span>
+                    ) : isConfirmingRevoke ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => runMemberAction(m, 'revoke')}
+                          className="px-3 py-1.5 text-[12px] font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 rounded-md cursor-pointer"
+                        >
+                          {isBusy ? 'Removing…' : 'Confirm remove'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmRevokeUid(null)}
+                          className="px-3 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-md cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {!isPendingStaff && (
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => runMemberAction(m, 'revoke')}
-                            className="px-2.5 py-1.5 text-[12px] font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 rounded-md cursor-pointer"
+                            onClick={() => runMemberAction(m, m.active ? 'suspend' : 'resume')}
+                            className="px-3 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-60 rounded-md cursor-pointer"
                           >
-                            {isBusy ? 'Removing…' : 'Confirm remove'}
+                            {isBusy ? 'Saving…' : m.active ? 'Suspend' : 'Restore'}
                           </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setConfirmRevokeUid(null)}
-                            className="px-2.5 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-md cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="inline-flex items-center gap-2">
-                          {!isPendingStaff && (
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmRevokeUid(m.uid)}
+                          className="px-3 py-1.5 text-[12px] font-semibold text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] disabled:opacity-60 rounded-md cursor-pointer"
+                        >
+                          {isPendingStaff ? 'Revoke invite' : 'Revoke access'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop table layout with horizontal scroll fallback */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[12px] font-medium text-[#64748B]">
+                <th className="py-3 px-4">Employee</th>
+                <th className="py-3 px-4">Role & Scope</th>
+                <th className="py-3 px-3">Invitation</th>
+                <th className="py-3 px-3">Status</th>
+                {isAdmin && <th className="py-3 px-4 text-right">Action</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E2E8F0] text-[13px]">
+              {members.map(m => {
+                const isSelf = Boolean(currentUserUid && m.uid === currentUserUid);
+                const isProtectedOwner = Boolean(
+                  m.isSystemOwner ||
+                  m.role === 'admin' ||
+                  m.roleId === 'admin' ||
+                  m.role === 'system_owner',
+                );
+                const isPendingStaff = m.role === 'staff_pending' || m.invitationStatus === 'pending';
+                const isConfirmingRevoke = confirmRevokeUid === m.uid;
+                const isBusy = busyUid === m.uid;
+                return (
+                  <tr key={m.uid}>
+                    <td className="py-3.5 px-4">
+                      <p className="font-semibold text-[#0F172A]">
+                        {m.displayName}
+                        {isSelf && <span className="ml-2 text-[11px] font-medium text-[#1D4ED8]">(You)</span>}
+                      </p>
+                      <p className="text-[12px] text-[#64748B] break-all">{m.email}</p>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <p className="font-medium text-[#334155]">{m.roleName}</p>
+                      <p className="text-[12px] text-[#64748B]">Scope: {scopeLabel(m.agentTypeScope)}</p>
+                    </td>
+                    <td className="py-3.5 px-3 text-[#475569] capitalize">{m.invitationStatus}</td>
+                    <td className="py-3.5 px-3"><StatusText value={m.active ? 'active' : 'suspended'} /></td>
+                    {isAdmin && (
+                      <td className="py-3.5 px-4 text-right">
+                        {isProtectedOwner ? (
+                          <span className="text-[12px] font-medium text-[#64748B]">
+                            {isSelf ? 'System Owner (You)' : 'System Owner'}
+                          </span>
+                        ) : isSelf ? (
+                          <span className="text-[12px] font-medium text-[#64748B]">Current account</span>
+                        ) : isConfirmingRevoke ? (
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => runMemberAction(m, m.active ? 'suspend' : 'resume')}
-                              className="px-3 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-60 rounded-md cursor-pointer"
+                              onClick={() => runMemberAction(m, 'revoke')}
+                              className="px-2.5 py-1.5 text-[12px] font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 rounded-md cursor-pointer"
                             >
-                              {isBusy ? 'Saving…' : m.active ? 'Suspend' : 'Restore'}
+                              {isBusy ? 'Removing…' : 'Confirm remove'}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setConfirmRevokeUid(m.uid)}
-                            className="px-3 py-1.5 text-[12px] font-semibold text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] disabled:opacity-60 rounded-md cursor-pointer"
-                          >
-                            {isPendingStaff ? 'Revoke invite' : 'Revoke access'}
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmRevokeUid(null)}
+                              className="px-2.5 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-md cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {!isPendingStaff && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => runMemberAction(m, m.active ? 'suspend' : 'resume')}
+                                className="px-2.5 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-60 rounded-md cursor-pointer"
+                              >
+                                {isBusy ? 'Saving…' : m.active ? 'Suspend' : 'Restore'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmRevokeUid(m.uid)}
+                              className="px-2.5 py-1.5 text-[12px] font-semibold text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] disabled:opacity-60 rounded-md cursor-pointer"
+                            >
+                              {isPendingStaff ? 'Revoke invite' : 'Revoke access'}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-5">
