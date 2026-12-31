@@ -11,6 +11,7 @@ export interface ImapConfig {
   pollIntervalSeconds: number;
   bankFilterMode: string;
   extraTrustedSenders: string[];
+  onWebhookQueued?: () => void;
 }
 
 export class ImapAlertListener {
@@ -42,7 +43,7 @@ export class ImapAlertListener {
     }
     this.stopped = false;
     void this.syncOnce().catch(() => {});
-    const intervalMs = Math.max(15, this.cfg.pollIntervalSeconds || 30) * 1000;
+    const intervalMs = Math.max(5, this.cfg.pollIntervalSeconds || 5) * 1000;
     this.timer = setInterval(() => {
       if (!this.stopped) void this.syncOnce().catch(() => {});
     }, intervalMs);
@@ -66,19 +67,33 @@ export class ImapAlertListener {
     this.connected = false;
   }
 
+  private decodeQuotedPrintable(input: string): string {
+    const unfolded = input.replace(/=\r?\n/g, '');
+    const bytes: number[] = [];
+    for (let i = 0; i < unfolded.length; i += 1) {
+      if (unfolded[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(unfolded.slice(i + 1, i + 3))) {
+        bytes.push(parseInt(unfolded.slice(i + 1, i + 3), 16));
+        i += 2;
+      } else {
+        const ch = Buffer.from(unfolded[i], 'utf8');
+        for (const b of ch) bytes.push(b);
+      }
+    }
+    return Buffer.from(bytes).toString('utf8');
+  }
+
   private extractPlainTextFromMime(rawSource: Buffer): string {
     const raw = rawSource.toString('utf8');
-    // Strip quoted-printable soft breaks and basic HTML tags cleanly.
-    const unfolded = raw.replace(/=\r?\n/g, '').replace(/=3D/gi, '=');
-    const bodySplit = unfolded.split(/\r?\n\r?\n/);
-    const bodyPart = bodySplit.length > 1 ? bodySplit.slice(1).join('\n') : unfolded;
+    const decoded = /=\r?\n|=E2=82=B9|=3D/i.test(raw) ? this.decodeQuotedPrintable(raw) : raw;
+    const bodySplit = decoded.split(/\r?\n\r?\n/);
+    const bodyPart = bodySplit.length > 1 ? bodySplit.slice(1).join('\n') : decoded;
     return bodyPart
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
       .replace(/&nbsp;/gi, ' ')
       .replace(/&amp;/gi, '&')
-      .replace(/&#8377;/g, '₹')
+      .replace(/&#8377;|&#x20b9;/gi, '₹')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 8000);
@@ -156,7 +171,10 @@ export class ImapAlertListener {
               extraTrustedSenders: this.cfg.extraTrustedSenders,
             },
           );
-          this.store.ingestCreditAlert(parsed);
+          const result = this.store.ingestCreditAlert(parsed);
+          if (result.outcome === 'matched' || result.outcome === 'unmatched') {
+            this.cfg.onWebhookQueued?.();
+          }
         }
 
         if (maxSeenUid > cursor.lastUid || cursor.uidValidity !== uidValidity) {

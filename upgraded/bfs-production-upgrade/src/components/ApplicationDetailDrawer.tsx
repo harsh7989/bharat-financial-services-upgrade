@@ -313,7 +313,7 @@ export function ApplicationDetailDrawer({
               {application.fullName}
             </h2>
             <p className="mt-0.5 text-[12.5px] font-mono text-[#64748B]">
-              {application.applicationId} · {application.agentType === 'csc' ? 'CSC VLE Partner' : 'Banking Sales Rep'}
+              {application.applicationId} · {application.agentType === 'csc' ? 'Freelance Agent' : 'Freelance Sales Rep'}
             </p>
             <div className="mt-1.5 flex items-center gap-3 text-[12.5px]">
               <StatusText value={application.status} />
@@ -353,7 +353,7 @@ export function ApplicationDetailDrawer({
             </div>
             <div>
               <p className="text-[11.5px] font-medium text-[#64748B]">
-                {application.agentType === 'csc' ? 'Kendra / CSC ID' : 'Bank / Territory'}
+                {application.agentType === 'csc' ? 'Office / Ref ID' : 'Bank / Territory'}
               </p>
               <p className="text-[#0F172A]">
                 {application.agentType === 'csc'

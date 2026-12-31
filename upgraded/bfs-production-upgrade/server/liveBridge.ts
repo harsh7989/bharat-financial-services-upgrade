@@ -216,8 +216,8 @@ function mapFirestoreLead(raw: any): Lead {
       : raw.submittedByRole === 'staff'
         ? 'BFS Staff'
         : agentType === 'sales'
-          ? 'Banking Sales Representative'
-          : 'Digital Seva Partner (CSC VLE)');
+          ? 'Freelance Sales Representative'
+          : 'Freelance Agent');
   return {
     id: String(raw.id || ''),
     name: String(raw.name || 'Unnamed applicant'),

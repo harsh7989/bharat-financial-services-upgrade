@@ -155,7 +155,7 @@ export function OverviewPanel({
         <div className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-xl p-6 flex flex-col justify-between gap-6">
           <div>
             <h2 className="text-[16px] font-semibold text-[#0F172A]">Programme attribution</h2>
-            <p className="mt-1 text-[13px] text-[#64748B]">Source share across CSC VLE and Banking Sales tracks.</p>
+            <p className="mt-1 text-[13px] text-[#64748B]">Source share across Freelance Agent and Freelance Sales Representative tracks.</p>
 
             <div className="mt-5 h-3 w-full rounded-full overflow-hidden flex bg-[#F1F5F9]">
               <div style={{ width: `${cscPct}%` }} className="bg-[#0F172A]" />
@@ -164,13 +164,13 @@ export function OverviewPanel({
 
             <div className="mt-4 grid grid-cols-2 gap-4 text-[13px]">
               <div>
-                <p className="text-[#64748B]">CSC VLE Partners</p>
+                <p className="text-[#64748B]">Freelance Agents</p>
                 <p className="mt-0.5 font-mono tabular-nums text-[18px] font-semibold text-[#0F172A]">
                   {summary.cscCount} <span className="text-[12px] font-normal text-[#64748B]">({cscPct}%)</span>
                 </p>
               </div>
               <div>
-                <p className="text-[#64748B]">Banking Sales Reps</p>
+                <p className="text-[#64748B]">Freelance Sales Reps</p>
                 <p className="mt-0.5 font-mono tabular-nums text-[18px] font-semibold text-[#1D4ED8]">
                   {summary.salesCount} <span className="text-[12px] font-normal text-[#64748B]">({salesPct}%)</span>
                 </p>

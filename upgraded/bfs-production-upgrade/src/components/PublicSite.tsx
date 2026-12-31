@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Building2, Check, FileText, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Building2, Check, FileText, Mail, MapPin, ShieldCheck } from 'lucide-react';
 import { formatINR } from '../utils/format';
 
 interface PublicSiteProps {
@@ -50,7 +50,7 @@ const LEGAL_COPY: Record<Exclude<LegalTab, null>, { title: string; body: string[
   refunds: {
     title: 'Refunds & Cancellations',
     body: [
-      'Digital Seva Partner (CSC VLE) registration payments are verified directly in our bank account via Direct UPI. Duplicate payments are automatically flagged for priority refund review.',
+      'Freelance Agent registration payments are verified directly in our bank account via Direct UPI. Duplicate payments are automatically flagged for priority refund review.',
       'If an application is cancelled before manual verification starts, applicants may request a refund within 7 working days by contacting bharatfinservbly@gmail.com with the payment reference ID.',
       'Approved refunds are processed to the original payment method within 7–10 business days subject to banking settlement timelines.',
     ],
@@ -118,7 +118,7 @@ export function PublicSite({ fees, onOpenLogin, onOpenApply }: PublicSiteProps) 
                 Disciplined loan origination for partners and lenders.
               </h1>
               <p className="mt-5 text-[16px] leading-[1.65] text-[#475569] max-w-[54ch]">
-                Structured customer enquiry intake, 13-section televerification dossiers, role-scoped document vaults, and verified payment reconciliation — built for Digital Seva Partners (CSC VLE) and Banking Sales Representatives.
+                Structured customer enquiry intake, 13-section televerification dossiers, role-scoped document vaults, and verified payment reconciliation — built for Freelance Agents and Freelance Sales Representatives.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <button
@@ -166,8 +166,8 @@ export function PublicSite({ fees, onOpenLogin, onOpenApply }: PublicSiteProps) 
             {[
               { value: '5 Products', label: 'Home, LAP, Personal, Vehicle & Business' },
               { value: '13 Sections', label: 'Structured televerification & PDF dossier' },
-              { value: formatINR(fees.cscFee), label: 'CSC VLE partner registration fee' },
-              { value: formatINR(fees.salesFee), label: 'Banking Sales Representative fee' },
+              { value: formatINR(fees.cscFee), label: 'Freelance Agent registration fee' },
+              { value: formatINR(fees.salesFee), label: 'Freelance Sales Representative fee' },
             ].map(item => (
               <div key={item.label} className="p-6">
                 <p className="font-mono tabular-nums text-[22px] font-semibold tracking-tight text-[#0F172A]">{item.value}</p>
@@ -222,11 +222,11 @@ export function PublicSite({ fees, onOpenLogin, onOpenApply }: PublicSiteProps) 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="p-6 bg-white border border-[#E2E8F0] rounded-xl flex flex-col justify-between">
                   <div>
-                    <p className="text-[13px] font-semibold text-[#475569]">Digital Seva Partner (CSC VLE)</p>
+                    <p className="text-[13px] font-semibold text-[#475569]">Freelance Agent</p>
                     <p className="mt-2 font-mono tabular-nums text-[28px] font-bold text-[#0F172A]">{formatINR(fees.cscFee)}</p>
                     <p className="text-[12px] text-[#64748B]">One-time verification fee · INR</p>
                     <ul className="mt-5 space-y-2.5 text-[14px] text-[#334155]">
-                      <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Unique Agent ID (e.g. BFS-CSC-1042)</span></li>
+                      <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Unique Agent ID for tracking</span></li>
                       <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Private lead submission & live status</span></li>
                       <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Secure supporting document upload</span></li>
                     </ul>
@@ -236,20 +236,20 @@ export function PublicSite({ fees, onOpenLogin, onOpenApply }: PublicSiteProps) 
                     onClick={() => onOpenApply('csc')}
                     className="mt-6 w-full py-2.5 px-4 text-[13px] font-semibold text-white bg-[#0F172A] hover:bg-[#1E293B] rounded-lg transition-colors cursor-pointer"
                   >
-                    Apply as CSC VLE
+                    Apply as Freelance Agent
                   </button>
                 </div>
 
                 <div className="p-6 bg-white border border-[#E2E8F0] rounded-xl flex flex-col justify-between">
                   <div>
-                    <p className="text-[13px] font-semibold text-[#475569]">Banking Sales Representative</p>
+                    <p className="text-[13px] font-semibold text-[#475569]">Freelance Sales Representative</p>
                     <p className="mt-2 font-mono tabular-nums text-[28px] font-bold text-[#0F172A]">{formatINR(fees.salesFee)}</p>
                     <p className="text-[12px] text-[#64748B]">
                       {fees.salesFee > 0 ? 'One-time verification fee · INR' : 'Zero onboarding fee · Subject to review'}
                     </p>
                     <ul className="mt-5 space-y-2.5 text-[14px] text-[#334155]">
-                      <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Dedicated Sales Agent ID & territory</span></li>
-                      <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Scoped Sales Manager coordination</span></li>
+                      <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Dedicated Representative ID & territory</span></li>
+                      <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Scoped Manager coordination</span></li>
                       <li className="flex items-start gap-2"><Check size={16} className="text-[#15803D] shrink-0 mt-0.5" /><span>Automated email/in-app status alerts</span></li>
                     </ul>
                   </div>
@@ -258,7 +258,7 @@ export function PublicSite({ fees, onOpenLogin, onOpenApply }: PublicSiteProps) 
                     onClick={() => onOpenApply('sales')}
                     className="mt-6 w-full py-2.5 px-4 text-[13px] font-semibold text-[#0F172A] bg-white border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-lg transition-colors cursor-pointer"
                   >
-                    Apply as Sales Rep
+                    Apply as Freelance Sales Rep
                   </button>
                 </div>
               </div>
@@ -281,7 +281,7 @@ export function PublicSite({ fees, onOpenLogin, onOpenApply }: PublicSiteProps) 
                 {
                   icon: ShieldCheck,
                   title: 'Strict access isolation',
-                  desc: 'Agents see only their own leads. Staff roles are scoped by programme (CSC vs Sales) and explicit permissions. Internal notes stay System Owner only.',
+                  desc: 'Agents see only their own leads. Staff roles are scoped by programme (Freelance Agent vs Freelance Sales Representative) and explicit permissions. Internal notes stay System Owner only.',
                 },
                 {
                   icon: FileText,
@@ -318,18 +318,11 @@ export function PublicSite({ fees, onOpenLogin, onOpenApply }: PublicSiteProps) 
               </p>
             </div>
             <div className="md:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-6 text-[14px]">
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-3 sm:col-span-2">
                 <Mail size={18} className="text-[#64748B] shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
                   <p className="text-[12px] font-medium text-[#64748B]">Support Email</p>
                   <p className="font-medium text-[#0F172A]">bharatfinservbly@gmail.com</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <Phone size={18} className="text-[#64748B] shrink-0 mt-0.5" aria-hidden="true" />
-                <div>
-                  <p className="text-[12px] font-medium text-[#64748B]">Support Phone</p>
-                  <p className="font-mono tabular-nums font-medium text-[#0F172A]">+91 7017902097</p>
                 </div>
               </div>
               <div className="sm:col-span-2 flex items-start gap-3">

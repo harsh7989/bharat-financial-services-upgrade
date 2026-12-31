@@ -104,7 +104,7 @@ export function PartnerApplicationPage({
       } catch {
         // ignore transient poll failures
       }
-    }, 5000);
+    }, 2500);
     return () => clearInterval(poll);
   }, [created, payOrder?.status]);
 
@@ -282,7 +282,7 @@ export function PartnerApplicationPage({
             <CheckCircle2 size={32} className="text-[#15803D]" aria-hidden="true" />
             <h1 className="mt-4 text-[24px] font-bold text-[#0F172A]">Application received</h1>
             <p className="mt-2 text-[14px] text-[#475569] leading-relaxed">
-              Your {created.agentType === 'csc' ? 'Digital Seva Partner (CSC VLE)' : 'Banking Sales Representative'} application has been queued for review.
+              Your {created.agentType === 'csc' ? 'Freelance Agent' : 'Freelance Sales Representative'} application has been queued for review.
             </p>
             <div className="mt-6 border-t border-b border-[#E2E8F0] py-4 space-y-2 text-[14px]">
               <div className="flex justify-between">
@@ -573,7 +573,7 @@ export function PartnerApplicationPage({
                     agentType === 'csc' ? 'bg-white text-[#0F172A] shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
-                  CSC VLE ({formatINR(fees.cscFee)})
+                  Freelance Agent ({formatINR(fees.cscFee)})
                 </button>
                 <button
                   type="button"
@@ -582,7 +582,7 @@ export function PartnerApplicationPage({
                     agentType === 'sales' ? 'bg-white text-[#0F172A] shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
-                  Sales Rep ({formatINR(fees.salesFee)})
+                  Freelance Sales Rep ({formatINR(fees.salesFee)})
                 </button>
               </div>
             </div>
@@ -689,16 +689,16 @@ export function PartnerApplicationPage({
               {agentType === 'csc' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-[#E2E8F0]">
                   <label className="block">
-                    <span className="block text-[13px] font-medium text-[#334155] mb-1">Kendra / Shop name</span>
+                    <span className="block text-[13px] font-medium text-[#334155] mb-1">Office / Business name</span>
                     <input
                       value={form.shopName}
                       onChange={e => setForm(f => ({ ...f, shopName: e.target.value }))}
-                      placeholder="e.g. Tiwari Digital Seva Kendra"
+                      placeholder="e.g. Sharma Financial Services"
                       className="w-full px-3 py-2 text-[14px] border border-[#CBD5E1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30 focus:border-[#1D4ED8]"
                     />
                   </label>
                   <label className="block">
-                    <span className="block text-[13px] font-medium text-[#334155] mb-1">CSC ID (12 digits)</span>
+                    <span className="block text-[13px] font-medium text-[#334155] mb-1">Reference ID (12 digits, optional)</span>
                     <input
                       value={form.cscId}
                       onChange={e => setForm(f => ({ ...f, cscId: e.target.value.replace(/\D/g, '').slice(0, 12) }))}

@@ -88,7 +88,7 @@ export function PublicCheckoutPage({ token }: PublicCheckoutPageProps) {
 
   useEffect(() => {
     if (!checkout || checkout.status !== 'PENDING') return;
-    const poll = setInterval(() => loadCheckout(true), 5000);
+    const poll = setInterval(() => loadCheckout(true), 2500);
     const tick = setInterval(() => setNowMs(Date.now()), 1000);
     return () => {
       clearInterval(poll);

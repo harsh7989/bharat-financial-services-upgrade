@@ -389,7 +389,7 @@ export function PaymentsPanel({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block">
-                  <span className="block text-[12px] font-medium text-[#334155] mb-1">CSC VLE fee (₹)</span>
+                  <span className="block text-[12px] font-medium text-[#334155] mb-1">Freelance Agent fee (₹)</span>
                   <input
                     type="number"
                     min={0}
@@ -400,7 +400,7 @@ export function PaymentsPanel({
                   />
                 </label>
                 <label className="block">
-                  <span className="block text-[12px] font-medium text-[#334155] mb-1">Sales Rep fee (₹)</span>
+                  <span className="block text-[12px] font-medium text-[#334155] mb-1">Freelance Sales Rep fee (₹)</span>
                   <input
                     type="number"
                     min={0}

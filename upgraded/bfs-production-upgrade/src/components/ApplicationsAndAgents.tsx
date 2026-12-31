@@ -55,7 +55,7 @@ export function ApplicationsPanel({
         <div>
           <h1 className="text-[26px] font-bold tracking-[-0.02em] text-[#0F172A]">Partner applications</h1>
           <p className="mt-1 text-[14px] text-[#64748B]">
-            Review CSC VLE and Sales Rep onboarding requests, attach WhatsApp KYC PDFs, or approve directly as admin.
+            Review Freelance Agent and Freelance Sales Representative onboarding requests, attach WhatsApp KYC PDFs, or approve directly as admin.
           </p>
         </div>
         <div className="flex items-center gap-1 p-1 bg-[#E2E8F0]/70 rounded-lg w-fit">
@@ -68,7 +68,7 @@ export function ApplicationsPanel({
                 filter === item ? 'bg-white text-[#0F172A] shadow-sm' : 'text-[#475569]'
               }`}
             >
-              {item === 'all' ? 'All' : item === 'csc' ? 'CSC VLE' : 'Sales Rep'}
+              {item === 'all' ? 'All' : item === 'csc' ? 'Freelance Agent' : 'Freelance Sales Rep'}
             </button>
           ))}
         </div>
@@ -100,7 +100,7 @@ export function ApplicationsPanel({
                   </td>
                   <td className="py-4 px-4 align-top">
                     <p className="font-medium text-[#334155]">
-                      {app.agentType === 'csc' ? 'CSC VLE Partner' : 'Banking Sales Rep'}
+                      {app.agentType === 'csc' ? 'Freelance Agent' : 'Freelance Sales Rep'}
                     </p>
                     <p className="text-[12px] text-[#64748B] flex items-center gap-1.5 mt-0.5">
                       <Paperclip size={12} aria-hidden="true" />
@@ -304,7 +304,7 @@ export function AgentsPanel({
                     <p className="text-[12px] text-[#64748B]">{agent.email} · {agent.city}</p>
                   </td>
                   <td className="py-4 px-4 text-[#334155]">
-                    {agent.agentType === 'csc' ? 'CSC VLE Partner' : 'Banking Sales Rep'}
+                    {agent.agentType === 'csc' ? 'Freelance Agent' : 'Freelance Sales Rep'}
                   </td>
                   <td className="py-4 px-4 text-right font-mono tabular-nums text-[#0F172A]">
                     {agent.leadsCount} <span className="text-[11px] text-[#64748B]">({agent.approvedLeadsCount} ok)</span>

@@ -71,7 +71,7 @@ export default async request => {
       ? 'Administrator'
       : isStaffCreator
         ? 'BFS Staff'
-        : agentType === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)';
+        : agentType === 'sales' ? 'Freelance Sales Representative' : 'Freelance Agent';
 
     const normalizedInput = {
       name,

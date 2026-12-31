@@ -49,7 +49,7 @@ export default async request => {
       return badRequest('Complete all required fields. Check the mobile number and 6-digit PIN code.');
     }
     if (agentType === 'csc' && data.fatherName.length < 2) {
-      return badRequest('Enter your father’s name for a Digital Seva Partner application.');
+      return badRequest('Enter your father’s name for a Freelance Agent application.');
     }
 
     const authUser = await adminAuth.getUser(user.uid);

@@ -54,7 +54,7 @@ export default async request => {
       baseAmountPaise = toPaise(serverFee);
       if (!baseAmountPaise) return badRequest('No registration fee is payable for this application.', 409);
       targetName = String(app.fullName || targetId).slice(0, 100);
-      label = `${app.agentType === 'sales' ? 'Sales Rep' : 'CSC Partner'} Registration Fee`;
+      label = `${app.agentType === 'sales' ? 'Freelance Sales Representative' : 'Freelance Agent'} Registration Fee`;
     } else if (targetType === 'lead') {
       if (!['admin', 'staff'].includes(user.role)) return badRequest('Forbidden.', 403);
       const { lead } = await getLeadForUser(user, targetId);

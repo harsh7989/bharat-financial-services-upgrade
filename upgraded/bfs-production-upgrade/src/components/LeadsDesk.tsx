@@ -226,8 +226,8 @@ export function LeadsDesk({
                 className="w-full px-2.5 py-2 text-[13px] border border-[#CBD5E1] rounded-lg bg-white"
               >
                 <option value="all">All programmes</option>
-                <option value="csc">CSC VLE</option>
-                <option value="sales">Banking Sales</option>
+                <option value="csc">Freelance Agent</option>
+                <option value="sales">Freelance Sales Rep</option>
               </select>
             </label>
             <label className="block">
@@ -347,7 +347,7 @@ export function LeadsDesk({
                       <p className="text-[12px] text-[#64748B] font-mono">
                         {lead.agentId || (lead.submittedByRole === 'admin' ? 'Admin Direct' : 'BFS Staff')}
                         {' · '}
-                        <span className="font-sans">{lead.agentType === 'sales' ? 'Sales' : 'CSC'}</span>
+                        <span className="font-sans">{lead.agentType === 'sales' ? 'Sales Rep' : 'Freelance'}</span>
                       </p>
                     </td>
                     <td className="py-3.5 px-4 align-top text-[#475569]">

@@ -57,15 +57,16 @@ const imap = new ImapAlertListener(store, {
   user: (process.env.IMAP_USER || '').trim(),
   pass: (process.env.IMAP_PASS || '').replace(/\s+/g, ''),
   mailbox: process.env.IMAP_MAILBOX || 'INBOX',
-  pollIntervalSeconds: Number(process.env.IMAP_POLL_INTERVAL_SECONDS || 30),
+  pollIntervalSeconds: Number(process.env.IMAP_POLL_INTERVAL_SECONDS || 5),
   bankFilterMode,
   extraTrustedSenders,
+  onWebhookQueued: () => void dispatcher.flushOnce(),
 });
 
 const dispatcher = new WebhookDispatcher(store, {
   timeoutMs: Number(process.env.WEBHOOK_TIMEOUT_MS || 10_000),
   allowInsecureUrls: String(process.env.ALLOW_INSECURE_WEBHOOK_URLS || 'false').toLowerCase() === 'true',
-  pollIntervalMs: 3000,
+  pollIntervalMs: 1000,
 });
 
 const server = createGatewayServer({

@@ -51,7 +51,7 @@ export function buildLeadsCsv(leads: Lead[], includeInternalNotes = false): stri
     lead.employment,
     lead.income || 0,
     lead.status,
-    lead.agentType === 'sales' ? 'Sales' : 'CSC',
+    lead.agentType === 'sales' ? 'Freelance Sales Rep' : 'Freelance Agent',
     lead.agentId || '',
     lead.submittedBy,
     lead.ownerEmail || '',

@@ -49,7 +49,7 @@ export default async request => {
       return badRequest('Enter a valid name, email, 10-digit Indian mobile number, complete address and 6-digit PIN code.');
     }
     if (agentType === 'csc' && data.fatherName.length < 2) {
-      return badRequest('Enter the candidate’s father’s name for a Digital Seva Partner application.');
+      return badRequest('Enter the candidate’s father’s name for a Freelance Agent application.');
     }
 
     try {

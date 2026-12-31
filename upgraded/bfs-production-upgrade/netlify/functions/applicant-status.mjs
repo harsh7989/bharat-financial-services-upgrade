@@ -22,7 +22,7 @@ export default async (request) => {
       utr: upiSnap.data().utr || '',
     } : null;
     const agentType = data.agentType === 'sales' ? 'sales' : 'csc';
-    const agentTypeLabel = agentType === 'sales' ? 'Banking Sales Representative' : 'Digital Seva Partner (CSC VLE)';
+    const agentTypeLabel = agentType === 'sales' ? 'Freelance Sales Representative' : 'Freelance Agent';
     return json(200, {
       agentType,
       agentTypeLabel,
