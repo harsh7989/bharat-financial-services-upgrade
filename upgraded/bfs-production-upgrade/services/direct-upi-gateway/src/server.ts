@@ -154,6 +154,7 @@ export function createGatewayServer(options: HttpServerOptions): http.Server {
             body: String(body.body || ''),
             receivedAtMs: Number.isFinite(Number(body.receivedAtMs)) ? Number(body.receivedAtMs) : Date.now(),
             externalMessageId: body.messageId ? String(body.messageId) : undefined,
+            receivingVpa: body.receivingVpa ? String(body.receivingVpa) : undefined,
           },
           { bankFilterMode, extraTrustedSenders },
         );

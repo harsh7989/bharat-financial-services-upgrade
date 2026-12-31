@@ -50,27 +50,81 @@ export default async request => {
         if (!/^[A-Z0-9]{10,22}$/.test(utr)) {
           return badRequest('Enter a valid 12-digit UPI UTR / reference number.');
         }
-        const activeOrderId = String(link.activeOrderId || '');
-        if (activeOrderId) {
-          await db.collection('upiOrders').doc(activeOrderId).update({
+
+        const windowMs = 15 * 60 * 1000;
+        const cooldownMs = 30 * 1000;
+        const maxPerWindow = 3;
+
+        const outcome = await db.runTransaction(async tx => {
+          const freshSnap = await tx.get(linkDoc.ref);
+          if (!freshSnap.exists) return { status: 404, error: 'This payment link could not be found.' };
+          const fresh = freshSnap.data() || {};
+          const txNow = Date.now();
+
+          if (fresh.status === 'PAID' || fresh.status === 'DUPLICATE_PAID') {
+            return { status: 409, error: 'This payment link has already been verified.' };
+          }
+          if (fresh.status === 'CANCELLED') {
+            return { status: 410, error: 'This payment link has been cancelled.' };
+          }
+          if (fresh.expiresAtMs && Number(fresh.expiresAtMs) <= txNow) {
+            return { status: 410, error: 'This payment link has expired.' };
+          }
+
+          // Idempotent repeat of the exact same UTR — never create duplicate notifications.
+          if (String(fresh.payerSubmittedUtr || '').trim().toUpperCase() === utr) {
+            return { status: 200, duplicate: true };
+          }
+
+          const lastAt = Number(fresh.utrLastSubmittedAtMs || 0);
+          if (lastAt > 0 && txNow - lastAt < cooldownMs) {
+            return { status: 429, error: 'Please wait a moment before submitting another UTR reference.' };
+          }
+
+          const windowStart = Number(fresh.utrSubmitWindowStartMs || 0);
+          const inWindow = windowStart > 0 && txNow - windowStart < windowMs;
+          const prevCount = inWindow ? Number(fresh.utrSubmitCount || 0) : 0;
+          if (prevCount >= maxPerWindow) {
+            return { status: 429, error: 'Too many UTR submissions for this link. Please wait 15 minutes or contact support.' };
+          }
+
+          const activeOrderId = String(fresh.activeOrderId || '');
+          if (activeOrderId) {
+            tx.set(
+              db.collection('upiOrders').doc(activeOrderId),
+              {
+                payerSubmittedUtr: utr,
+                payerSubmittedAt: FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true },
+            );
+          }
+
+          tx.update(linkDoc.ref, {
             payerSubmittedUtr: utr,
-            payerSubmittedAt: FieldValue.serverTimestamp(),
+            utrLastSubmittedAtMs: txNow,
+            utrSubmitWindowStartMs: inWindow ? windowStart : txNow,
+            utrSubmitCount: prevCount + 1,
             updatedAt: FieldValue.serverTimestamp(),
           });
+
+          tx.set(db.collection('notifications').doc(), {
+            recipientRole: 'admin',
+            recipientUid: null,
+            title: 'Customer submitted UPI UTR',
+            message: `Link ${fresh.linkId} (${fresh.purpose}) received UTR ${utr} for manual verification.`,
+            createdAt: FieldValue.serverTimestamp(),
+            read: false,
+          });
+
+          return { status: 200, duplicate: false };
+        });
+
+        if (outcome.status >= 400) {
+          return json(outcome.status, { error: outcome.error });
         }
-        await linkDoc.ref.update({
-          payerSubmittedUtr: utr,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        await db.collection('notifications').doc().set({
-          recipientRole: 'admin',
-          recipientUid: null,
-          title: 'Customer submitted UPI UTR',
-          message: `Link ${link.linkId} (${link.purpose}) received UTR ${utr} for manual verification.`,
-          createdAt: FieldValue.serverTimestamp(),
-          read: false,
-        });
-        return json(200, { ok: true, submittedUtr: maskUtr(utr) });
+        return json(200, { ok: true, submittedUtr: maskUtr(utr), duplicate: Boolean(outcome.duplicate) });
       }
       return badRequest('Unsupported checkout action.');
     }

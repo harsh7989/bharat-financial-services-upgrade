@@ -278,15 +278,19 @@ export default function App() {
   }, []);
 
   const loadWorkspaceData = useCallback(async (currentUser: SessionUser) => {
-    const [sumRes, leadsRes, notifRes] = await Promise.all([
+    const [sumRes, leadsRes, notifRes] = await Promise.allSettled([
       bfsApi.getSummary(),
       bfsApi.getLeads(),
       bfsApi.getNotifications(),
     ]);
-    setSummary(sumRes);
-    setFees(sumRes.fees);
-    setLeads(leadsRes.leads);
-    setNotifications(notifRes.notifications);
+    if (sumRes.status === 'fulfilled') {
+      setSummary(sumRes.value);
+      setFees(sumRes.value.fees);
+    }
+    if (leadsRes.status === 'fulfilled') setLeads(leadsRes.value.leads);
+    else setLeads([]);
+    if (notifRes.status === 'fulfilled') setNotifications(notifRes.value.notifications);
+    else setNotifications([]);
 
     if (currentUser.role === 'admin' || currentUser.role === 'staff') {
       const [appRes, agentRes, payRes, staffRes, qRes, audRes] = await Promise.allSettled([

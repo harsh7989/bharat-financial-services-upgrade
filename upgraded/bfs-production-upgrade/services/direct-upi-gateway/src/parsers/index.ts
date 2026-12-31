@@ -46,6 +46,7 @@ export function parseCreditAlert(input: CreditAlertInput, options: ParseOptions 
     amountPaise: 0,
     utr: null,
     senderVpa: null,
+    receivingVpa: input.receivingVpa ? String(input.receivingVpa).trim().toLowerCase() : null,
     accountLast4: null,
     occurredAtMs,
     rawHash,

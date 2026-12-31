@@ -87,3 +87,40 @@ test('package.json uses tsx for start and keeps regression tests in npm test', a
   assert.match(pkg.scripts.test, /lead-assignment-access\.test\.mjs/);
   assert.match(pkg.scripts.test, /verification-permissions\.test\.mjs/);
 });
+
+test('App.tsx settles base summary, leads, and notifications independently for scoped staff', async () => {
+  const src = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const matches = src.match(/Promise\.allSettled\(\[/g) || [];
+  assert.ok(matches.length >= 2, 'Expected both base and secondary loads to use Promise.allSettled');
+});
+
+test('UPI order, payment-link creation, and cancellation enforce staff application/lead/owner scope', async () => {
+  const [orderSrc, linkSrc, actionSrc, listSrc] = await Promise.all([
+    readFile(new URL('../netlify/functions/upi-create-order.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/upi-create-payment-link.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/admin-upi-action.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/admin-upi-payments.mjs', import.meta.url), 'utf8'),
+  ]);
+  assert.match(orderSrc, /getApplicationForUser\(user,\s*targetId,\s*'payments\.attach_external'\)/);
+  assert.match(linkSrc, /getApplicationForUser\(user,\s*targetId,\s*'payments\.attach_external'\)/);
+  assert.match(actionSrc, /getApplicationForUser\(user,\s*link\.targetId,\s*'payments\.attach_external'\)/);
+  assert.match(actionSrc, /getLeadForUser\(user,\s*link\.targetId,\s*'payments\.attach_external'\)/);
+  assert.match(actionSrc, /link\.createdByUid !== user\.uid/);
+  assert.match(listSrc, /\[\.\.\.orders,\s*\.\.\.links\]\.filter\(x => x\.targetType === 'application'\)/);
+});
+
+test('public checkout submit_utr enforces status checks, deduplicates unchanged UTRs, and throttles submissions', async () => {
+  const src = await readFile(new URL('../netlify/functions/upi-public-checkout.mjs', import.meta.url), 'utf8');
+  assert.match(src, /utrSubmitCount/);
+  assert.match(src, /utrLastSubmittedAtMs/);
+  assert.match(src, /utrSubmitWindowStartMs/);
+  assert.match(src, /String\(fresh\.payerSubmittedUtr \|\| ''\)\.trim\(\)\.toUpperCase\(\) === utr/);
+  assert.match(src, /status:\s*429/);
+});
+
+test('Direct UPI gateway scopes auto-matching by receivingVpa and active merchant apps', async () => {
+  const dbSrc = await readFile(new URL('../services/direct-upi-gateway/src/db.ts', import.meta.url), 'utf8');
+  assert.match(dbSrc, /activeVpas\.length === 1/);
+  assert.match(dbSrc, /LOWER\(TRIM\(o\.merchant_vpa\)\) = \?/);
+  assert.match(dbSrc, /JOIN apps a ON a\.app_id = o\.app_id AND a\.active = 1/);
+});

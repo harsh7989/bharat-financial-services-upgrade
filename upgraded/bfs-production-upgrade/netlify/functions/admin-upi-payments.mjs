@@ -67,7 +67,7 @@ export default async request => {
       const canReadLeads = permissions['leads.read_all'] === true || permissions['leads.read_assigned'] === true;
       const allowedApps = new Set();
       if (canReadApps) {
-        const appIds = [...new Set(orders.filter(o => o.targetType === 'application').map(o => o.targetId).filter(Boolean))];
+        const appIds = [...new Set([...orders, ...links].filter(x => x.targetType === 'application').map(x => x.targetId).filter(Boolean))];
         await Promise.all(
           appIds.map(async id => {
             try {

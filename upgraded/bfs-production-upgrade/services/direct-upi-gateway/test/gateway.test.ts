@@ -189,3 +189,62 @@ test('HTTP server authenticates apps, accepts signed SMS relay ingest, and rejec
     store.close();
   }
 });
+
+test('multi-merchant apps never auto-match credits without matching receivingVpa', () => {
+  const store = makeStore();
+  store.upsertApp({
+    appId: 'app-a',
+    name: 'Merchant A',
+    apiKey: 'key-app-a',
+    webhookUrl: 'https://a.example.com/wh',
+    webhookSecret: 'sec-a',
+    merchantVpa: 'merchanta@fam',
+    merchantPayeeName: 'Merchant A',
+  });
+  store.upsertApp({
+    appId: 'app-b',
+    name: 'Merchant B',
+    apiKey: 'key-app-b',
+    webhookUrl: 'https://b.example.com/wh',
+    webhookSecret: 'sec-b',
+    merchantVpa: 'merchantb@fam',
+    merchantPayeeName: 'Merchant B',
+  });
+
+  const now = Date.now();
+  const orderA = store.createOrder({ appId: 'app-a', externalOrderId: 'A-1', baseAmountPaise: 25000 }, now);
+
+  // Without receivingVpa across multiple active VPAs -> MUST remain unmatched
+  const ambiguous = parseCreditAlert({
+    channel: 'email',
+    sender: 'no-reply@fampay.in',
+    body: 'Received ₹250.00 on FamApp. Transaction ID: 777711112222.',
+    receivedAtMs: now + 5000,
+  });
+  const r1 = store.ingestCreditAlert(ambiguous, now + 5000);
+  assert.equal(r1.outcome, 'unmatched');
+
+  // With wrong receivingVpa (Merchant B) -> MUST remain unmatched, never credit Merchant A
+  const wrongMerchant = parseCreditAlert({
+    channel: 'email',
+    sender: 'no-reply@fampay.in',
+    body: 'Received ₹250.00 on FamApp. Transaction ID: 777711113333.',
+    receivedAtMs: now + 6000,
+    receivingVpa: 'merchantb@fam',
+  });
+  const r2 = store.ingestCreditAlert(wrongMerchant, now + 6000);
+  assert.equal(r2.outcome, 'unmatched');
+
+  // With exact receivingVpa (Merchant A) -> matches Merchant A order
+  const rightMerchant = parseCreditAlert({
+    channel: 'email',
+    sender: 'no-reply@fampay.in',
+    body: 'Received ₹250.00 on FamApp. Transaction ID: 777711114444.',
+    receivedAtMs: now + 7000,
+    receivingVpa: 'MerchantA@fam',
+  });
+  const r3 = store.ingestCreditAlert(rightMerchant, now + 7000);
+  assert.equal(r3.outcome, 'matched');
+  assert.equal(r3.matchedOrder?.gatewayOrderId, orderA.gatewayOrderId);
+  store.close();
+});

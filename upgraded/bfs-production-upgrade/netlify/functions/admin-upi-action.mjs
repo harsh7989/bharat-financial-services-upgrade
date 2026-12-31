@@ -1,5 +1,5 @@
 import { db, FieldValue } from './shared/admin.mjs';
-import { requireUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getApplicationForUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { audit } from './shared/audit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { applyVerifiedUpiPayment, callUpiGateway, getDirectUpiConfig, toPaise } from './shared/direct-upi.mjs';
@@ -19,6 +19,15 @@ export default async request => {
       const snap = await linkRef.get();
       if (!snap.exists) return badRequest('Payment link not found.', 404);
       const link = snap.data();
+      if (user.role === 'staff') {
+        if (link.targetType === 'application' && link.targetId) {
+          await getApplicationForUser(user, link.targetId, 'payments.attach_external');
+        } else if (link.targetType === 'lead' && link.targetId) {
+          await getLeadForUser(user, link.targetId, 'payments.attach_external');
+        } else if (link.createdByUid !== user.uid) {
+          return badRequest('You can only cancel standalone payment links that you created.', 403);
+        }
+      }
       if (link.status === 'PAID') return badRequest('A paid link cannot be cancelled.', 409);
 
       if (link.activeOrderId && cfg.configured) {

@@ -514,20 +514,36 @@ export class GatewayStore {
       // Only high/medium confidence alerts from trusted bank senders auto-match.
       let matchedOrder: OrderRecord | undefined;
       if (parsed.trustedSender && (parsed.confidence === 'high' || parsed.confidence === 'medium')) {
-        // Match active PENDING order created before alert (allowing 2 min clock skew) and not expired before alert.
-        const candidates = this.db
-          .prepare(
-            `SELECT * FROM orders
-             WHERE status = 'PENDING'
-               AND payable_amount_paise = ?
-               AND created_at_ms <= ?
-               AND expires_at_ms >= ?
-             ORDER BY created_at_ms ASC`,
-          )
-          .all(parsed.amountPaise, parsed.occurredAtMs + 120_000, parsed.occurredAtMs - 120_000) as Array<Record<string, unknown>>;
+        const activeVpaRows = this.db
+          .prepare('SELECT DISTINCT LOWER(TRIM(merchant_vpa)) AS vpa FROM apps WHERE active = 1')
+          .all() as Array<{ vpa: string }>;
+        const activeVpas = activeVpaRows.map(r => String(r.vpa || '').trim().toLowerCase()).filter(Boolean);
+        const normalizedReceivingVpa = parsed.receivingVpa ? String(parsed.receivingVpa).trim().toLowerCase() : '';
+        const targetMerchantVpa = normalizedReceivingVpa || (activeVpas.length === 1 ? activeVpas[0] : '');
 
-        if (candidates.length === 1) {
-          matchedOrder = this.mapOrder(candidates[0]);
+        if (targetMerchantVpa) {
+          // Match active PENDING order on the exact receiving merchant VPA and active app.
+          const candidates = this.db
+            .prepare(
+              `SELECT o.* FROM orders o
+               JOIN apps a ON a.app_id = o.app_id AND a.active = 1
+               WHERE o.status = 'PENDING'
+                 AND LOWER(TRIM(o.merchant_vpa)) = ?
+                 AND o.payable_amount_paise = ?
+                 AND o.created_at_ms <= ?
+                 AND o.expires_at_ms >= ?
+               ORDER BY o.created_at_ms ASC`,
+            )
+            .all(
+              targetMerchantVpa,
+              parsed.amountPaise,
+              parsed.occurredAtMs + 120_000,
+              parsed.occurredAtMs - 120_000,
+            ) as Array<Record<string, unknown>>;
+
+          if (candidates.length === 1) {
+            matchedOrder = this.mapOrder(candidates[0]);
+          }
         }
       }
 

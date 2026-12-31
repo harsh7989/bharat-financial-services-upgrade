@@ -44,6 +44,7 @@ export interface ParsedCreditAlert {
   amountPaise: number;
   utr: string | null;
   senderVpa: string | null;
+  receivingVpa?: string | null;
   accountLast4: string | null;
   occurredAtMs: number;
   rawHash: string;

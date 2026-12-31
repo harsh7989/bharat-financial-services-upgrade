@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
-import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getApplicationForUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { registrationFeeFromSettings } from './shared/agent-types.mjs';
 import { audit } from './shared/audit.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
@@ -33,11 +33,17 @@ export default async request => {
 
     if (targetType === 'application') {
       if (!targetId) return badRequest('applicationId is required.');
-      const appSnap = await db.collection('agentApplications').doc(targetId).get();
-      if (!appSnap.exists) return badRequest('Agent application not found.', 404);
-      const app = appSnap.data();
-      if (['applicant', 'unassigned'].includes(user.role) && app.uid !== user.uid) {
-        return badRequest('You can only pay for your own application.', 403);
+      let app;
+      if (user.role === 'staff') {
+        const scoped = await getApplicationForUser(user, targetId, 'payments.attach_external');
+        app = scoped.application;
+      } else {
+        const appSnap = await db.collection('agentApplications').doc(targetId).get();
+        if (!appSnap.exists) return badRequest('Agent application not found.', 404);
+        app = appSnap.data();
+        if (['applicant', 'unassigned'].includes(user.role) && app.uid !== user.uid) {
+          return badRequest('You can only pay for your own application.', 403);
+        }
       }
       if (['manual_verification_pending', 'payment_completed', 'approved', 'rejected'].includes(String(app.status || '')) && app.paymentVerified === true) {
         return badRequest('This application fee has already been verified.', 409);

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { db, FieldValue } from './shared/admin.mjs';
-import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
+import { requireUser, getApplicationForUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
 import { audit } from './shared/audit.mjs';
 import { rateLimit } from './shared/rate-limit.mjs';
 import { json, parseJson, badRequest, methodNotAllowed } from './shared/http.mjs';
@@ -46,9 +46,7 @@ export default async request => {
       targetName = targetName || String(lead.name || targetId).slice(0, 100);
     } else if (targetType === 'application') {
       if (!targetId) return badRequest('Application ID is required.');
-      const appSnap = await db.collection('agentApplications').doc(targetId).get();
-      if (!appSnap.exists) return badRequest('Agent application not found.', 404);
-      const app = appSnap.data();
+      const { application: app } = await getApplicationForUser(user, targetId, 'payments.attach_external');
       targetName = targetName || String(app.fullName || targetId).slice(0, 100);
       if (!amountPaise && Number(app.registrationFee) > 0) {
         amountPaise = toPaise(app.registrationFee);
