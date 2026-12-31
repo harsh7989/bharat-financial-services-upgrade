@@ -35,6 +35,7 @@ import type {
   FeeSettings,
   Lead,
   PaymentRecord,
+  PermissionCatalogItem,
   SessionUser,
   StaffMember,
   StaffRoleTemplate,
@@ -259,6 +260,8 @@ export default function App() {
   });
   const [staffRoles, setStaffRoles] = useState<StaffRoleTemplate[]>([]);
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
+  const [permissionCatalog, setPermissionCatalog] = useState<PermissionCatalogItem[]>([]);
+  const [canManageRoles, setCanManageRoles] = useState(false);
   const [questions, setQuestions] = useState<VerificationQuestion[]>([]);
   const [auditItems, setAuditItems] = useState<AuditItem[]>([]);
   const [envStatus, setEnvStatus] = useState<Array<{ key: string; configured: boolean; scope: string }>>([]);
@@ -318,9 +321,13 @@ export default function App() {
       if (staffRes.status === 'fulfilled') {
         setStaffRoles(staffRes.value.roles);
         setStaffMembers(staffRes.value.members);
+        setPermissionCatalog(staffRes.value.permissionCatalog || []);
+        setCanManageRoles(Boolean(staffRes.value.canManageRoles));
       } else {
         setStaffRoles([]);
         setStaffMembers([]);
+        setPermissionCatalog([]);
+        setCanManageRoles(false);
       }
       if (qRes.status === 'fulfilled') setQuestions(qRes.value.questions);
       else setQuestions([]);
@@ -790,9 +797,18 @@ export default function App() {
             <StaffPanel
               roles={staffRoles}
               members={staffMembers}
+              permissionCatalog={permissionCatalog}
               isAdmin={user.role === 'admin'}
+              canManageRoles={user.role === 'admin' || canManageRoles}
               onMemberAdded={m => setStaffMembers(prev => [m, ...prev])}
               onMemberToggled={m => setStaffMembers(prev => prev.map(item => (item.uid === m.uid ? m : item)))}
+              onRoleSaved={saved =>
+                setStaffRoles(prev => {
+                  const exists = prev.some(r => r.id === saved.id);
+                  const next = exists ? prev.map(r => (r.id === saved.id ? saved : r)) : [...prev, saved];
+                  return next.sort((a, b) => a.name.localeCompare(b.name));
+                })
+              }
               onToast={showToast}
             />
           )}

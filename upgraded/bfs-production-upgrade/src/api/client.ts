@@ -10,6 +10,7 @@ import type {
   LeadDocument,
   LoanTeleverificationRecord,
   PaymentRecord,
+  PermissionCatalogItem,
   PublicCheckoutState,
   SessionUser,
   StaffMember,
@@ -434,9 +435,38 @@ export const bfsApi = {
       utrMasked?: string;
       amountPaid?: number;
     }>(`/api/public/applications/${encodeURIComponent(applicationId)}/pay`),
-  getStaff: () => apiFetch<{ ok: true; roles: StaffRoleTemplate[]; members: StaffMember[] }>('/api/staff'),
-  createRole: (payload: { name: string; description: string; agentTypeScope: string; permissions: Record<string, boolean> }) =>
+  getStaff: () =>
+    apiFetch<{
+      ok: true;
+      roles: StaffRoleTemplate[];
+      members: StaffMember[];
+      permissionCatalog?: PermissionCatalogItem[];
+      canManageStaff?: boolean;
+      canManageRoles?: boolean;
+    }>('/api/staff'),
+  createRole: (payload: {
+    id: string;
+    name: string;
+    description: string;
+    agentTypeScope: 'all' | 'csc' | 'sales';
+    leadScope: 'all' | 'assigned';
+    permissions: Record<string, boolean>;
+  }) =>
     apiFetch<{ ok: true; role: StaffRoleTemplate }>('/api/staff/roles', { method: 'POST', body: JSON.stringify(payload) }),
+  updateRole: (
+    roleId: string,
+    payload: {
+      name: string;
+      description: string;
+      agentTypeScope: 'all' | 'csc' | 'sales';
+      leadScope: 'all' | 'assigned';
+      permissions: Record<string, boolean>;
+    },
+  ) =>
+    apiFetch<{ ok: true; role: StaffRoleTemplate }>(`/api/staff/roles/${encodeURIComponent(roleId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   inviteStaff: (payload: { displayName: string; email: string; roleId: string }) =>
     apiFetch<{ ok: true; member: StaffMember }>('/api/staff/members', { method: 'POST', body: JSON.stringify(payload) }),
   toggleStaffMember: (uid: string) =>

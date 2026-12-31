@@ -124,3 +124,33 @@ test('Direct UPI gateway scopes auto-matching by receivingVpa and active merchan
   assert.match(dbSrc, /LOWER\(TRIM\(o\.merchant_vpa\)\) = \?/);
   assert.match(dbSrc, /JOIN apps a ON a\.app_id = o\.app_id AND a\.active = 1/);
 });
+
+test('payment-link creation uses high-entropy IDs and atomic create() with collision retry', async () => {
+  const src = await readFile(new URL('../netlify/functions/upi-create-payment-link.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /randomBytes\(3\)/);
+  assert.match(src, /randomBytes\(9\)/);
+  assert.match(src, /\.doc\(candidate\)\.create\(/);
+  assert.match(src, /already-exists/);
+});
+
+test('liveBridge enforces staff programme scope on application payment-status reads', async () => {
+  const src = await readFile(new URL('../server/liveBridge.ts', import.meta.url), 'utf8');
+  assert.match(src, /const appAgentType = data\.agentType === 'sales' \? 'sales' : 'csc'/);
+  assert.match(src, /const scopeAllowed = roleScope === 'all' \|\| roleScope === appAgentType/);
+  assert.match(src, /scopeAllowed &&/);
+});
+
+test('admin-upi-action preserves verified paid state when cancelling a payment link', async () => {
+  const src = await readFile(new URL('../netlify/functions/admin-upi-action.mjs', import.meta.url), 'utf8');
+  assert.match(src, /gwStatus = String\(gwRes\?\.order\?\.status \|\| ''\)\.toUpperCase\(\)/);
+  assert.match(src, /nonCancellableStatuses\.has\(gwStatus\)/);
+  assert.match(src, /await db\.runTransaction\(async tx =>/);
+  assert.match(src, /freshOrder\.paidAtMs/);
+});
+
+test('admin-staff-access uses create() for new roles and update() to replace permissions on custom role edits', async () => {
+  const src = await readFile(new URL('../netlify/functions/admin-staff-access.mjs', import.meta.url), 'utf8');
+  assert.match(src, /await roleRef\.create\(/);
+  assert.match(src, /await roleRef\.update\(/);
+});
+

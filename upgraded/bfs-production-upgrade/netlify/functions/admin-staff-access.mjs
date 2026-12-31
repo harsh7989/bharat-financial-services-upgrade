@@ -236,17 +236,40 @@ export default async request => {
       if (!can(actor, 'roles.manage')) throw statusError('You do not have permission to edit role templates.', 403);
       const definition = validateRoleDefinition(body.role, actor);
       const roleRef = db.collection('staffRoles').doc(definition.id);
-      const existing = await roleRef.get();
-      if (action === 'create-role' && existing.exists) throw statusError('That role ID already exists.', 409);
-      if (action === 'update-role' && !existing.exists) throw statusError('Role not found.', 404);
-      if (existing.exists && existing.data().builtIn) throw statusError('Built-in role templates cannot be overwritten. Create a custom role instead.', 409);
-      await roleRef.set({
-        ...definition,
-        active: true,
-        builtIn: false,
-        updatedAt: FieldValue.serverTimestamp(),
-        ...(existing.exists ? {} : { createdAt: FieldValue.serverTimestamp(), createdByUid: actor.uid }),
-      }, { merge: true });
+      if (action === 'create-role') {
+        try {
+          await roleRef.create({
+            ...definition,
+            active: true,
+            builtIn: false,
+            createdAt: FieldValue.serverTimestamp(),
+            createdByUid: actor.uid,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } catch (err) {
+          const isConflict =
+            err?.code === 6 ||
+            err?.code === 'already-exists' ||
+            /already exists/i.test(String(err?.message || ''));
+          if (isConflict) throw statusError('That role ID already exists.', 409);
+          throw err;
+        }
+      } else {
+        const existing = await roleRef.get();
+        if (!existing.exists) throw statusError('Role not found.', 404);
+        if (existing.data().builtIn) throw statusError('Built-in role templates cannot be overwritten. Create a custom role instead.', 409);
+        // Use update() so the nested `permissions` map is replaced in full (merge:true would keep revoked keys).
+        await roleRef.update({
+          name: definition.name,
+          description: definition.description,
+          agentTypeScope: definition.agentTypeScope,
+          leadScope: definition.leadScope,
+          permissions: definition.permissions,
+          active: true,
+          builtIn: false,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
       await recordAudit(actor, 'staff-role.' + action, definition.id, { name: definition.name });
       return json(200, { ok: true, roleId: definition.id });
     }

@@ -58,34 +58,52 @@ export default async request => {
     }
 
     const cfg = getDirectUpiConfig();
-    const linkId = `BFS-LNK-${randomBytes(3).toString('hex').toUpperCase()}`;
     const rawToken = generateLinkToken();
     const tokenHash = hashLinkToken(rawToken);
     const expiresAtMs = Date.now() + expiresInHours * 3600_000;
     const paymentUrl = `${resolvePublicOrigin(request)}/pay/${rawToken}`;
 
-    await db.collection('upiPaymentLinks').doc(linkId).set({
-      linkId,
-      tokenHash,
-      mode: cfg.mode,
-      targetType,
-      targetId: targetId || '',
-      targetName: targetName || 'Customer',
-      purpose,
-      amountPaise,
-      amount: fromPaise(amountPaise),
-      amountPaid: 0,
-      currency: 'INR',
-      status: 'ACTIVE',
-      paymentUrl,
-      activeOrderId: '',
-      utr: '',
-      expiresAtMs,
-      createdByUid: user.uid,
-      createdByName: user.displayName || user.email || 'Staff',
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    let linkId = '';
+    let created = false;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const candidate = `BFS-LNK-${randomBytes(9).toString('hex').toUpperCase()}`;
+      try {
+        await db.collection('upiPaymentLinks').doc(candidate).create({
+          linkId: candidate,
+          tokenHash,
+          mode: cfg.mode,
+          targetType,
+          targetId: targetId || '',
+          targetName: targetName || 'Customer',
+          purpose,
+          amountPaise,
+          amount: fromPaise(amountPaise),
+          amountPaid: 0,
+          currency: 'INR',
+          status: 'ACTIVE',
+          paymentUrl,
+          activeOrderId: '',
+          utr: '',
+          expiresAtMs,
+          createdByUid: user.uid,
+          createdByName: user.displayName || user.email || 'Staff',
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        linkId = candidate;
+        created = true;
+        break;
+      } catch (err) {
+        const isCollision =
+          err?.code === 6 ||
+          err?.code === 'already-exists' ||
+          /already exists/i.test(String(err?.message || ''));
+        if (!isCollision) throw err;
+      }
+    }
+    if (!created || !linkId) {
+      throw Object.assign(new Error('Could not allocate a unique payment link ID. Please retry.'), { status: 503 });
+    }
 
     if (targetType === 'lead' && targetId) {
       await db.collection('leads').doc(targetId).update({

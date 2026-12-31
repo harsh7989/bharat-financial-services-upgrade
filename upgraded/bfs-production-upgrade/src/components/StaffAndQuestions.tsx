@@ -1,24 +1,154 @@
 import { useState } from 'react';
 import { bfsApi } from '../api/client';
 import { StatusText } from './StatusText';
-import type { StaffMember, StaffRoleTemplate, VerificationQuestion } from '../types/bfs';
+import type { PermissionCatalogItem, StaffMember, StaffRoleTemplate, VerificationQuestion } from '../types/bfs';
+
+function scopeLabel(scope: string): string {
+  if (scope === 'csc') return 'Freelance Agent';
+  if (scope === 'sales') return 'Freelance Sales Rep';
+  return 'All programmes';
+}
+
+function slugifyRoleId(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 50);
+}
 
 export function StaffPanel({
   roles,
   members,
+  permissionCatalog = [],
   isAdmin,
+  canManageRoles = false,
   onMemberAdded,
   onMemberToggled,
+  onRoleSaved,
   onToast,
 }: {
   roles: StaffRoleTemplate[];
   members: StaffMember[];
+  permissionCatalog?: PermissionCatalogItem[];
   isAdmin: boolean;
+  canManageRoles?: boolean;
   onMemberAdded: (member: StaffMember) => void;
   onMemberToggled: (member: StaffMember) => void;
+  onRoleSaved?: (role: StaffRoleTemplate) => void;
   onToast: (msg: string) => void;
 }) {
   const [invite, setInvite] = useState({ displayName: '', email: '', roleId: roles[0]?.id || 'operations_manager' });
+  const [showRoleEditor, setShowRoleEditor] = useState(false);
+  const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
+  const [roleIdTouched, setRoleIdTouched] = useState(false);
+  const [savingRole, setSavingRole] = useState(false);
+  const [roleForm, setRoleForm] = useState<{
+    id: string;
+    name: string;
+    description: string;
+    agentTypeScope: 'all' | 'csc' | 'sales';
+    leadScope: 'all' | 'assigned';
+    permissions: Record<string, boolean>;
+  }>({
+    id: '',
+    name: '',
+    description: '',
+    agentTypeScope: 'all',
+    leadScope: 'assigned',
+    permissions: {},
+  });
+
+  const canEditRoles = isAdmin || canManageRoles;
+  const groupedCatalog = permissionCatalog.reduce<Array<{ group: string; items: PermissionCatalogItem[] }>>((acc, item) => {
+    const existing = acc.find(g => g.group === item.group);
+    if (existing) existing.items.push(item);
+    else acc.push({ group: item.group, items: [item] });
+    return acc;
+  }, []);
+
+  function openCreateRole() {
+    setEditingRoleId(null);
+    setRoleIdTouched(false);
+    setRoleForm({
+      id: '',
+      name: '',
+      description: '',
+      agentTypeScope: 'all',
+      leadScope: 'assigned',
+      permissions: {},
+    });
+    setShowRoleEditor(true);
+  }
+
+  function openEditRole(role: StaffRoleTemplate) {
+    setEditingRoleId(role.id);
+    setRoleIdTouched(true);
+    setRoleForm({
+      id: role.id,
+      name: role.name,
+      description: role.description,
+      agentTypeScope: role.agentTypeScope,
+      leadScope: role.leadScope === 'assigned' ? 'assigned' : 'all',
+      permissions: { ...(role.permissions || {}) },
+    });
+    setShowRoleEditor(true);
+  }
+
+  function togglePermission(permId: string) {
+    setRoleForm(prev => {
+      const next = { ...prev.permissions };
+      const enabling = !next[permId];
+      if (enabling) {
+        next[permId] = true;
+        if (permId === 'leads.update_all') next['leads.read_all'] = true;
+        if (permId === 'leads.update_assigned') next['leads.read_assigned'] = true;
+      } else {
+        delete next[permId];
+        if (permId === 'leads.read_all') delete next['leads.update_all'];
+        if (permId === 'leads.read_assigned') delete next['leads.update_assigned'];
+      }
+      return { ...prev, permissions: next };
+    });
+  }
+
+  async function handleSaveRole(e: React.FormEvent) {
+    e.preventDefault();
+    const id = (editingRoleId || roleForm.id || slugifyRoleId(roleForm.name)).trim().toLowerCase();
+    if (!/^[a-z][a-z0-9_-]{1,49}$/.test(id)) {
+      onToast('Role ID must start with a letter and use 2–50 lowercase letters, numbers, underscores, or hyphens.');
+      return;
+    }
+    const selectedPerms = Object.fromEntries(
+      Object.entries(roleForm.permissions).filter(([, enabled]) => enabled),
+    );
+    if (Object.keys(selectedPerms).length === 0) {
+      onToast('Select at least one permission for this role.');
+      return;
+    }
+    setSavingRole(true);
+    try {
+      const payload = {
+        name: roleForm.name.trim(),
+        description: roleForm.description.trim(),
+        agentTypeScope: roleForm.agentTypeScope,
+        leadScope: roleForm.leadScope,
+        permissions: selectedPerms,
+      };
+      const res = editingRoleId
+        ? await bfsApi.updateRole(editingRoleId, payload)
+        : await bfsApi.createRole({ id, ...payload });
+      onRoleSaved?.(res.role);
+      setShowRoleEditor(false);
+      setEditingRoleId(null);
+      onToast(editingRoleId ? `Updated custom role "${res.role.name}".` : `Created custom role "${res.role.name}".`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not save custom role.');
+    } finally {
+      setSavingRole(false);
+    }
+  }
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -80,7 +210,7 @@ export function StaffPanel({
               className="w-full px-3 py-2 text-[13px] border border-[#CBD5E1] rounded-lg bg-white"
             >
               {roles.map(r => (
-                <option key={r.id} value={r.id}>{r.name} ({r.agentTypeScope})</option>
+                <option key={r.id} value={r.id}>{r.name} ({scopeLabel(r.agentTypeScope)})</option>
               ))}
             </select>
           </label>
@@ -110,7 +240,7 @@ export function StaffPanel({
                 </td>
                 <td className="py-3.5 px-4">
                   <p className="font-medium text-[#334155]">{m.roleName}</p>
-                  <p className="text-[12px] text-[#64748B]">Scope: {m.agentTypeScope}</p>
+                  <p className="text-[12px] text-[#64748B]">Scope: {scopeLabel(m.agentTypeScope)}</p>
                 </td>
                 <td className="py-3.5 px-4 text-[#475569] capitalize">{m.invitationStatus}</td>
                 <td className="py-3.5 px-4"><StatusText value={m.active ? 'active' : 'suspended'} /></td>
@@ -131,14 +261,185 @@ export function StaffPanel({
         </table>
       </div>
 
-      <div className="bg-white border border-[#E2E8F0] rounded-xl p-6">
-        <h2 className="text-[16px] font-semibold text-[#0F172A] mb-4">Built-in role permission matrix</h2>
+      <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[16px] font-semibold text-[#0F172A]">Role permission templates</h2>
+            <p className="text-[12.5px] text-[#64748B]">Built-in roles are read-only; create custom templates for specific teams and scopes.</p>
+          </div>
+          {canEditRoles && !showRoleEditor && (
+            <button
+              type="button"
+              onClick={openCreateRole}
+              className="px-4 py-2 text-[13px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap cursor-pointer"
+            >
+              Create custom role
+            </button>
+          )}
+        </div>
+
+        {canEditRoles && showRoleEditor && (
+          <form onSubmit={handleSaveRole} className="p-5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[14px] font-semibold text-[#0F172A]">
+                {editingRoleId ? `Edit custom role: ${editingRoleId}` : 'New custom role template'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRoleEditor(false);
+                  setEditingRoleId(null);
+                }}
+                className="text-[12.5px] font-medium text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <label className="block">
+                <span className="block text-[11px] font-medium text-[#64748B] mb-1">Role name</span>
+                <input
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={roleForm.name}
+                  onChange={e => {
+                    const name = e.target.value;
+                    setRoleForm(prev => ({
+                      ...prev,
+                      name,
+                      id: editingRoleId || roleIdTouched ? prev.id : slugifyRoleId(name),
+                    }));
+                  }}
+                  placeholder="e.g. Regional Reviewer"
+                  className="w-full px-3 py-2 text-[13px] border border-[#CBD5E1] rounded-lg bg-white"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-medium text-[#64748B] mb-1">Role ID</span>
+                <input
+                  required
+                  disabled={Boolean(editingRoleId)}
+                  value={roleForm.id}
+                  onChange={e => {
+                    setRoleIdTouched(true);
+                    setRoleForm(prev => ({ ...prev, id: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '_') }));
+                  }}
+                  placeholder="regional_reviewer"
+                  className="w-full px-3 py-2 text-[13px] font-mono border border-[#CBD5E1] rounded-lg bg-white disabled:bg-[#E2E8F0] disabled:text-[#64748B]"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-medium text-[#64748B] mb-1">Programme scope</span>
+                <select
+                  value={roleForm.agentTypeScope}
+                  onChange={e => setRoleForm(prev => ({ ...prev, agentTypeScope: e.target.value as 'all' | 'csc' | 'sales' }))}
+                  className="w-full px-3 py-2 text-[13px] border border-[#CBD5E1] rounded-lg bg-white"
+                >
+                  <option value="all">All programmes</option>
+                  <option value="csc">Freelance Agent only</option>
+                  <option value="sales">Freelance Sales Rep only</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-medium text-[#64748B] mb-1">Lead visibility</span>
+                <select
+                  value={roleForm.leadScope}
+                  onChange={e => setRoleForm(prev => ({ ...prev, leadScope: e.target.value as 'all' | 'assigned' }))}
+                  className="w-full px-3 py-2 text-[13px] border border-[#CBD5E1] rounded-lg bg-white"
+                >
+                  <option value="assigned">Assigned leads only</option>
+                  <option value="all">All leads in scope</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="block text-[11px] font-medium text-[#64748B] mb-1">Description</span>
+              <input
+                required
+                maxLength={300}
+                value={roleForm.description}
+                onChange={e => setRoleForm(prev => ({ ...prev, description: e.target.value }))}
+                placeholder="Describe what employees with this role should access."
+                className="w-full px-3 py-2 text-[13px] border border-[#CBD5E1] rounded-lg bg-white"
+              />
+            </label>
+
+            <div className="space-y-3">
+              <p className="text-[12px] font-semibold text-[#0F172A]">Permissions</p>
+              {groupedCatalog.length === 0 ? (
+                <p className="text-[12.5px] text-[#64748B]">Permission catalog is unavailable right now. Refresh the page and try again.</p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {groupedCatalog.map(group => (
+                    <div key={group.group} className="bg-white border border-[#E2E8F0] rounded-lg p-3.5 space-y-2">
+                      <p className="text-[11.5px] font-semibold uppercase tracking-wide text-[#475569]">{group.group}</p>
+                      <div className="space-y-2">
+                        {group.items.map(item => (
+                          <label key={item.id} className="flex items-start gap-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(roleForm.permissions[item.id])}
+                              onChange={() => togglePermission(item.id)}
+                              className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] text-[#1D4ED8] cursor-pointer"
+                            />
+                            <span className="block leading-tight">
+                              <span className="block text-[12.5px] font-medium text-[#0F172A]">{item.label}</span>
+                              <span className="block text-[11px] text-[#64748B]">{item.description}</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRoleEditor(false);
+                  setEditingRoleId(null);
+                }}
+                className="px-4 py-2 text-[13px] font-semibold text-[#475569] border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] rounded-lg cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingRole || groupedCatalog.length === 0}
+                className="px-4 py-2 text-[13px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 rounded-lg cursor-pointer"
+              >
+                {savingRole ? 'Saving…' : editingRoleId ? 'Save role changes' : 'Create role'}
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {roles.map(role => (
             <div key={role.id} className="p-4 border border-[#E2E8F0] rounded-lg">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-[14px] font-semibold text-[#0F172A]">{role.name}</h3>
-                <span className="font-mono text-[11px] text-[#64748B]">scope: {role.agentTypeScope}</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] text-[#64748B]">
+                    {role.builtIn ? 'built-in' : 'custom'} · {scopeLabel(role.agentTypeScope)}
+                    {role.leadScope ? ` · leads: ${role.leadScope}` : ''}
+                  </span>
+                  {canEditRoles && !role.builtIn && (
+                    <button
+                      type="button"
+                      onClick={() => openEditRole(role)}
+                      className="px-2.5 py-1 text-[11.5px] font-semibold text-[#1D4ED8] border border-[#BFDBFE] hover:bg-[#EFF6FF] rounded-md cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
               </div>
               <p className="mt-1 text-[12px] text-[#64748B]">{role.description}</p>
               <p className="mt-2.5 text-[11.5px] font-mono text-[#334155]">

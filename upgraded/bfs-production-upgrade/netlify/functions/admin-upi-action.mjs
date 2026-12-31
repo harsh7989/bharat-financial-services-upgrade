@@ -28,18 +28,59 @@ export default async request => {
           return badRequest('You can only cancel standalone payment links that you created.', 403);
         }
       }
-      if (link.status === 'PAID') return badRequest('A paid link cannot be cancelled.', 409);
+      const nonCancellableStatuses = new Set([
+        'PAID',
+        'PAID_VERIFIED',
+        'DUPLICATE_PAID',
+        'PARTIAL',
+        'UNDERPAID',
+        'AMOUNT_MISMATCH_REVIEW',
+      ]);
+      if (nonCancellableStatuses.has(String(link.status || ''))) {
+        return badRequest('A paid or partially paid link cannot be cancelled.', 409);
+      }
 
-      if (link.activeOrderId && cfg.configured) {
-        await callUpiGateway('POST', `/v1/orders/${encodeURIComponent(String(link.activeOrderId))}/cancel`).catch(() => {});
+      const activeOrderId = String(link.activeOrderId || '').trim();
+      if (activeOrderId && cfg.configured) {
+        let gwRes = null;
+        try {
+          gwRes = await callUpiGateway('POST', `/v1/orders/${encodeURIComponent(activeOrderId)}/cancel`);
+        } catch (gwErr) {
+          if (gwErr?.status !== 404) throw gwErr;
+        }
+        const gwStatus = String(gwRes?.order?.status || '').toUpperCase();
+        if (nonCancellableStatuses.has(gwStatus)) {
+          return badRequest('This payment link has already been paid on the gateway and cannot be cancelled.', 409);
+        }
       }
-      await linkRef.update({ status: 'CANCELLED', updatedAt: FieldValue.serverTimestamp() });
-      if (link.activeOrderId) {
-        await db.collection('upiOrders').doc(String(link.activeOrderId)).set(
-          { status: 'CANCELLED', updatedAt: FieldValue.serverTimestamp() },
-          { merge: true },
-        );
-      }
+
+      await db.runTransaction(async tx => {
+        const freshLinkSnap = await tx.get(linkRef);
+        if (!freshLinkSnap.exists) {
+          throw Object.assign(new Error('Payment link not found.'), { status: 404 });
+        }
+        const freshLink = freshLinkSnap.data() || {};
+        if (nonCancellableStatuses.has(String(freshLink.status || ''))) {
+          throw Object.assign(new Error('A paid or partially paid link cannot be cancelled.'), { status: 409 });
+        }
+        const freshOrderId = String(freshLink.activeOrderId || '').trim();
+        if (freshOrderId !== activeOrderId) {
+          throw Object.assign(new Error('A new payment order was started on this link. Refresh and try again.'), { status: 409 });
+        }
+        if (freshOrderId) {
+          const orderRef = db.collection('upiOrders').doc(freshOrderId);
+          const freshOrderSnap = await tx.get(orderRef);
+          if (freshOrderSnap.exists) {
+            const freshOrder = freshOrderSnap.data() || {};
+            if (nonCancellableStatuses.has(String(freshOrder.status || '').toUpperCase()) || freshOrder.paidAtMs) {
+              throw Object.assign(new Error('This payment link has a verified payment and cannot be cancelled.'), { status: 409 });
+            }
+            tx.set(orderRef, { status: 'CANCELLED', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+          }
+        }
+        tx.update(linkRef, { status: 'CANCELLED', updatedAt: FieldValue.serverTimestamp() });
+      });
+
       await audit(user, 'upi.link.cancelled', 'upiPaymentLink', linkId, {}).catch(() => {});
       return json(200, { ok: true, linkId, status: 'CANCELLED' });
     }

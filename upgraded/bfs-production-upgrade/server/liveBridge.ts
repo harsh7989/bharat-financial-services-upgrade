@@ -1429,7 +1429,14 @@ export function registerLiveRoutes(
         if (access?.active === true && access.roleId && staffAuthTimeIsFresh(decoded.auth_time, access.validAfter)) {
           const staffRole = await getStaffRole(access.roleId);
           const perms = staffRole?.permissions || {};
-          allowed = Boolean(staffRole?.active !== false && (perms['applications.read'] || perms['payments.read']));
+          const appAgentType = data.agentType === 'sales' ? 'sales' : 'csc';
+          const roleScope = staffRole?.agentTypeScope || 'none';
+          const scopeAllowed = roleScope === 'all' || roleScope === appAgentType;
+          allowed = Boolean(
+            staffRole?.active !== false &&
+            scopeAllowed &&
+            (perms['applications.read'] || perms['payments.read'])
+          );
         }
       }
       if (!allowed) {
@@ -1460,25 +1467,120 @@ export function registerLiveRoutes(
         name: String(r.name),
         description: String(r.description || ''),
         agentTypeScope: r.agentTypeScope || 'all',
+        leadScope: r.leadScope === 'assigned' ? 'assigned' : 'all',
         builtIn: Boolean(r.builtIn),
         active: r.active !== false,
         permissions: r.permissions || {},
       }));
       const roleNameMap = new Map(roles.map(r => [r.id, r.name]));
+      const roleScopeMap = new Map(roles.map(r => [r.id, r.agentTypeScope]));
       const members: StaffMember[] = (out.data?.users || []).map((u: any) => ({
         uid: String(u.uid),
         displayName: String(u.displayName || u.email),
         email: String(u.email || ''),
         roleId: String(u.staffRoleId || u.role || ''),
         roleName: roleNameMap.get(String(u.staffRoleId || '')) || (u.isSystemOwner ? 'System Owner' : u.role),
-        agentTypeScope: 'all',
+        agentTypeScope: roleScopeMap.get(String(u.staffRoleId || '')) || 'all',
         active: !u.disabled && u.staffStatus !== 'suspended' && u.staffStatus !== 'revoked',
         emailVerified: Boolean(u.emailVerified),
         invitationStatus: u.staffStatus === 'pending_verification' ? 'pending' : 'accepted',
       }));
-      res.json({ ok: true, roles, members });
+      res.json({
+        ok: true,
+        roles,
+        members,
+        permissionCatalog: Array.isArray(out.data?.permissionCatalog) ? out.data.permissionCatalog : [],
+        canManageStaff: Boolean(out.data?.canManageStaff),
+        canManageRoles: Boolean(out.data?.canManageRoles),
+      });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Could not load staff.' });
+    }
+  });
+
+  app.post('/api/staff/roles', async (req, res, next) => {
+    if (!liveReady()) return next();
+    try {
+      const permissionsInput = req.body?.permissions;
+      const permissionList = Array.isArray(permissionsInput)
+        ? permissionsInput
+        : Object.entries(permissionsInput || {})
+            .filter(([, enabled]) => Boolean(enabled))
+            .map(([id]) => id);
+      const out = await callNetlifyFunction('admin-staff-access', req, {
+        method: 'POST',
+        body: {
+          action: 'create-role',
+          role: {
+            id: req.body?.id,
+            name: req.body?.name,
+            description: req.body?.description,
+            agentTypeScope: req.body?.agentTypeScope,
+            leadScope: req.body?.leadScope,
+            permissions: permissionList,
+          },
+        },
+      });
+      if (out.status >= 400) return res.status(out.status).json(out.data);
+      const roleId = String(out.data?.roleId || req.body?.id || '');
+      res.status(201).json({
+        ok: true,
+        role: {
+          id: roleId,
+          name: String(req.body?.name || roleId),
+          description: String(req.body?.description || ''),
+          agentTypeScope: ['all', 'csc', 'sales'].includes(req.body?.agentTypeScope) ? req.body.agentTypeScope : 'all',
+          leadScope: req.body?.leadScope === 'assigned' ? 'assigned' : 'all',
+          builtIn: false,
+          active: true,
+          permissions: Object.fromEntries(permissionList.map((id: string) => [id, true])),
+        } as StaffRoleTemplate,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Could not create custom role.' });
+    }
+  });
+
+  app.put('/api/staff/roles/:roleId', async (req, res, next) => {
+    if (!liveReady()) return next();
+    try {
+      const permissionsInput = req.body?.permissions;
+      const permissionList = Array.isArray(permissionsInput)
+        ? permissionsInput
+        : Object.entries(permissionsInput || {})
+            .filter(([, enabled]) => Boolean(enabled))
+            .map(([id]) => id);
+      const roleId = String(req.params.roleId || '').trim();
+      const out = await callNetlifyFunction('admin-staff-access', req, {
+        method: 'POST',
+        body: {
+          action: 'update-role',
+          role: {
+            id: roleId,
+            name: req.body?.name,
+            description: req.body?.description,
+            agentTypeScope: req.body?.agentTypeScope,
+            leadScope: req.body?.leadScope,
+            permissions: permissionList,
+          },
+        },
+      });
+      if (out.status >= 400) return res.status(out.status).json(out.data);
+      res.json({
+        ok: true,
+        role: {
+          id: String(out.data?.roleId || roleId),
+          name: String(req.body?.name || roleId),
+          description: String(req.body?.description || ''),
+          agentTypeScope: ['all', 'csc', 'sales'].includes(req.body?.agentTypeScope) ? req.body.agentTypeScope : 'all',
+          leadScope: req.body?.leadScope === 'assigned' ? 'assigned' : 'all',
+          builtIn: false,
+          active: true,
+          permissions: Object.fromEntries(permissionList.map((id: string) => [id, true])),
+        } as StaffRoleTemplate,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Could not update custom role.' });
     }
   });
 

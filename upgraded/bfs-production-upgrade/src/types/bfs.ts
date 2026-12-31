@@ -254,11 +254,19 @@ export interface AgentProfile {
   joinedAt: number;
 }
 
+export interface PermissionCatalogItem {
+  id: string;
+  group: string;
+  label: string;
+  description: string;
+}
+
 export interface StaffRoleTemplate {
   id: string;
   name: string;
   description: string;
   agentTypeScope: 'all' | 'csc' | 'sales';
+  leadScope?: 'all' | 'assigned';
   builtIn: boolean;
   active: boolean;
   permissions: Record<string, boolean>;
