@@ -1,5 +1,6 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   onIdTokenChanged,
   sendEmailVerification,
@@ -56,6 +57,24 @@ export async function signInWithFirebaseEmail(
   const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
   const idToken = await credential.user.getIdToken(true);
   return { user: credential.user, idToken };
+}
+
+export async function signUpWithFirebaseEmail(
+  config: FirebaseWebConfig | null,
+  email: string,
+  password: string,
+): Promise<{ user: User; idToken: string }> {
+  const auth = getFirebaseAuthInstance(config);
+  if (!auth) throw new Error('Firebase web configuration is missing.');
+  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  await sendEmailVerification(credential.user).catch(() => {});
+  const idToken = await credential.user.getIdToken(true);
+  return { user: credential.user, idToken };
+}
+
+export function getCurrentFirebaseUser(config?: FirebaseWebConfig | null): User | null {
+  const auth = getFirebaseAuthInstance(config);
+  return auth?.currentUser || null;
 }
 
 export async function sendFirebasePasswordReset(config: FirebaseWebConfig | null, email: string): Promise<void> {
@@ -142,6 +161,8 @@ export function friendlyFirebaseError(err: unknown): string {
     return 'Invalid email or password. Please try again.';
   }
   if (code === 'auth/invalid-email') return 'Enter a valid email address.';
+  if (code === 'auth/email-already-in-use') return 'An account already exists with this email. Switch to Sign In instead.';
+  if (code === 'auth/weak-password') return 'Choose a stronger password (at least 6 characters).';
   if (code === 'auth/too-many-requests') return 'Too many attempts. Please wait a few minutes and try again.';
   if (code === 'auth/user-disabled') return 'This account is disabled. Contact the System Owner.';
   if (code === 'auth/network-request-failed') return 'Network error contacting Firebase Auth. Check your connection.';
