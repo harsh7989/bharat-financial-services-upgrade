@@ -390,7 +390,7 @@ export function PartnerApplicationPage({
                 <span>Next step: Share your supporting documents</span>
               </div>
               <p className="text-[12.5px] text-[#475569] leading-relaxed">
-                Keep clear PDF or photo copies of your <strong>PAN Card</strong>, <strong>Aadhaar Card</strong>, <strong>Passport Photograph</strong>, <strong>Address Proof</strong>, and {created.agentType === 'csc' ? 'Kendra / Business Proof' : 'Experience / Bank Proof'} ready (up to 15 MB each). You may share copies via WhatsApp for the BFS team to attach.
+                Keep clear PDF or photo copies of your <strong>PAN Card</strong>, <strong>Aadhaar Card</strong>, <strong>Passport Photograph</strong>, <strong>Address Proof</strong>, and {created.agentType === 'csc' ? 'Kendra / Business Proof' : 'Experience / Bank Proof'} ready (up to 4 MB each). You may share copies via WhatsApp for the BFS team to attach.
               </p>
               <p className="text-[12px] text-[#64748B] leading-relaxed">
                 Once approved by Bharat Financial Services, sign in with <strong>{verifiedEmail || created.email}</strong> to access your Agent Workspace.

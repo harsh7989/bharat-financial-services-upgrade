@@ -289,25 +289,44 @@ export default function App() {
     setNotifications(notifRes.notifications);
 
     if (currentUser.role === 'admin' || currentUser.role === 'staff') {
-      const [appRes, agentRes, payRes, staffRes, qRes, audRes] = await Promise.all([
+      const [appRes, agentRes, payRes, staffRes, qRes, audRes] = await Promise.allSettled([
         bfsApi.getApplications(),
-        bfsApi.getAgents(),
+        currentUser.role === 'admin' ? bfsApi.getAgents() : Promise.resolve({ ok: true as const, agents: [] }),
         bfsApi.getPayments(),
         bfsApi.getStaff(),
         bfsApi.getQuestions(),
         bfsApi.getAudit(),
       ]);
-      setApplications(appRes.applications);
-      setAgents(agentRes.agents);
-      setPayments(payRes.payments);
-      setUpiLinks(payRes.links || []);
-      setUnmatchedCredits(payRes.unmatchedCredits || []);
-      setGatewayStatus(payRes.gateway);
-      setStaffRoles(staffRes.roles);
-      setStaffMembers(staffRes.members);
-      setQuestions(qRes.questions);
-      setAuditItems(audRes.items);
-      setEnvStatus(audRes.envStatus);
+      if (appRes.status === 'fulfilled') setApplications(appRes.value.applications);
+      else setApplications([]);
+      if (agentRes.status === 'fulfilled') setAgents(agentRes.value.agents);
+      else setAgents([]);
+      if (payRes.status === 'fulfilled') {
+        setPayments(payRes.value.payments);
+        setUpiLinks(payRes.value.links || []);
+        setUnmatchedCredits(payRes.value.unmatchedCredits || []);
+        setGatewayStatus(payRes.value.gateway);
+      } else {
+        setPayments([]);
+        setUpiLinks([]);
+        setUnmatchedCredits([]);
+      }
+      if (staffRes.status === 'fulfilled') {
+        setStaffRoles(staffRes.value.roles);
+        setStaffMembers(staffRes.value.members);
+      } else {
+        setStaffRoles([]);
+        setStaffMembers([]);
+      }
+      if (qRes.status === 'fulfilled') setQuestions(qRes.value.questions);
+      else setQuestions([]);
+      if (audRes.status === 'fulfilled') {
+        setAuditItems(audRes.value.items);
+        setEnvStatus(audRes.value.envStatus);
+      } else {
+        setAuditItems([]);
+        setEnvStatus([]);
+      }
     }
   }, []);
 

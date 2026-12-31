@@ -29,7 +29,7 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
 
-const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
 const DEFAULT_INFO_REQUEST =
   'Please upload a clear PDF or photo of your PAN card, Aadhaar card, and shop/address proof — or send them over WhatsApp to the BFS team.';
 
@@ -164,7 +164,7 @@ export function ApplicationDetailDrawer({
     }
     if (file.size <= 0 || file.size > MAX_BYTES) {
       setSelectedFile(null);
-      setUploadError('File must be smaller than 15 MB.');
+      setUploadError('File must be smaller than 4 MB.');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -471,7 +471,7 @@ export function ApplicationDetailDrawer({
             <section className="pt-5 border-t border-[#E2E8F0]">
               <h3 className="text-[14px] font-bold text-[#0F172A]">Upload document on behalf of applicant</h3>
               <p className="mt-0.5 text-[12.5px] text-[#64748B]">
-                Optional for admin — choose a category and pick a file (PDF, JPG, PNG, DOC, DOCX, up to 15 MB).
+                Optional for admin — choose a category and pick a file (PDF, JPG, PNG, DOC, DOCX, up to 4 MB).
               </p>
 
               <form onSubmit={handleManualUpload} className="mt-3 space-y-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-4">

@@ -189,14 +189,38 @@ export function AgentsPanel({
   onSearchAgentLeads: (agentId: string) => void;
   onToast: (msg: string) => void;
 }) {
-  async function toggleStatus(agent: AgentProfile) {
+  const [pendingAction, setPendingAction] = useState<{ agent: AgentProfile; next: 'active' | 'suspended' } | null>(null);
+  const [reason, setReason] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  function openStatusAction(agent: AgentProfile) {
+    const next = agent.status === 'active' ? 'suspended' : 'active';
+    setPendingAction({ agent, next });
+    setReason('');
+    setActionError('');
+  }
+
+  async function confirmStatusChange(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pendingAction) return;
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      setActionError('Enter a reason for the audit log.');
+      return;
+    }
+    setSaving(true);
+    setActionError('');
     try {
-      const next = agent.status === 'active' ? 'suspended' : 'active';
-      const res = await bfsApi.setAgentStatus(agent.uid, next);
+      const res = await bfsApi.setAgentStatus(pendingAction.agent.uid, pendingAction.next, trimmed);
       onUpdated(res.agent);
-      onToast(`${agent.displayName} is now ${next}.`);
+      onToast(`${pendingAction.agent.displayName} is now ${pendingAction.next}.`);
+      setPendingAction(null);
+      setReason('');
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Status update failed.');
+      setActionError(err instanceof Error ? err.message : 'Status update failed.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -206,6 +230,57 @@ export function AgentsPanel({
         <h1 className="text-[26px] font-bold tracking-[-0.02em] text-[#0F172A]">Agents directory</h1>
         <p className="mt-1 text-[14px] text-[#64748B]">Active sourcing partners with unique Agent IDs and quick lead filtering.</p>
       </div>
+
+      {pendingAction && (
+        <form
+          onSubmit={confirmStatusChange}
+          className="bg-white border border-[#CBD5E1] rounded-xl p-4 space-y-3"
+          aria-label={`${pendingAction.next === 'suspended' ? 'Suspend' : 'Reactivate'} ${pendingAction.agent.displayName}`}
+        >
+          <div>
+            <h2 className="text-[14px] font-bold text-[#0F172A]">
+              {pendingAction.next === 'suspended' ? 'Suspend agent account' : 'Reactivate agent account'}
+            </h2>
+            <p className="text-[12.5px] text-[#64748B]">
+              {pendingAction.agent.displayName} ({pendingAction.agent.agentId}) — a reason is required for the audit log.
+            </p>
+          </div>
+          <label className="block">
+            <span className="block text-[12px] font-medium text-[#334155] mb-1">Reason</span>
+            <input
+              type="text"
+              value={reason}
+              onChange={e => setReason(e.target.value)}
+              maxLength={1000}
+              placeholder={pendingAction.next === 'suspended' ? 'e.g., Compliance review requested' : 'e.g., Compliance review cleared'}
+              className="w-full px-3 py-2 text-[13px] border border-[#CBD5E1] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+              autoFocus
+            />
+          </label>
+          {actionError && <p className="text-[12px] font-medium text-[#B91C1C]">{actionError}</p>}
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-3.5 py-1.5 text-[12.5px] font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-md cursor-pointer disabled:opacity-60"
+            >
+              {saving ? 'Updating…' : pendingAction.next === 'suspended' ? 'Confirm suspend' : 'Confirm reactivate'}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setPendingAction(null);
+                setReason('');
+                setActionError('');
+              }}
+              className="px-3.5 py-1.5 text-[12.5px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-md cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
@@ -250,7 +325,7 @@ export function AgentsPanel({
                       {isAdmin && (
                         <button
                           type="button"
-                          onClick={() => toggleStatus(agent)}
+                          onClick={() => openStatusAction(agent)}
                           className="px-3 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-md cursor-pointer"
                         >
                           {agent.status === 'active' ? 'Suspend' : 'Reactivate'}

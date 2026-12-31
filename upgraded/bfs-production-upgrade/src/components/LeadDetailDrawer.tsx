@@ -60,7 +60,7 @@ const ALLOWED_DOC_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
 const ALLOWED_VISIT_TYPES = new Set(['image/jpeg', 'image/png']);
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export function LeadDetailDrawer({
   lead,
@@ -289,7 +289,7 @@ export function LeadDetailDrawer({
     }
     if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
       setSelectedFile(null);
-      setDocUploadError('File must be smaller than 15 MB.');
+      setDocUploadError('File must be smaller than 4 MB.');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -1133,7 +1133,7 @@ export function LeadDetailDrawer({
 
                 <label className="block">
                   <span className="block text-[12px] font-medium text-[#64748B] mb-1">
-                    {uploadKind === 'visit-image' ? 'Choose JPG or PNG photo (max 15 MB)' : 'Choose PDF, JPG, PNG, DOC, or DOCX (max 15 MB)'}
+                    {uploadKind === 'visit-image' ? 'Choose JPG or PNG photo (max 4 MB)' : 'Choose PDF, JPG, PNG, DOC, or DOCX (max 4 MB)'}
                   </span>
                   <input
                     ref={fileInputRef}

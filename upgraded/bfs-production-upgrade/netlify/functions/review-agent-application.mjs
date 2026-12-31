@@ -211,10 +211,16 @@ export default async request => {
           const paymentRecordRef = paymentRef || externalPaymentRef;
           const freshPayment = await tx.get(paymentRecordRef);
           if (paymentRef) {
-            if (!freshPayment.exists || freshPayment.data().status !== 'SUCCESS' ||
-                freshPayment.data().applicationId !== applicationId ||
-                freshPayment.data().uid !== initialApp.uid) {
-              throw Object.assign(new Error('The verified UPI payment order has changed. Refresh before approving.'), { status: 409 });
+            const freshOrder = freshPayment.exists ? freshPayment.data() : {};
+            const expectedFee = Number(freshApp.data().registrationFee ?? 0);
+            if (
+              !freshPayment.exists ||
+              freshOrder.status !== 'PAID_VERIFIED' ||
+              freshOrder.targetType !== 'application' ||
+              freshOrder.targetId !== applicationId ||
+              Number(freshOrder.amountPaid || 0) + 0.01 < expectedFee
+            ) {
+              throw Object.assign(new Error('The verified Direct UPI payment order has changed or is no longer fully paid. Refresh before approving.'), { status: 409 });
             }
           } else {
             const externalPayment = freshPayment.exists ? freshPayment.data() : {};

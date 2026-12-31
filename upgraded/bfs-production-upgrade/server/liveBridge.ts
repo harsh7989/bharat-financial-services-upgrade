@@ -918,7 +918,7 @@ export function registerLiveRoutes(
     });
   });
 
-  app.post('/api/leads/:leadId/documents/upload', express.json({ limit: '22mb' }), async (req, res, next) => {
+  app.post('/api/leads/:leadId/documents/upload', express.json({ limit: '6mb' }), async (req, res, next) => {
     if (!liveReady()) return next();
     try {
       const leadId = String(req.params.leadId);
@@ -933,8 +933,8 @@ export function registerLiveRoutes(
         return res.status(400).json({ error: 'Select a valid PDF, JPG, PNG, DOC, or DOCX file.' });
       }
       const bytes = Buffer.from(rawBase64, 'base64');
-      if (!bytes.length || bytes.length > 15 * 1024 * 1024) {
-        return res.status(400).json({ error: 'File must be between 1 byte and 15 MB.' });
+      if (!bytes.length || bytes.length > 4 * 1024 * 1024) {
+        return res.status(400).json({ error: 'File must be between 1 byte and 4 MB.' });
       }
 
       const prep = await callNetlifyFunction('create-upload-url', req, {
@@ -1139,7 +1139,7 @@ export function registerLiveRoutes(
     }
   });
 
-  app.post('/api/applications/:id/documents/upload', express.json({ limit: '22mb' }), async (req, res, next) => {
+  app.post('/api/applications/:id/documents/upload', express.json({ limit: '6mb' }), async (req, res, next) => {
     if (!liveReady()) return next();
     try {
       const applicationId = String(req.params.id);
@@ -1153,8 +1153,8 @@ export function registerLiveRoutes(
         return res.status(400).json({ error: 'Select a valid PDF, JPG, PNG, DOC, or DOCX file.' });
       }
       const bytes = Buffer.from(rawBase64, 'base64');
-      if (!bytes.length || bytes.length > 15 * 1024 * 1024) {
-        return res.status(400).json({ error: 'File must be between 1 byte and 15 MB.' });
+      if (!bytes.length || bytes.length > 4 * 1024 * 1024) {
+        return res.status(400).json({ error: 'File must be between 1 byte and 4 MB.' });
       }
 
       // Step 1: reserve quota and create signed PUT URL using existing Netlify function
@@ -1250,9 +1250,13 @@ export function registerLiveRoutes(
     try {
       const uid = String(req.params.uid);
       const action = req.body?.status === 'suspended' ? 'suspend' : 'reactivate';
+      const reason = String(req.body?.reason || '').trim().slice(0, 1000);
+      if (!reason) {
+        return res.status(400).json({ error: 'A reason is required to suspend or reactivate an agent.' });
+      }
       const out = await callNetlifyFunction('admin-manage-agent', req, {
         method: 'POST',
-        body: { uid, action },
+        body: { uid, action, reason },
       });
       if (out.status >= 400) return res.status(out.status).json(out.data);
       const refreshed = await callNetlifyFunction('admin-list-agents', req, { method: 'GET' });
@@ -1402,11 +1406,36 @@ export function registerLiveRoutes(
   app.get('/api/public/applications/:applicationId/pay', async (req, res, next) => {
     if (!liveReady()) return next();
     try {
-      const { db } = await loadAdminSdk();
+      const authHeader = String(req.headers.authorization || '');
+      const match = authHeader.match(/^Bearer\s+(.+)$/i);
+      if (!match) return res.status(401).json({ error: 'Sign in is required.' });
+      const { adminAuth, db, getStaffRole, staffAuthTimeIsFresh } = await loadAdminSdk();
+      let decoded: any;
+      try {
+        decoded = await adminAuth.verifyIdToken(match[1], true);
+      } catch {
+        return res.status(401).json({ error: 'Your session expired. Sign in again.' });
+      }
+      const role = String(decoded.role || 'unassigned');
       const applicationId = String(req.params.applicationId || '');
       const appSnap = await db.collection('agentApplications').doc(applicationId).get();
       if (!appSnap.exists) return res.status(404).json({ error: 'Application not found.' });
       const data = appSnap.data() || {};
+
+      let allowed = role === 'admin' || data.uid === decoded.uid;
+      if (!allowed && role === 'staff') {
+        const accessSnap = await db.collection('staffAccess').doc(decoded.uid).get();
+        const access = accessSnap.exists ? accessSnap.data() : null;
+        if (access?.active === true && access.roleId && staffAuthTimeIsFresh(decoded.auth_time, access.validAfter)) {
+          const staffRole = await getStaffRole(access.roleId);
+          const perms = staffRole?.permissions || {};
+          allowed = Boolean(staffRole?.active !== false && (perms['applications.read'] || perms['payments.read']));
+        }
+      }
+      if (!allowed) {
+        return res.status(403).json({ error: 'You do not have permission to view this payment status.' });
+      }
+
       if (data.paymentVerified === true || data.payment?.status === 'PAID_VERIFIED') {
         return res.json({
           ok: true,

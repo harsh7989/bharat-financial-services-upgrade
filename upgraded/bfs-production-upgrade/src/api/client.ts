@@ -326,10 +326,10 @@ export const bfsApi = {
       `/api/applications/${encodeURIComponent(id)}/documents/${encodeURIComponent(fileId)}/download-url${preview ? '?preview=1' : ''}`,
     ),
   getAgents: () => apiFetch<{ ok: true; agents: AgentProfile[] }>('/api/agents'),
-  setAgentStatus: (uid: string, status: 'active' | 'suspended') =>
+  setAgentStatus: (uid: string, status: 'active' | 'suspended', reason: string) =>
     apiFetch<{ ok: true; agent: AgentProfile }>(`/api/agents/${encodeURIComponent(uid)}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, reason }),
     }),
   getPayments: () =>
     apiFetch<{
