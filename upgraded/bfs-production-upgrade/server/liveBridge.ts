@@ -1480,6 +1480,9 @@ export function registerLiveRoutes(
         email: String(u.email || ''),
         roleId: String(u.staffRoleId || u.role || ''),
         roleName: roleNameMap.get(String(u.staffRoleId || '')) || (u.isSystemOwner ? 'System Owner' : u.role),
+        role: String(u.role || ''),
+        staffStatus: String(u.staffStatus || ''),
+        isSystemOwner: Boolean(u.isSystemOwner || u.role === 'admin'),
         agentTypeScope: roleScopeMap.get(String(u.staffRoleId || '')) || 'all',
         active: !u.disabled && u.staffStatus !== 'suspended' && u.staffStatus !== 'revoked',
         emailVerified: Boolean(u.emailVerified),
@@ -1600,7 +1603,7 @@ export function registerLiveRoutes(
       res.json({
         ok: true,
         member: {
-          uid: String(out.data?.email || Date.now()),
+          uid: String(out.data?.uid || out.data?.email || Date.now()),
           displayName: String(req.body?.displayName || req.body?.email),
           email: String(req.body?.email || ''),
           roleId: String(req.body?.roleId || ''),
@@ -1613,6 +1616,37 @@ export function registerLiveRoutes(
       });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Could not invite staff member.' });
+    }
+  });
+
+  app.patch('/api/staff/members/:uid/toggle', async (req, res, next) => {
+    if (!liveReady()) return next();
+    try {
+      const uid = String(req.params.uid || '').trim();
+      if (!uid) return res.status(400).json({ error: 'Employee UID is required.' });
+      const requestedAction = String(req.body?.action || 'toggle').trim();
+      if (!['toggle', 'suspend', 'resume', 'revoke'].includes(requestedAction)) {
+        return res.status(400).json({ error: 'Choose a valid staff action.' });
+      }
+      const out = await callNetlifyFunction('admin-staff-access', req, {
+        method: 'POST',
+        body: { action: requestedAction, uid },
+      });
+      if (out.status >= 400) return res.status(out.status).json(out.data);
+      const nextStatus = String(out.data?.status || (out.data?.active ? 'active' : 'suspended'));
+      res.json({
+        ok: true,
+        message: out.data?.message || '',
+        status: nextStatus,
+        member: {
+          uid: String(out.data?.uid || uid),
+          email: String(out.data?.email || ''),
+          active: Boolean(out.data?.active),
+          staffStatus: nextStatus,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Could not update staff access.' });
     }
   });
 

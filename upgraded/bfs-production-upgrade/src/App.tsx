@@ -797,11 +797,17 @@ export default function App() {
             <StaffPanel
               roles={staffRoles}
               members={staffMembers}
+              currentUserUid={user.uid}
               permissionCatalog={permissionCatalog}
               isAdmin={user.role === 'admin'}
               canManageRoles={user.role === 'admin' || canManageRoles}
               onMemberAdded={m => setStaffMembers(prev => [m, ...prev])}
-              onMemberToggled={m => setStaffMembers(prev => prev.map(item => (item.uid === m.uid ? m : item)))}
+              onMemberToggled={m =>
+                setStaffMembers(prev =>
+                  prev.map(item => (item.uid === m.uid ? { ...item, ...m } : item)),
+                )
+              }
+              onMemberRemoved={uid => setStaffMembers(prev => prev.filter(item => item.uid !== uid))}
               onRoleSaved={saved =>
                 setStaffRoles(prev => {
                   const exists = prev.some(r => r.id === saved.id);

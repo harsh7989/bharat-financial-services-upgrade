@@ -14,7 +14,8 @@ import { audit } from './shared/audit.mjs';
 import { assertStaffInvitationEmailConfigured, sendStaffInvitationEmail } from './shared/staff-invitations.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
-const PRIMARY_OWNER_EMAIL = 'harsh.sharma@bharatfinance.capital';
+const PRIMARY_OWNER_EMAIL = String(process.env.PRIMARY_ADMIN_EMAIL || 'harsh.sharma@bharatfinance.capital').trim().toLowerCase();
+const OWNER_EMAILS = new Set([PRIMARY_OWNER_EMAIL, 'harsh.sharma@bharatfinance.capital'].filter(Boolean));
 const ROOT_ROLES = new Set(['system_owner']);
 
 function statusError(message, status = 400) {
@@ -181,7 +182,7 @@ async function getManagedAccounts() {
         passwordSetupRequired: profile.staffPasswordSetupRequired === true,
         staffStatus: user.disabled ? 'suspended' : accessNeedsReactivation ? 'needs_reactivation' :
           profile.staffStatus || (claims.role === 'admin' ? 'legacy_admin' : claims.role),
-        isSystemOwner: user.uid === ownerUid || String(user.email || '').toLowerCase() === PRIMARY_OWNER_EMAIL,
+        isSystemOwner: user.uid === ownerUid || OWNER_EMAILS.has(String(user.email || '').toLowerCase()) || claims.role === 'admin',
       });
     }
     pageToken = result.pageToken;
@@ -275,9 +276,14 @@ export default async request => {
     }
 
     if (!can(actor, 'staff.manage')) throw statusError('You do not have permission to manage staff accounts.', 403);
-    const email = safeString(body.email, 160).toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return badRequest('Enter a valid employee email address.');
-    if (email === PRIMARY_OWNER_EMAIL) throw statusError('The System Owner account cannot be changed from Staff & Permissions.', 403);
+    const requestedUid = safeString(body.uid, 128);
+    const lifecycleActions = ['suspend', 'resume', 'revoke', 'toggle'];
+    const isLifecycleByUid = lifecycleActions.includes(action) && Boolean(requestedUid);
+    const emailInput = safeString(body.email, 160).toLowerCase();
+    if (!isLifecycleByUid) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput)) return badRequest('Enter a valid employee email address.');
+      if (OWNER_EMAILS.has(emailInput)) throw statusError('The System Owner account cannot be changed from Staff & Permissions.', 403);
+    }
 
     const invitationActions = ['create-or-assign', 'resend-verification', 'activate-role'];
     let targetRole = null;
@@ -290,16 +296,18 @@ export default async request => {
     let target;
     let newlyCreated = false;
     try {
-      target = await adminAuth.getUserByEmail(email);
+      target = isLifecycleByUid
+        ? await adminAuth.getUser(requestedUid)
+        : await adminAuth.getUserByEmail(emailInput);
     } catch (error) {
       if (error.code !== 'auth/user-not-found') throw error;
       if (action !== 'create-or-assign') {
-        return badRequest('No Firebase employee account was found for this email.', 404);
+        return badRequest('No Firebase employee account was found for this account.', 404);
       }
       assertStaffInvitationEmailConfigured();
       target = await adminAuth.createUser({
-        email,
-        displayName: safeString(body.displayName, 100) || email.split('@')[0],
+        email: emailInput,
+        displayName: safeString(body.displayName, 100) || emailInput.split('@')[0],
         password: randomBytes(32).toString('base64url') + 'A1!',
         emailVerified: false,
         disabled: false,
@@ -307,18 +315,25 @@ export default async request => {
       newlyCreated = true;
     }
 
+    const email = String(target.email || emailInput || '').toLowerCase();
     const targetClaims = target.customClaims || {};
     const ownerMarker = await db.collection('settings').doc('adminBootstrap').get();
     const ownerUid = ownerMarker.exists ? ownerMarker.data()?.uid : null;
-    if (target.uid === ownerUid || ROOT_ROLES.has(targetClaims.role || '')) {
-      throw statusError('The System Owner account cannot be changed from Staff & Permissions.', 403);
+    if (
+      target.uid === ownerUid ||
+      OWNER_EMAILS.has(email) ||
+      ROOT_ROLES.has(targetClaims.role || '') ||
+      targetClaims.role === 'admin'
+    ) {
+      throw statusError('The System Owner / Administrator account cannot be changed from Staff & Permissions.', 403);
     }
     if (target.uid === actor.uid) {
       throw statusError('You cannot change or revoke your own staff access from this page.', 403);
     }
     const profileRef = db.collection('users').doc(target.uid);
+    const effectiveAction = action === 'toggle' ? (target.disabled ? 'resume' : 'suspend') : action;
 
-    if (action === 'suspend') {
+    if (effectiveAction === 'suspend') {
       if (!['staff', 'staff_pending'].includes(targetClaims.role)) {
         return badRequest('Only an employee account can be suspended here.', 409);
       }
@@ -330,10 +345,17 @@ export default async request => {
       await adminAuth.revokeRefreshTokens(target.uid);
       await profileRef.set({ staffStatus: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await recordAudit(actor, 'staff.suspended', target.uid, { email });
-      return json(200, { ok: true, message: 'Employee access suspended. Existing refresh tokens have been revoked.' });
+      return json(200, {
+        ok: true,
+        uid: target.uid,
+        email,
+        active: false,
+        status: 'suspended',
+        message: 'Employee access suspended. Existing refresh tokens have been revoked.',
+      });
     }
 
-    if (action === 'resume') {
+    if (effectiveAction === 'resume') {
       if (targetClaims.role !== 'staff' || !target.emailVerified) {
         return badRequest('Only a verified, previously active staff account can be resumed. Reassign a role after verification if it was revoked.', 409);
       }
@@ -347,10 +369,17 @@ export default async request => {
       }, { merge: true });
       await profileRef.set({ staffStatus: 'active', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await recordAudit(actor, 'staff.resumed', target.uid, { email, roleId: activeRole.id });
-      return json(200, { ok: true, message: 'Employee account re-enabled. They must sign in again.' });
+      return json(200, {
+        ok: true,
+        uid: target.uid,
+        email,
+        active: true,
+        status: 'active',
+        message: 'Employee account re-enabled. They must sign in again.',
+      });
     }
 
-    if (action === 'revoke') {
+    if (effectiveAction === 'revoke') {
       if (!['staff', 'staff_pending'].includes(targetClaims.role)) {
         return badRequest('Only an employee account can have staff access revoked here.', 409);
       }
@@ -377,10 +406,17 @@ export default async request => {
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
       await recordAudit(actor, 'staff.revoked', target.uid, { email });
-      return json(200, { ok: true, message: 'Staff permissions revoked. The account no longer has employee access.' });
+      return json(200, {
+        ok: true,
+        uid: target.uid,
+        email,
+        active: false,
+        status: 'revoked',
+        message: 'Staff permissions revoked. The account no longer has employee access.',
+      });
     }
 
-    if (!['create-or-assign', 'resend-verification', 'activate-role'].includes(action)) {
+    if (!['create-or-assign', 'resend-verification', 'activate-role'].includes(effectiveAction)) {
       return badRequest('Choose a valid staff-access action.');
     }
     if (['agent', 'applicant'].includes(targetClaims.role || '')) {

@@ -21,25 +21,31 @@ function slugifyRoleId(name: string): string {
 export function StaffPanel({
   roles,
   members,
+  currentUserUid,
   permissionCatalog = [],
   isAdmin,
   canManageRoles = false,
   onMemberAdded,
   onMemberToggled,
+  onMemberRemoved,
   onRoleSaved,
   onToast,
 }: {
   roles: StaffRoleTemplate[];
   members: StaffMember[];
+  currentUserUid?: string;
   permissionCatalog?: PermissionCatalogItem[];
   isAdmin: boolean;
   canManageRoles?: boolean;
   onMemberAdded: (member: StaffMember) => void;
-  onMemberToggled: (member: StaffMember) => void;
+  onMemberToggled: (member: Partial<StaffMember> & { uid: string; active: boolean }) => void;
+  onMemberRemoved?: (uid: string) => void;
   onRoleSaved?: (role: StaffRoleTemplate) => void;
   onToast: (msg: string) => void;
 }) {
   const [invite, setInvite] = useState({ displayName: '', email: '', roleId: roles[0]?.id || 'operations_manager' });
+  const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [confirmRevokeUid, setConfirmRevokeUid] = useState<string | null>(null);
   const [showRoleEditor, setShowRoleEditor] = useState(false);
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [roleIdTouched, setRoleIdTouched] = useState(false);
@@ -162,13 +168,27 @@ export function StaffPanel({
     }
   }
 
-  async function toggle(uid: string) {
+  async function runMemberAction(member: StaffMember, action: 'suspend' | 'resume' | 'revoke') {
+    setBusyUid(member.uid);
     try {
-      const res = await bfsApi.toggleStaffMember(uid);
-      onMemberToggled(res.member);
-      onToast(`${res.member.displayName} is now ${res.member.active ? 'active' : 'suspended'}.`);
+      const res = await bfsApi.toggleStaffMember(member.uid, action);
+      setConfirmRevokeUid(null);
+      if (action === 'revoke') {
+        onMemberRemoved?.(member.uid);
+        onToast(res.message || `Removed staff access for ${member.displayName}.`);
+      } else {
+        onMemberToggled({
+          uid: res.member.uid || member.uid,
+          email: res.member.email || member.email,
+          active: res.member.active,
+          staffStatus: res.status || res.member.staffStatus,
+        });
+        onToast(res.message || `${member.displayName} is now ${res.member.active ? 'active' : 'suspended'}.`);
+      }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Could not update staff access.');
+    } finally {
+      setBusyUid(null);
     }
   }
 
@@ -232,31 +252,86 @@ export function StaffPanel({
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E2E8F0] text-[13px]">
-            {members.map(m => (
-              <tr key={m.uid}>
-                <td className="py-3.5 px-5">
-                  <p className="font-semibold text-[#0F172A]">{m.displayName}</p>
-                  <p className="text-[12px] text-[#64748B]">{m.email}</p>
-                </td>
-                <td className="py-3.5 px-4">
-                  <p className="font-medium text-[#334155]">{m.roleName}</p>
-                  <p className="text-[12px] text-[#64748B]">Scope: {scopeLabel(m.agentTypeScope)}</p>
-                </td>
-                <td className="py-3.5 px-4 text-[#475569] capitalize">{m.invitationStatus}</td>
-                <td className="py-3.5 px-4"><StatusText value={m.active ? 'active' : 'suspended'} /></td>
-                {isAdmin && (
-                  <td className="py-3.5 px-5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => toggle(m.uid)}
-                      className="px-3 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-md cursor-pointer"
-                    >
-                      {m.active ? 'Revoke access' : 'Restore'}
-                    </button>
+            {members.map(m => {
+              const isSelf = Boolean(currentUserUid && m.uid === currentUserUid);
+              const isProtectedOwner = Boolean(
+                m.isSystemOwner ||
+                m.role === 'admin' ||
+                m.roleId === 'admin' ||
+                m.role === 'system_owner',
+              );
+              const isPendingStaff = m.role === 'staff_pending' || m.invitationStatus === 'pending';
+              const isConfirmingRevoke = confirmRevokeUid === m.uid;
+              const isBusy = busyUid === m.uid;
+              return (
+                <tr key={m.uid}>
+                  <td className="py-3.5 px-5">
+                    <p className="font-semibold text-[#0F172A]">
+                      {m.displayName}
+                      {isSelf && <span className="ml-2 text-[11px] font-medium text-[#1D4ED8]">(You)</span>}
+                    </p>
+                    <p className="text-[12px] text-[#64748B]">{m.email}</p>
                   </td>
-                )}
-              </tr>
-            ))}
+                  <td className="py-3.5 px-4">
+                    <p className="font-medium text-[#334155]">{m.roleName}</p>
+                    <p className="text-[12px] text-[#64748B]">Scope: {scopeLabel(m.agentTypeScope)}</p>
+                  </td>
+                  <td className="py-3.5 px-4 text-[#475569] capitalize">{m.invitationStatus}</td>
+                  <td className="py-3.5 px-4"><StatusText value={m.active ? 'active' : 'suspended'} /></td>
+                  {isAdmin && (
+                    <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                      {isProtectedOwner ? (
+                        <span className="text-[12px] font-medium text-[#64748B]">
+                          {isSelf ? 'System Owner (You)' : 'System Owner'}
+                        </span>
+                      ) : isSelf ? (
+                        <span className="text-[12px] font-medium text-[#64748B]">Current account</span>
+                      ) : isConfirmingRevoke ? (
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => runMemberAction(m, 'revoke')}
+                            className="px-2.5 py-1.5 text-[12px] font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 rounded-md cursor-pointer"
+                          >
+                            {isBusy ? 'Removing…' : 'Confirm remove'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmRevokeUid(null)}
+                            className="px-2.5 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-md cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-2">
+                          {!isPendingStaff && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => runMemberAction(m, m.active ? 'suspend' : 'resume')}
+                              className="px-3 py-1.5 text-[12px] font-semibold text-[#475569] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-60 rounded-md cursor-pointer"
+                            >
+                              {isBusy ? 'Saving…' : m.active ? 'Suspend' : 'Restore'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmRevokeUid(m.uid)}
+                            className="px-3 py-1.5 text-[12px] font-semibold text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] disabled:opacity-60 rounded-md cursor-pointer"
+                          >
+                            {isPendingStaff ? 'Revoke invite' : 'Revoke access'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

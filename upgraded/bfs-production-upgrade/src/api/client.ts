@@ -469,8 +469,11 @@ export const bfsApi = {
     }),
   inviteStaff: (payload: { displayName: string; email: string; roleId: string }) =>
     apiFetch<{ ok: true; member: StaffMember }>('/api/staff/members', { method: 'POST', body: JSON.stringify(payload) }),
-  toggleStaffMember: (uid: string) =>
-    apiFetch<{ ok: true; member: StaffMember }>(`/api/staff/members/${encodeURIComponent(uid)}/toggle`, { method: 'PATCH' }),
+  toggleStaffMember: (uid: string, action: 'toggle' | 'suspend' | 'resume' | 'revoke' = 'toggle') =>
+    apiFetch<{ ok: true; status?: string; message?: string; member: Partial<StaffMember> & { uid: string; active: boolean } }>(
+      `/api/staff/members/${encodeURIComponent(uid)}/toggle`,
+      { method: 'PATCH', body: JSON.stringify({ action }) },
+    ),
   getQuestions: () => apiFetch<{ ok: true; questions: VerificationQuestion[] }>('/api/verification-questions'),
   addQuestion: (payload: { prompt: string; options: string[] }) =>
     apiFetch<{ ok: true; question: VerificationQuestion }>('/api/verification-questions', { method: 'POST', body: JSON.stringify(payload) }),

@@ -154,3 +154,21 @@ test('admin-staff-access uses create() for new roles and update() to replace per
   assert.match(src, /await roleRef\.update\(/);
 });
 
+test('staff member toggle/revoke route is wired in liveBridge and protects System Owner and self accounts', async () => {
+  const [bridgeSrc, fnSrc, uiSrc] = await Promise.all([
+    readFile(new URL('../server/liveBridge.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../netlify/functions/admin-staff-access.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../src/components/StaffAndQuestions.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(bridgeSrc, /app\.patch\('\/api\/staff\/members\/:uid\/toggle'/);
+  assert.match(bridgeSrc, /isSystemOwner: Boolean\(u\.isSystemOwner \|\| u\.role === 'admin'\)/);
+  assert.match(fnSrc, /process\.env\.PRIMARY_ADMIN_EMAIL/);
+  assert.match(fnSrc, /targetClaims\.role === 'admin'/);
+  assert.match(fnSrc, /target\.uid === actor\.uid/);
+  assert.match(fnSrc, /effectiveAction = action === 'toggle'/);
+  assert.match(uiSrc, /const isSelf = Boolean\(currentUserUid && m\.uid === currentUserUid\)/);
+  assert.match(uiSrc, /isProtectedOwner \?/);
+  assert.doesNotMatch(uiSrc, /window\.confirm/);
+});
+
+

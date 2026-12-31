@@ -278,6 +278,9 @@ export interface StaffMember {
   email: string;
   roleId: string;
   roleName: string;
+  role?: string;
+  staffStatus?: string;
+  isSystemOwner?: boolean;
   agentTypeScope: 'all' | 'csc' | 'sales';
   active: boolean;
   emailVerified: boolean;
