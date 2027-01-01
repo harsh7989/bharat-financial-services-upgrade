@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, CopyObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const required = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET_NAME', 'R2_ENDPOINT'];
@@ -41,6 +41,17 @@ export async function getObjectBytes(key) {
 
 export async function deleteObject(key) {
   return s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+}
+
+export async function promoteObject(sourceKey, destinationKey, contentType) {
+  const copySource = bucket + '/' + String(sourceKey).split('/').map(encodeURIComponent).join('/');
+  return s3.send(new CopyObjectCommand({
+    Bucket: bucket,
+    Key: destinationKey,
+    CopySource: copySource,
+    ContentType: contentType,
+    MetadataDirective: 'REPLACE',
+  }));
 }
 
 export async function putObject(key, body, contentType) {

@@ -1,0 +1,6 @@
+{
+  "name": "Bharat Financial Services",
+  "description": "Loan enquiry operations, Freelance Agent & Freelance Sales Representative onboarding, comprehensive lead search, televerification workflows, document vault, and payment gateway reconciliation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

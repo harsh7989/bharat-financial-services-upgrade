@@ -1,6 +1,6 @@
 import { db, FieldValue } from './shared/admin.mjs';
 import { requireUser, getLeadForUser, errorStatus } from './shared/auth.mjs';
-import { assertAdminRole } from './shared/access-control.mjs';
+import { assertAdminRole, assertCurrentStaffLeadMutation } from './shared/access-control.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 import { audit } from './shared/audit.mjs';
 
@@ -48,10 +48,41 @@ export default async (request) => {
 
     const notesRef = ref.collection('adminNotes').doc('current');
 
+    const staffAccessRef = user.role === 'staff' ? db.collection('staffAccess').doc(user.uid) : null;
+    const staffRoleRef = user.role === 'staff' ? db.collection('staffRoles').doc(user.staffRoleId) : null;
+    const ownerMarkerRef = user.role === 'admin' ? db.collection('settings').doc('adminBootstrap') : null;
+
     await db.runTransaction(async tx => {
-      const freshLead = await tx.get(ref);
-      if (!freshLead.exists) {
+      const reads = [tx.get(ref)];
+      if (staffAccessRef) reads.push(tx.get(staffAccessRef));
+      if (staffRoleRef) reads.push(tx.get(staffRoleRef));
+      if (ownerMarkerRef) reads.push(tx.get(ownerMarkerRef));
+      const snapshots = await Promise.all(reads);
+      const freshLeadSnapshot = snapshots[0];
+      const staffAccessSnapshot = staffAccessRef ? snapshots[1] : null;
+      const staffRoleSnapshot = staffRoleRef ? snapshots[2] : null;
+      const ownerMarkerSnapshot = ownerMarkerRef
+        ? snapshots[1]
+        : null;
+
+      if (!freshLeadSnapshot.exists) {
         throw Object.assign(new Error('Lead not found.'), { status: 404 });
+      }
+      const freshLead = { ...freshLeadSnapshot.data(), id: body.leadId };
+
+      if (user.role === 'staff') {
+        if (!staffAccessSnapshot?.exists || !staffRoleSnapshot?.exists) {
+          throw Object.assign(new Error('Your staff access has changed. Sign in again.'), { status: 403 });
+        }
+        assertCurrentStaffLeadMutation(
+          user,
+          staffAccessSnapshot.data(),
+          { id: staffRoleSnapshot.id, ...staffRoleSnapshot.data() },
+          freshLead,
+          requiredLeadPermission,
+        );
+      } else if (user.role === 'admin' && ownerMarkerSnapshot?.data()?.uid !== user.uid) {
+        throw Object.assign(new Error('System Owner access changed. Sign in again.'), { status: 403 });
       }
 
       // Notes are only written to this backend-only subcollection.
@@ -66,7 +97,7 @@ export default async (request) => {
       // Status remains on the lead document; legacy internal is deleted
       // as part of this same lead-document write.
       tx.update(ref, leadPatch);
-    });
+    });;
 
     await audit(user, 'lead.updated', 'lead', body.leadId, {
       fields: auditFields,

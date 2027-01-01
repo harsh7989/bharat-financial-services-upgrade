@@ -6,9 +6,29 @@
 [functions]
   node_bundler = "esbuild"
   external_node_modules = ["firebase-admin", "@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner", "pdf-lib"]
+  included_files = ["netlify/functions/shared/**/*.mjs"]
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "24"
+
+# API rewrite MUST stay ahead of /pay/* and the SPA fallback.
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+# Public customer Direct UPI checkout routes
+[[redirects]]
+  from = "/pay/*"
+  to = "/index.html"
+  status = 200
+
+# SPA fallback (last)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
 
 [[headers]]
   for = "/*"
@@ -16,4 +36,6 @@
     X-Content-Type-Options = "nosniff"
     X-Frame-Options = "DENY"
     Referrer-Policy = "strict-origin-when-cross-origin"
-    Strict-Transport-Security = "max-age=31536000"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(self)"
+    Content-Security-Policy-Report-Only = "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://pay-api.bharatfinance.capital https://s3.filebase.io"

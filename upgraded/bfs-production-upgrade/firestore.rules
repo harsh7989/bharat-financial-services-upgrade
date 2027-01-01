@@ -18,7 +18,24 @@ service cloud.firestore {
         && exists(systemOwnerMarkerPath())
         && get(systemOwnerMarkerPath()).data.uid == request.auth.uid;
     }
-    function isAgent() { return role() == 'agent'; }
+    function agentProfilePath() {
+      return /databases/$(database)/documents/agentProfiles/$(request.auth.uid);
+    }
+    function userProfilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function agentIsNotSuspended() {
+      return signedIn()
+        && (!exists(agentProfilePath())
+          || (get(agentProfilePath()).data.get('status', 'active') != 'suspended'
+            && get(agentProfilePath()).data.get('authEnforcementPending', false) != true
+            && get(agentProfilePath()).data.get('reactivationPending', false) != true))
+        && (!exists(userProfilePath())
+          || (get(userProfilePath()).data.get('status', 'active') != 'suspended'
+            && get(userProfilePath()).data.get('authEnforcementPending', false) != true
+            && get(userProfilePath()).data.get('reactivationPending', false) != true));
+    }
+    function isAgent() { return role() == 'agent' && agentIsNotSuspended(); }
     function staffAccessPath() {
       return /databases/$(database)/documents/staffAccess/$(request.auth.uid);
     }
@@ -40,10 +57,11 @@ service cloud.firestore {
         && get(staffRolePath()).data.active == true
         && get(staffRolePath()).data.permissions.get(permission, false) == true;
     }
-    function leadOwner() { return signedIn() && resource.data.ownerUid == request.auth.uid; }
+    function leadOwner() { return signedIn() && resource.data.get('ownerUid', '') == request.auth.uid; }
     function leadAssignedToStaff() {
-      return signedIn() && resource.data.assignedStaffUids is list
-        && resource.data.assignedStaffUids.hasAny([request.auth.uid]);
+      let assignedStaffUids = resource.data.get('assignedStaffUids', []);
+      return signedIn() && assignedStaffUids is list
+        && assignedStaffUids.hasAny([request.auth.uid]);
     }
     function staffProgrammeMatchesLead() {
       let scope = get(staffRolePath()).data.agentTypeScope;
@@ -94,11 +112,11 @@ service cloud.firestore {
     }
     match /notifications/{notificationId} {
       allow read: if signedIn() && (
-        resource.data.recipientUid == request.auth.uid ||
+        (resource.data.recipientUid == request.auth.uid && (role() != 'agent' || agentIsNotSuspended())) ||
         (resource.data.recipientRole == 'admin' && isAdmin())
       );
       allow update: if signedIn()
-        && (resource.data.recipientUid == request.auth.uid || (resource.data.recipientRole == 'admin' && isAdmin()))
+        && ((resource.data.recipientUid == request.auth.uid && (role() != 'agent' || agentIsNotSuspended())) || (resource.data.recipientRole == 'admin' && isAdmin()))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read','readAt']);
       allow create, delete: if false;
     }

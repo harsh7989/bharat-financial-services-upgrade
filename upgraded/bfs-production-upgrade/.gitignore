@@ -1,11 +1,8 @@
 node_modules/
+build/
 dist/
-.netlify/
-.env
-.env.*
-!.env.example
-firestore-backup-*.json
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
+coverage/
 .DS_Store
+*.log
+.env*
+!.env.example

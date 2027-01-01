@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { nextStaffValidAfter } from './shared/staff-session.mjs';
 import { adminAuth, db, FieldValue } from './shared/admin.mjs';
 import { requireUser, errorStatus } from './shared/auth.mjs';
+import { withEffectiveStaffPermissionsForList } from './shared/staff-role-permissions.mjs';
 import {
   canAssignStaffRole,
   ensureDefaultStaffRoles,
@@ -10,9 +11,11 @@ import {
   validateRoleDefinition,
 } from './shared/staff-access.mjs';
 import { audit } from './shared/audit.mjs';
+import { assertStaffInvitationEmailConfigured, sendStaffInvitationEmail } from './shared/staff-invitations.mjs';
 import { json, parseJson, safeString, badRequest, methodNotAllowed } from './shared/http.mjs';
 
-const PRIMARY_OWNER_EMAIL = 'harsh.sharma@bharatfinance.capital';
+const PRIMARY_OWNER_EMAIL = String(process.env.PRIMARY_ADMIN_EMAIL || 'harsh.sharma@bharatfinance.capital').trim().toLowerCase();
+const OWNER_EMAILS = new Set([PRIMARY_OWNER_EMAIL, 'harsh.sharma@bharatfinance.capital'].filter(Boolean));
 const ROOT_ROLES = new Set(['system_owner']);
 
 function statusError(message, status = 400) {
@@ -59,6 +62,7 @@ async function writeStaffProfileAndClaims(target, role, actor) {
     staffRoleAssignedByUid: actor.uid,
     staffRoleAssignedByEmail: actor.email || '',
     pendingStaffRoleId: FieldValue.delete(),
+    staffPasswordSetupRequired: FieldValue.delete(),
     agentType: FieldValue.delete(),
     agentId: FieldValue.delete(),
     updatedAt: FieldValue.serverTimestamp(),
@@ -84,7 +88,7 @@ async function writeStaffProfileAndClaims(target, role, actor) {
       const fields = [
         'email','displayName','role','staffRoleId','staffStatus',
         'staffRoleAssignedAt','staffRoleAssignedByUid','staffRoleAssignedByEmail',
-        'pendingStaffRoleId','agentType','agentId','updatedAt',
+        'pendingStaffRoleId','staffPasswordSetupRequired','agentType','agentId','updatedAt',
       ];
       if (previousProfile) {
         const rollback = Object.fromEntries(fields.map(field => [
@@ -104,8 +108,11 @@ async function writeStaffProfileAndClaims(target, role, actor) {
   }
 }
 async function setPendingStaffRole(target, role, actor, newlyCreated) {
+  const profileRef = db.collection('users').doc(target.uid);
+  const previousProfile = await profileRef.get();
+  const passwordSetupRequired = newlyCreated || previousProfile.data()?.staffPasswordSetupRequired === true || target.customClaims?.role === 'staff_pending';
   const verificationLink = await adminAuth.generateEmailVerificationLink(target.email);
-  const passwordSetupLink = newlyCreated
+  const passwordSetupLink = passwordSetupRequired
     ? await adminAuth.generatePasswordResetLink(target.email)
     : null;
   const previousClaims = target.customClaims || {};
@@ -121,13 +128,13 @@ async function setPendingStaffRole(target, role, actor, newlyCreated) {
     status: 'pending_verification', updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
 
-  const profileRef = db.collection('users').doc(target.uid);
   await profileRef.set({
     email: target.email || '',
     displayName: target.displayName || target.email || 'BFS Staff',
     role: 'staff_pending',
     staffStatus: 'pending_verification',
     pendingStaffRoleId: role.id,
+    staffPasswordSetupRequired: passwordSetupRequired,
     staffInvitedByUid: actor.uid,
     staffInvitedByEmail: actor.email || '',
     updatedAt: FieldValue.serverTimestamp(),
@@ -172,9 +179,10 @@ async function getManagedAccounts() {
         disabled: Boolean(user.disabled),
         role: claims.role,
         staffRoleId: claims.staffRoleId || profile.staffRoleId || profile.pendingStaffRoleId || null,
+        passwordSetupRequired: profile.staffPasswordSetupRequired === true,
         staffStatus: user.disabled ? 'suspended' : accessNeedsReactivation ? 'needs_reactivation' :
           profile.staffStatus || (claims.role === 'admin' ? 'legacy_admin' : claims.role),
-        isSystemOwner: user.uid === ownerUid || String(user.email || '').toLowerCase() === PRIMARY_OWNER_EMAIL,
+        isSystemOwner: user.uid === ownerUid || OWNER_EMAILS.has(String(user.email || '').toLowerCase()) || claims.role === 'admin',
       });
     }
     pageToken = result.pageToken;
@@ -204,9 +212,9 @@ export default async request => {
 
     if (request.method === 'GET') {
       const roleSnap = await db.collection('staffRoles').get();
-      const roles = roleSnap.docs
+      const roles = withEffectiveStaffPermissionsForList(roleSnap.docs
         .map(doc => ({ id: doc.id, ...doc.data() }))
-        .filter(role => role.active !== false)
+        .filter(role => role.active !== false))
         .sort((a, b) => String(a.name).localeCompare(String(b.name)));
       const users = can(actor, 'staff.read') || can(actor, 'staff.manage')
         ? await getManagedAccounts()
@@ -229,38 +237,77 @@ export default async request => {
       if (!can(actor, 'roles.manage')) throw statusError('You do not have permission to edit role templates.', 403);
       const definition = validateRoleDefinition(body.role, actor);
       const roleRef = db.collection('staffRoles').doc(definition.id);
-      const existing = await roleRef.get();
-      if (action === 'create-role' && existing.exists) throw statusError('That role ID already exists.', 409);
-      if (action === 'update-role' && !existing.exists) throw statusError('Role not found.', 404);
-      if (existing.exists && existing.data().builtIn) throw statusError('Built-in role templates cannot be overwritten. Create a custom role instead.', 409);
-      await roleRef.set({
-        ...definition,
-        active: true,
-        builtIn: false,
-        updatedAt: FieldValue.serverTimestamp(),
-        ...(existing.exists ? {} : { createdAt: FieldValue.serverTimestamp(), createdByUid: actor.uid }),
-      }, { merge: true });
+      if (action === 'create-role') {
+        try {
+          await roleRef.create({
+            ...definition,
+            active: true,
+            builtIn: false,
+            createdAt: FieldValue.serverTimestamp(),
+            createdByUid: actor.uid,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } catch (err) {
+          const isConflict =
+            err?.code === 6 ||
+            err?.code === 'already-exists' ||
+            /already exists/i.test(String(err?.message || ''));
+          if (isConflict) throw statusError('That role ID already exists.', 409);
+          throw err;
+        }
+      } else {
+        const existing = await roleRef.get();
+        if (!existing.exists) throw statusError('Role not found.', 404);
+        if (existing.data().builtIn) throw statusError('Built-in role templates cannot be overwritten. Create a custom role instead.', 409);
+        // Use update() so the nested `permissions` map is replaced in full (merge:true would keep revoked keys).
+        await roleRef.update({
+          name: definition.name,
+          description: definition.description,
+          agentTypeScope: definition.agentTypeScope,
+          leadScope: definition.leadScope,
+          permissions: definition.permissions,
+          active: true,
+          builtIn: false,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
       await recordAudit(actor, 'staff-role.' + action, definition.id, { name: definition.name });
       return json(200, { ok: true, roleId: definition.id });
     }
 
     if (!can(actor, 'staff.manage')) throw statusError('You do not have permission to manage staff accounts.', 403);
-    const email = safeString(body.email, 160).toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return badRequest('Enter a valid employee email address.');
-    if (email === PRIMARY_OWNER_EMAIL) throw statusError('The System Owner account cannot be changed from Staff & Permissions.', 403);
+    const requestedUid = safeString(body.uid, 128);
+    const lifecycleActions = ['suspend', 'resume', 'revoke', 'toggle'];
+    const isLifecycleByUid = lifecycleActions.includes(action) && Boolean(requestedUid);
+    const emailInput = safeString(body.email, 160).toLowerCase();
+    if (!isLifecycleByUid) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput)) return badRequest('Enter a valid employee email address.');
+      if (OWNER_EMAILS.has(emailInput)) throw statusError('The System Owner account cannot be changed from Staff & Permissions.', 403);
+    }
+
+    const invitationActions = ['create-or-assign', 'resend-verification', 'activate-role'];
+    let targetRole = null;
+    if (invitationActions.includes(action)) {
+      targetRole = await getStaffRole(safeString(body.roleId, 60));
+      if (!targetRole) return badRequest('Choose an active staff role.');
+      await ensureCanAssign(actor, targetRole);
+    }
 
     let target;
     let newlyCreated = false;
     try {
-      target = await adminAuth.getUserByEmail(email);
+      target = isLifecycleByUid
+        ? await adminAuth.getUser(requestedUid)
+        : await adminAuth.getUserByEmail(emailInput);
     } catch (error) {
       if (error.code !== 'auth/user-not-found') throw error;
-      if (['suspend', 'resume', 'revoke'].includes(action)) {
-        return badRequest('No Firebase employee account was found for this email.', 404);
+      if (action !== 'create-or-assign') {
+        return badRequest('No Firebase employee account was found for this account.', 404);
       }
+      assertStaffInvitationEmailConfigured();
       target = await adminAuth.createUser({
-        email,
-        displayName: safeString(body.displayName, 100) || email.split('@')[0],
+        email: emailInput,
+        displayName: safeString(body.displayName, 100) || emailInput.split('@')[0],
         password: randomBytes(32).toString('base64url') + 'A1!',
         emailVerified: false,
         disabled: false,
@@ -268,18 +315,25 @@ export default async request => {
       newlyCreated = true;
     }
 
+    const email = String(target.email || emailInput || '').toLowerCase();
     const targetClaims = target.customClaims || {};
     const ownerMarker = await db.collection('settings').doc('adminBootstrap').get();
     const ownerUid = ownerMarker.exists ? ownerMarker.data()?.uid : null;
-    if (target.uid === ownerUid || ROOT_ROLES.has(targetClaims.role || '')) {
-      throw statusError('The System Owner account cannot be changed from Staff & Permissions.', 403);
+    if (
+      target.uid === ownerUid ||
+      OWNER_EMAILS.has(email) ||
+      ROOT_ROLES.has(targetClaims.role || '') ||
+      targetClaims.role === 'admin'
+    ) {
+      throw statusError('The System Owner / Administrator account cannot be changed from Staff & Permissions.', 403);
     }
     if (target.uid === actor.uid) {
       throw statusError('You cannot change or revoke your own staff access from this page.', 403);
     }
     const profileRef = db.collection('users').doc(target.uid);
+    const effectiveAction = action === 'toggle' ? (target.disabled ? 'resume' : 'suspend') : action;
 
-    if (action === 'suspend') {
+    if (effectiveAction === 'suspend') {
       if (!['staff', 'staff_pending'].includes(targetClaims.role)) {
         return badRequest('Only an employee account can be suspended here.', 409);
       }
@@ -291,10 +345,17 @@ export default async request => {
       await adminAuth.revokeRefreshTokens(target.uid);
       await profileRef.set({ staffStatus: 'suspended', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await recordAudit(actor, 'staff.suspended', target.uid, { email });
-      return json(200, { ok: true, message: 'Employee access suspended. Existing refresh tokens have been revoked.' });
+      return json(200, {
+        ok: true,
+        uid: target.uid,
+        email,
+        active: false,
+        status: 'suspended',
+        message: 'Employee access suspended. Existing refresh tokens have been revoked.',
+      });
     }
 
-    if (action === 'resume') {
+    if (effectiveAction === 'resume') {
       if (targetClaims.role !== 'staff' || !target.emailVerified) {
         return badRequest('Only a verified, previously active staff account can be resumed. Reassign a role after verification if it was revoked.', 409);
       }
@@ -308,10 +369,17 @@ export default async request => {
       }, { merge: true });
       await profileRef.set({ staffStatus: 'active', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       await recordAudit(actor, 'staff.resumed', target.uid, { email, roleId: activeRole.id });
-      return json(200, { ok: true, message: 'Employee account re-enabled. They must sign in again.' });
+      return json(200, {
+        ok: true,
+        uid: target.uid,
+        email,
+        active: true,
+        status: 'active',
+        message: 'Employee account re-enabled. They must sign in again.',
+      });
     }
 
-    if (action === 'revoke') {
+    if (effectiveAction === 'revoke') {
       if (!['staff', 'staff_pending'].includes(targetClaims.role)) {
         return badRequest('Only an employee account can have staff access revoked here.', 409);
       }
@@ -338,10 +406,17 @@ export default async request => {
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
       await recordAudit(actor, 'staff.revoked', target.uid, { email });
-      return json(200, { ok: true, message: 'Staff permissions revoked. The account no longer has employee access.' });
+      return json(200, {
+        ok: true,
+        uid: target.uid,
+        email,
+        active: false,
+        status: 'revoked',
+        message: 'Staff permissions revoked. The account no longer has employee access.',
+      });
     }
 
-    if (!['create-or-assign', 'resend-verification', 'activate-role'].includes(action)) {
+    if (!['create-or-assign', 'resend-verification', 'activate-role'].includes(effectiveAction)) {
       return badRequest('Choose a valid staff-access action.');
     }
     if (['agent', 'applicant'].includes(targetClaims.role || '')) {
@@ -349,26 +424,38 @@ export default async request => {
     }
     if (target.disabled) throw statusError('This Firebase account is disabled. Resume it before changing its role.', 409);
 
-    const targetRole = await getStaffRole(safeString(body.roleId, 60));
-    if (!targetRole) return badRequest('Choose an active staff role.');
-    await ensureCanAssign(actor, targetRole);
-
     if (!target.emailVerified) {
+      assertStaffInvitationEmailConfigured();
       const links = await setPendingStaffRole(target, targetRole, actor, newlyCreated);
-      await recordAudit(actor, 'staff.invited', target.uid, { email, roleId: targetRole.id, newAuthAccount: newlyCreated });
+      try {
+        await sendStaffInvitationEmail({
+          recipientEmail: target.email,
+          recipientName: target.displayName || safeString(body.displayName, 100) || target.email,
+          roleName: targetRole.name,
+          verificationLink: links.verificationLink,
+          passwordSetupLink: links.passwordSetupLink,
+        });
+      } catch (emailError) {
+        await recordAudit(actor, 'staff.invitation-email-failed', target.uid, {
+          email, roleId: targetRole.id, newAuthAccount: newlyCreated,
+        });
+        throw emailError;
+      }
+      await recordAudit(actor, 'staff.invited', target.uid, {
+        email, roleId: targetRole.id, newAuthAccount: newlyCreated, emailSent: true,
+      });
       return json(200, {
         ok: true,
         pendingVerification: true,
+        invitationSent: true,
         newAuthAccount: newlyCreated,
         email,
         displayName: target.displayName || safeString(body.displayName, 100),
         roleId: targetRole.id,
         roleName: targetRole.name,
-        verificationLink: links.verificationLink,
-        passwordSetupLink: links.passwordSetupLink,
         message: newlyCreated
-          ? 'Employee account created. Send both one-time links privately: the employee sets a password and verifies the same email before you activate access.'
-          : 'The existing employee account must verify its email. Their current password is unchanged.',
+          ? 'Invitation email sent. The employee must set a password and verify their email before an administrator activates access.'
+          : 'Verification email sent. The employee keeps their existing password and must verify their email before access is activated.',
       });
     }
 

@@ -1,8 +1,8 @@
 export const normalizeAgentType = value => value === 'sales' ? 'sales' : 'csc';
 
 export const agentTypeLabel = value => normalizeAgentType(value) === 'sales'
-  ? 'Banking Sales Representative'
-  : 'Digital Seva Partner (CSC VLE)';
+  ? 'Freelance Sales Representative'
+  : 'Freelance Agent';
 
 export function registrationFeeFromSettings(settings = {}, agentType = 'csc') {
   const type = normalizeAgentType(agentType);

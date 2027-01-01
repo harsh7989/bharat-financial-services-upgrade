@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { assertStaffRoutePermission } from '../netlify/functions/shared/access-control.mjs';
+
+function makeStaff(permissions = {}) {
+  return {
+    uid: 'staff-1',
+    role: 'staff',
+    staffRoleId: 'role-1',
+    staffRole: {
+      id: 'role-1',
+      active: true,
+      agentTypeScope: 'all',
+      permissions,
+    },
+  };
+}
+
+test('staff route permissions cover Direct UPI payment endpoints', () => {
+  const reader = makeStaff({ 'payments.read': true });
+  assert.equal(assertStaffRoutePermission(reader, 'admin-upi-payments'), true);
+  assert.throws(() => assertStaffRoutePermission(reader, 'upi-create-payment-link'), /permission/i);
+  assert.throws(() => assertStaffRoutePermission(reader, 'admin-upi-action'), /permission/i);
+  assert.throws(() => assertStaffRoutePermission(reader, 'upi-create-order'), /permission/i);
+
+  const linkManager = makeStaff({ 'payments.attach_external': true });
+  assert.equal(assertStaffRoutePermission(linkManager, 'upi-create-payment-link'), true);
+  assert.equal(assertStaffRoutePermission(linkManager, 'upi-create-order'), true);
+  assert.equal(assertStaffRoutePermission(linkManager, 'admin-upi-action'), true);
+});
+
+test('review-agent-application rechecks upiOrders with the Direct UPI schema inside transaction', async () => {
+  const src = await readFile(new URL('../netlify/functions/review-agent-application.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /freshPayment\.data\(\)\.status !== 'SUCCESS'/);
+  assert.doesNotMatch(src, /freshPayment\.data\(\)\.applicationId !== applicationId/);
+  assert.match(src, /freshOrder\.status !== 'PAID_VERIFIED'/);
+  assert.match(src, /freshOrder\.targetType !== 'application'/);
+  assert.match(src, /freshOrder\.targetId !== applicationId/);
+  assert.match(src, /Number\(freshOrder\.amountPaid \|\| 0\) \+ 0\.01 < expectedFee/);
+});
+
+test('upi-public-checkout atomically reserves active order creation via orderCreationLock transaction', async () => {
+  const src = await readFile(new URL('../netlify/functions/upi-public-checkout.mjs', import.meta.url), 'utf8');
+  assert.match(src, /orderCreationLock/);
+  assert.match(src, /db\.runTransaction/);
+  assert.match(src, /freshLink\.orderCreationLock\?\.lockId !== lockId/);
+  assert.match(src, /FieldValue\.delete\(\)/);
+});
+
+test('upi-create-order allows unassigned self-payment only for the matching application owner', async () => {
+  const src = await readFile(new URL('../netlify/functions/upi-create-order.mjs', import.meta.url), 'utf8');
+  assert.match(src, /requireUser\(request,\s*\['unassigned',\s*'applicant',\s*'admin',\s*'staff'\]\)/);
+  assert.match(src, /\['applicant',\s*'unassigned'\]\.includes\(user\.role\)\s*&&\s*app\.uid !== user\.uid/);
+});
+
+test('App.tsx skips owner-only getAgents for staff and isolates secondary loads with Promise.allSettled', async () => {
+  const src = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(src, /Promise\.allSettled\(\[/);
+  assert.match(src, /currentUser\.role === 'admin' \? bfsApi\.getAgents\(\)/);
+});
+
+test('liveBridge aligns proxy uploads to 4 MB / 6mb, forwards agent status reason, and authenticates payment status GET', async () => {
+  const src = await readFile(new URL('../server/liveBridge.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /limit:\s*'22mb'/);
+  assert.doesNotMatch(src, /bytes\.length > 15 \* 1024 \* 1024/);
+  assert.match(src, /express\.json\(\{ limit: '6mb' \}\)/);
+  assert.match(src, /bytes\.length > 4 \* 1024 \* 1024/);
+  assert.match(src, /body: \{ uid, action, reason \}/);
+  assert.match(src, /adminAuth\.verifyIdToken\(match\[1\], true\)/);
+  assert.match(src, /role === 'admin' \|\| data\.uid === decoded\.uid/);
+});
+
+test('AgentsPanel collects a reason via inline form without browser prompt dialogs', async () => {
+  const src = await readFile(new URL('../src/components/ApplicationsAndAgents.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /window\.prompt/);
+  assert.match(src, /bfsApi\.setAgentStatus\(pendingAction\.agent\.uid, pendingAction\.next, trimmed\)/);
+});
+
+test('package.json uses tsx for start and keeps regression tests in npm test', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(pkg.scripts.start, 'tsx server.ts');
+  assert.ok(pkg.dependencies?.tsx, 'tsx must be in dependencies for production npm start');
+  assert.match(pkg.scripts.test, /codex-pr29-fixes\.test\.mjs/);
+  assert.match(pkg.scripts.test, /direct-upi-bfs\.test\.mjs/);
+  assert.match(pkg.scripts.test, /upload-security\.test\.mjs/);
+  assert.match(pkg.scripts.test, /lead-assignment-access\.test\.mjs/);
+  assert.match(pkg.scripts.test, /verification-permissions\.test\.mjs/);
+});
