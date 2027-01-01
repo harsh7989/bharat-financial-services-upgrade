@@ -1,9 +1,0 @@
-<resources>
-    <style name="Theme.BFSAlertRelay" parent="Theme.MaterialComponents.Light.NoActionBar">
-        <item name="colorPrimary">@color/bfs_blue</item>
-        <item name="colorPrimaryVariant">@color/bfs_blue_dark</item>
-        <item name="colorOnPrimary">@color/bfs_surface</item>
-        <item name="android:windowBackground">@color/bfs_bg</item>
-        <item name="android:statusBarColor">@color/bfs_navy</item>
-    </style>
-</resources>

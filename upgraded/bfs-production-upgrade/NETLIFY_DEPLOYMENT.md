@@ -23,7 +23,7 @@
 - **Build command:** `npm run build`
 - **Publish directory:** `dist`
 - **Functions directory:** `netlify/functions`
-- **Node version:** `22` (pinned in `netlify.toml`)
+- **Node version:** `24` (pinned in `netlify.toml`; Firebase dependencies require Node `24.12.0` or newer).
 - Add every required environment variable listed in `NETLIFY_ENVIRONMENT_VARIABLES.md`.
 - Remove any legacy `CASHFREE_*` or `YOUPI_*` environment variables.
 
